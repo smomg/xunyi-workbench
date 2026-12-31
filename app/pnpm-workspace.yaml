@@ -1,0 +1,5 @@
+allowBuilds:
+  # Electron 二进制由根 postinstall（scripts/install-electron.mjs）下载；放行其构建脚本
+  electron: true
+  # 仅 Squirrel.Windows 目标需要；本项目只打 NSIS，不运行它的安装脚本
+  electron-winstaller: false

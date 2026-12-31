@@ -1,0 +1,1 @@
+export const SQL_003_SHOT_PLAN_REF = "-- 迁移 3：镜头记住它来自哪一版分镜方案的第几条\n--   为什么要记：文件名要写成「集1-分镜方案v001-镜1-v001.png」，\n--   而镜号 S### 仍是全局唯一（内部身份），方案内序号才是给人看的\"镜1\"。\nALTER TABLE shot ADD COLUMN plan_version INTEGER;\nALTER TABLE shot ADD COLUMN plan_row_idx INTEGER;\n"

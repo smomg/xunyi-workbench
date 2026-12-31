@@ -1,0 +1,80 @@
+name: Release
+
+# 推送 v* 标签时：Windows runner 上安装依赖 → 跑测试 → 构建 NSIS 安装包 → 建 GitHub Release 并上传附件。
+# 安装包内置 ffmpeg 9.0.2（gyan.dev essentials GPLv3 构建），同一 Release 同时上传 FFmpeg 对应源码包（GPLv3 合规）。
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      # 首版不做代码签名，避免 electron-builder 自动寻找证书
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # GitHub 托管 runner 直接走 GitHub 默认下载源，不绕镜像（本机开发则由 scripts/build-installer.mjs 读 .npmrc）
+      ELECTRON_MIRROR: 'https://github.com/electron/electron/releases/download/'
+      ELECTRON_BUILDER_BINARIES_MIRROR: 'https://github.com/electron-userland/electron-builder-binaries/releases/download/'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.24.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+
+      - name: Prepare bundled FFmpeg (download + verify SHA-256)
+        working-directory: app
+        run: pnpm run prepare:ffmpeg
+
+      - name: Typecheck
+        working-directory: app
+        run: pnpm run typecheck
+
+      - name: Setup Python (guide validator tests)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Acceptance tests (103 scripts)
+        working-directory: app
+        env:
+          FFMPEG_PATH: ${{ github.workspace }}/app/vendor/ffmpeg/ffmpeg.exe
+        run: pnpm run test:acceptance
+
+      - name: Build and package NSIS installer
+        working-directory: app
+        run: pnpm run dist
+
+      - name: Fetch FFmpeg 9.0.2 corresponding source (GPLv3)
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri 'https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n9.0.2.tar.gz' -OutFile 'ffmpeg-9.0.2-source.tar.gz'
+
+      - name: Create GitHub Release and upload assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            app/dist/Xunyi-*-setup.exe
+            ffmpeg-9.0.2-source.tar.gz
+          generate_release_notes: true

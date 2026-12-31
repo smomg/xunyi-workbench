@@ -1,0 +1,484 @@
+/* ---------- 启动恢复 ---------- */
+
+.boot-screen {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* ---------- 项目概况（UI-04） ---------- */
+
+.project-path {
+  font-size: 11.5px;
+  color: var(--muted);
+  word-break: break-all;
+  line-height: 1.5;
+}
+
+.overview-page {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* 1600 px 以上内容主体最大 1440 并居中（UI-04 §11.3） */
+@media (min-width: 1600px) {
+  .overview-page { max-width: 1440px; margin: 0 auto; }
+}
+
+/* 五项统计卡：等分可用宽度，0 也可点击（UI-04 §5.2 / §5.4） */
+.ov-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ov-stat {
+  min-width: 120px;
+  height: 88px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+
+.ov-stat:hover { border-color: var(--accent); }
+.ov-stat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.ov-stat-label { font-size: 12px; color: var(--text-secondary); line-height: 1.3; }
+
+.ov-stat-num {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-stat-hint {
+  font-size: 11px;
+  color: var(--text-secondary);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* A-16 单模块失败：卡片仍占位，显示「暂不可用」+ 单独重试（不拿 0 冒充） */
+.ov-stat.ov-stat-unavailable {
+  cursor: default;
+  border-style: dashed;
+  border-color: var(--line);
+}
+.ov-stat.ov-stat-unavailable:hover { border-color: var(--line); }
+.ov-stat.ov-stat-unavailable .ov-stat-num {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.ov-stat.ov-stat-unavailable .ov-stat-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ov-stat-hint-text { overflow: hidden; text-overflow: ellipsis; }
+.ov-stat-retry {
+  flex: 0 0 auto;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-input);
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ov-stat-retry:hover { border-color: var(--accent); }
+.ov-stat-retry:disabled { color: var(--muted); cursor: default; }
+
+/* 分区级「暂不可用」（待处理 / 最近活动 / 分集概况） */
+.ov-unavailable {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 13px;
+}
+.ov-unavailable-title { font-weight: 600; color: var(--text); }
+.ov-unavailable-error {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov-unavailable-retry { height: 26px; padding: 0 12px; font-size: 12px; }
+
+/* 空态：先做什么 */
+.ov-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  background: var(--navigation-background);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.ov-empty-text { margin: 0; font-size: 13px; color: var(--text-secondary); }
+
+/* 项目信息区：默认 112 高（UI-04 §4.1），内容多时自然增高 */
+.ov-info { min-height: 112px; }
+
+.ov-info-grid { display: flex; flex-direction: column; gap: 10px; }
+
+.ov-info-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  font-size: 13px;
+}
+
+.ov-info-label { color: var(--text-secondary); font-size: 12px; }
+.ov-info-value { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+
+.ov-episodes { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.ov-ep {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--navigation-background);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ov-ep-id { color: var(--accent); font-variant-numeric: tabular-nums; }
+.ov-ep-title { color: var(--text); }
+.ov-ep-count { color: var(--text-secondary); }
+
+/* 最近活动（与任务历史分开，R-025） */
+.ov-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.ov-section-head h2 { margin: 0; padding: 0; border: 0; }
+
+/* 待处理事项（UI-04 §7：每行 56 px，按优先级排序，最多 5 条） */
+.ov-pending { list-style: none; margin: 0; padding: 0; }
+
+.ov-pending-row {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+  overflow: hidden;
+}
+.ov-pending-row:last-child { border-bottom: 0; }
+
+.ov-pending-icon {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--warning);
+}
+
+.ov-pending-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: var(--text);
+}
+
+.ov-pending-title { font-size: 13px; color: var(--text); }
+.ov-pending-main:hover .ov-pending-title { color: var(--accent); }
+
+.ov-pending-detail {
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-pending-time {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ov-pending-action {
+  flex: 0 0 auto;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  color: var(--accent);
+  cursor: pointer;
+}
+.ov-pending-action:hover { text-decoration: underline; }
+
+.ov-pending-empty { padding: 4px 0; }
+.ov-pending-empty p { margin: 0; font-size: 13px; }
+.ov-pending-empty p.muted { margin-top: 4px; font-size: 12px; }
+
+.ov-activity { list-style: none; margin: 0; padding: 0; }
+
+.ov-activity-row {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.ov-activity-row:last-child { border-bottom: 0; }
+
+.ov-activity-icon {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+
+.ov-activity-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ov-activity-op { color: var(--text); }
+.ov-activity-entity { font-size: 12px; color: var(--text-secondary); }
+.ov-activity-note { font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.ov-activity-time { flex: 0 0 auto; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+.ov-activity-empty { margin: 4px 0 0; font-size: 12px; }
+
+.ov-error-msg { margin: 0 0 12px; font-size: 12px; color: var(--text-secondary); overflow-wrap: anywhere; }
+
+.err { margin: 8px 0 0; color: var(--bad); font-size: 12px; }
+
+/* ---------- 概览标题栏「更多操作」（UI-04 §3） ---------- */
+
+.ov-more-anchor { position: relative; display: inline-flex; }
+
+/* ---------- 概览基本信息区（UI-04 §4.1 / §4.2） ---------- */
+
+.ov-info { display: flex; flex-direction: column; }
+
+.ov-info-top { display: flex; gap: 16px; align-items: flex-start; }
+
+.ov-info-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.ov-info-left {
+  min-width: 0;
+  flex: 1 1 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* 项目名称 20/600（UI-04 §4.1）；覆盖 .card h2 的分隔线样式 */
+.ov-info h2.ov-project-name {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 简介 13 px、最多两行；无简介显示「尚未添加项目简介。」 */
+.ov-project-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ov-meta { font-size: 12px; color: var(--text-secondary); }
+
+.ov-info-right {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.ov-info-path {
+  max-width: 420px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: right;
+  word-break: break-all;
+}
+
+/* 封面缩略图：宽 120 × 高 80、3:2、圆角 6（UI-04 §4.2） */
+.ov-cover {
+  flex: 0 0 auto;
+  width: 120px;
+  height: 80px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  object-fit: cover;
+  background: var(--navigation-background);
+}
+
+.ov-cover-loading { opacity: .5; }
+
+.ov-episodes-row {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+/* ---------- 核心工作入口（UI-04 §6） ---------- */
+
+.ov-entries { display: flex; flex-direction: column; }
+
+.ov-entry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* 每张入口卡高 116、圆角 8、间距 16（UI-04 §6.1）；不因前置模块未完成而禁用 */
+.ov-entry {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  height: 116px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.ov-entry-icon {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: var(--navigation-background);
+  color: var(--accent);
+}
+
+.ov-entry-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ov-entry-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.ov-entry-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ov-entry-btn { flex: 0 0 auto; white-space: nowrap; }
+
+/* 1180–1359 px：左右边距 16，核心入口保持两列（UI-04 §11） */
+@media (max-width: 1359px) {
+  .ov-entry { padding: 12px 14px; }
+  .ov-entry-btn { padding: 0 10px; }
+}
+
+/* ---------- 概览错误态（UI-04 §9.2） ---------- */
+
+.ov-error-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+

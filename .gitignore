@@ -1,0 +1,40 @@
+# ---------- 依赖与构建产物 ----------
+node_modules/
+out/
+dist/
+.pnpm-store/
+
+# ---------- 构建时下载的第三方二进制（体积大，可再取） ----------
+tools/bin/
+app/tools/bin/
+vendor/
+
+# ---------- 运行时数据（含密钥与项目库，绝不入库） ----------
+.userdata/
+.userdata-*/
+.web-data/
+app/.userdata/
+app/.userdata-*/
+app/.web-data/
+*.db
+*.db-wal
+*.db-shm
+*.json-journal
+.cache/
+
+# ---------- 临时与日志 ----------
+*.log
+workbench-log.txt
+.tmp-*
+app/.tmp-*
+*.tmp
+*.bak
+
+# ---------- 测试产物 ----------
+app/smoke-result.json
+app/.smoke-project/
+
+# ---------- 系统 ----------
+Thumbs.db
+Desktop.ini
+.DS_Store

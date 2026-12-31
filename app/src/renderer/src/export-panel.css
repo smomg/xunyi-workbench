@@ -1,0 +1,1097 @@
+/* ---------- 素材交付 v1：按项目 / 分集 / 镜头导出素材包 ---------- */
+
+.export-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* 顶栏三组开关：范围 / 内容 / 版本 */
+.exp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+.exp-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.exp-group > .muted { font-size: 12px; }
+.exp-group button { padding: 4px 12px; }
+.exp-group button.on {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+.exp-error {
+  margin: 0;
+  color: var(--bad);
+  font-size: 12px;
+}
+
+.exp-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+.exp-main,
+.exp-manual-card,
+.exp-report-card { min-width: 0; }
+
+/* 表单行 */
+.exp-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+  font-size: 12px;
+}
+.exp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0 4px;
+}
+
+/* 镜头多选 */
+.exp-shot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 300px;
+  overflow: auto;
+  margin: 6px 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: rgba(255, 255, 255, .015);
+}
+label.exp-shot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--radius-input);
+  cursor: pointer;
+  border: 1px solid transparent;
+  font-size: 12px;
+}
+label.exp-shot:hover { background: var(--panel-2); }
+label.exp-shot.on { border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+label.exp-shot input { accent-color: var(--accent); }
+.exp-shot-code {
+  flex: 0 0 auto;
+  font-family: "Cascadia Code", Consolas, monospace;
+  color: var(--accent);
+}
+.exp-shot-desc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+/* 检查结果 */
+.exp-plan { margin-top: 12px; }
+.exp-subhead {
+  margin: 14px 0 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.exp-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12px;
+  margin: 6px 0;
+}
+.exp-summary b { color: var(--text); }
+.exp-warn-counts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.exp-details { margin: 6px 0; }
+.exp-details > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  user-select: none;
+}
+.exp-details > summary:hover { color: var(--accent); }
+
+/* §8.4 预计目录结构 */
+.exp-tree-block { margin: 8px 0; }
+.exp-tree {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-height: 240px;
+  overflow: auto;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Consolas, monospace);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text);
+  background: var(--panel-2, rgba(0, 0, 0, 0.12));
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  white-space: pre;
+}
+
+.exp-warn-list,
+.exp-fail-list {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  max-height: 220px;
+  overflow: auto;
+  font-size: 12px;
+}
+.exp-warn-list li,
+.exp-fail-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 4px 0;
+  border-top: 1px dashed var(--line);
+}
+.exp-warn-list li:first-child,
+.exp-fail-list li:first-child { border-top: 0; }
+.exp-warn-label {
+  font-family: "Cascadia Code", Consolas, monospace;
+  color: var(--text);
+}
+.exp-fail-list code {
+  font-family: "Cascadia Code", Consolas, monospace;
+  color: var(--accent);
+  word-break: break-all;
+}
+
+/* 手动版本选择 */
+.exp-manual-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 460px;
+  overflow: auto;
+  margin: 6px 0;
+}
+.exp-manual-shot {
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: rgba(255, 255, 255, .02);
+}
+.exp-manual-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  min-width: 0;
+}
+.exp-manual-versions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+label.exp-version {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 3px 6px;
+  border-radius: var(--radius-input);
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-size: 12px;
+}
+label.exp-version:hover { background: var(--panel-2); }
+label.exp-version.on { border-color: color-mix(in srgb, var(--success) 50%, transparent); background: color-mix(in srgb, var(--success) 5%, transparent); }
+label.exp-version input { accent-color: var(--accent); }
+.exp-ver-id {
+  font-family: "Cascadia Code", Consolas, monospace;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* 结果 */
+.exp-report-card h2 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.exp-path-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+  font-size: 12px;
+}
+.exp-path {
+  flex: 1 1 260px;
+  min-width: 0;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--accent);
+  word-break: break-all;
+}
+
+/* 记录列表 */
+.exp-records-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.exp-records {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.exp-record {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: rgba(255, 255, 255, .02);
+  min-width: 0;
+}
+.exp-record-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.exp-record-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+@media (max-width: 1080px) {
+  .exp-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- 三栏：分类 / 素材列表 / 导出配置 + 记录（界面设计 §16） ---------- */
+
+.exp-layout3 {
+  display: grid;
+  grid-template-columns: minmax(164px, 196px) minmax(0, 1.7fr) minmax(300px, 1fr);
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.exp-cats,
+.exp-materials,
+.exp-config { min-width: 0; }
+
+.exp-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* 左：分类 */
+.exp-cat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.exp-cat-list button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.exp-cat-list button:hover { background: var(--panel-2); color: var(--text); }
+.exp-cat-list button.on {
+  border-color: var(--accent);
+  background: var(--panel-2);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.exp-cat-count {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--muted);
+  font-family: "Cascadia Code", Consolas, monospace;
+}
+.exp-cat-list button.on .exp-cat-count { color: var(--accent); }
+.exp-cat-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.exp-cat-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+/* 中：素材列表 */
+.exp-material-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.exp-material-head h2 { margin: 0; }
+.exp-material-head .muted { font-size: 11.5px; }
+
+.exp-material-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.exp-material-ep-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 0 6px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  min-width: 0;
+}
+.exp-material-ep-head .muted { font-size: 10.5px; }
+.exp-material-ep-head .muted:last-child { margin-left: auto; }
+
+.exp-shot-block {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: rgba(255, 255, 255, .015);
+}
+.exp-shot-block-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 5px;
+  font-size: 11.5px;
+  color: var(--accent);
+  font-family: "Cascadia Code", Consolas, monospace;
+}
+.exp-material-rows { display: flex; flex-direction: column; gap: 3px; }
+.exp-material {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 3px 6px;
+  border-radius: var(--radius-input);
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  min-width: 0;
+}
+.exp-material:hover { background: var(--panel-2); }
+.exp-material.on {
+  border-color: color-mix(in srgb, var(--success) 45%, transparent);
+  background: color-mix(in srgb, var(--success) 6%, transparent);
+}
+.exp-material input { accent-color: var(--accent); }
+.exp-material input[disabled] { opacity: .3; }
+.exp-material .chip { font-size: 10px; padding: 0 5px; }
+.exp-material-file {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 10.5px;
+}
+
+/* 右：导出配置 */
+.exp-config-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+  font-size: 12px;
+}
+.exp-config-row > .muted { font-size: 11.5px; }
+.exp-config-row > button { padding: 3px 10px; font-size: 11.5px; }
+.exp-config-row > button.on {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
+.exp-config-row .path-input { flex: 1 1 160px; min-width: 0; }
+.exp-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.exp-check input { accent-color: var(--accent); }
+.exp-check.disabled { opacity: .55; cursor: default; }
+.exp-content-checks { flex-wrap: wrap; gap: 6px 12px; }
+.exp-other-media { margin-top: 8px; }
+.exp-other-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+.exp-other-row { display: flex; align-items: center; gap: 6px; }
+.exp-other-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 6px;
+  flex-wrap: wrap;
+}
+.exp-other-filters .path-input { flex: 1 1 120px; min-width: 0; }
+.exp-other-filters .exp-select { flex: 0 0 auto; }
+.exp-doc-options { display: flex; flex-direction: column; gap: 5px; }
+.exp-folder-names {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 6px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-card);
+}
+.exp-folder-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 6px;
+}
+.exp-folder-row .path-input { min-width: 0; }
+.exp-shot-desc {
+  margin: 0 0 5px;
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.exp-other-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1280px) {
+  .exp-layout3 {
+    grid-template-columns: minmax(156px, 180px) minmax(0, 1fr);
+  }
+  .exp-side {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    align-items: start;
+  }
+}
+@media (max-width: 900px) {
+  .exp-layout3 { grid-template-columns: minmax(0, 1fr); }
+  .exp-side { display: flex; }
+}
+
+/* ---------- 镜头行勾选（导出范围 = 选中镜头） ---------- */
+.exp-shot-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+.exp-shot-pick:hover { color: var(--text); }
+.exp-shot-pick input { accent-color: var(--accent); }
+.exp-shot-block.on {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+/* ---------- 素材行缩略图（图片用 media.thumb 128；视频是占位 + 时长） ---------- */
+.exp-thumb {
+  flex: 0 0 auto;
+  width: 38px;
+  height: var(--h-control-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, .03);
+}
+.exp-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.exp-thumb-ph { font-size: 10px; color: var(--muted); }
+.exp-thumb-video {
+  flex-direction: column;
+  gap: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.05;
+}
+.exp-thumb-video em { font-style: normal; font-size: 9px; }
+
+/* 结果卡「打开文件夹」 */
+.exp-path-row button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ============================================================
+   UI-12 交付中心：顶栏 + 240 / 自适应 / 360 三栏 + 520 记录抽屉
+   ============================================================ */
+
+.export-page {
+  height: 100%;
+  min-height: 0;
+  padding: 20px 24px 16px;
+  box-sizing: border-box;
+  overflow: hidden;
+  gap: 10px;
+}
+
+.exp-topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+.exp-title { min-width: 0; }
+.exp-title h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.exp-title p {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+.exp-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.exp-topbar-actions button { padding: 5px 12px; }
+
+.exp-layout3 {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-columns: 240px minmax(0, 1fr) 360px;
+  align-items: stretch;
+  overflow: hidden;
+}
+.exp-cats,
+.exp-materials,
+.exp-config {
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+}
+
+/* 右栏分组 */
+.exp-config-block {
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.exp-config-block:first-of-type { border-top: 0; padding-top: 0; }
+.exp-config-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.exp-seg {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.exp-seg button { padding: 4px 10px; font-size: 11.5px; }
+.exp-seg button.on {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
+.exp-select {
+  width: 100%;
+  margin-top: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+}
+.exp-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.exp-config .row-actions { margin-top: 4px; }
+
+/* 中栏补充 */
+.exp-size {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-family: "Cascadia Code", Consolas, monospace;
+}
+.exp-material.missing {
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  background: color-mix(in srgb, var(--danger) 5%, transparent);
+}
+.exp-assets { margin-top: 14px; }
+
+/* 结果卡（顶栏下整宽） */
+.exp-report-card {
+  flex: 0 0 auto;
+  max-height: 240px;
+  overflow: auto;
+}
+
+/* ---------- 记录抽屉 520 ---------- */
+.exp-drawer-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(0, 0, 0, .42);
+}
+.exp-drawer {
+  width: 520px;
+  max-width: 92vw;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  overflow: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 32px rgba(0, 0, 0, .28);
+}
+.exp-drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.exp-drawer-head b { font-size: 15px; }
+.exp-drawer-head .muted { font-size: 11.5px; }
+.exp-drawer-head button { margin-left: auto; }
+.exp-record-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.exp-record { cursor: default; }
+.exp-record.on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.exp-record-detail {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.exp-detail-list {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 320px;
+  overflow: auto;
+  font-size: 11px;
+}
+.exp-detail-list li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 3px 0;
+  border-top: 1px dashed var(--line);
+}
+.exp-detail-list li:first-child { border-top: 0; }
+.exp-detail-ver {
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.exp-hash {
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 10px;
+  color: var(--accent);
+}
+
+@media (max-width: 1280px) {
+  .export-page { padding: 16px; }
+  .exp-layout3 { grid-template-columns: 200px minmax(0, 1fr) 300px; }
+}
+@media (max-width: 1080px) {
+  .export-page { overflow: auto; }
+  .exp-layout3 {
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
+  .exp-cats,
+  .exp-materials,
+  .exp-config { overflow: visible; }
+}
+
+
+/* 预检：大小 / 剩余空间 / 阻止项 / 警告确认（UI-12 §8.5 §8.6 §10） */
+.exp-plan-size {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 6px 0 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.exp-blocked {
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  font-size: 12px;
+}
+.exp-blocked > b {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--danger);
+}
+.exp-ack {
+  margin-top: 8px;
+  align-items: center;
+  color: var(--text-primary);
+}
+
+/* ============================================================
+   U12-04 项目 → 集 → 场 → 镜头层级 + 整场勾选
+   ============================================================ */
+.exp-project-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: rgba(255, 255, 255, .02);
+  font-size: 12px;
+}
+.exp-crumb-project {
+  font-weight: 650;
+  color: var(--text);
+}
+.exp-scene {
+  margin-top: 10px;
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+}
+.exp-scene-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 3px 6px;
+  border-radius: var(--radius-input);
+  font-size: 11.5px;
+}
+.exp-scene-head.on {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.exp-scene-head b {
+  color: var(--text);
+  font-family: "Cascadia Code", Consolas, monospace;
+}
+.exp-scene-head .muted { font-size: 10.5px; margin-left: auto; }
+
+/* ============================================================
+   U12-01 交付进度（真实完成数量 / 当前文件 / 失败逐条）
+   ============================================================ */
+.exp-progress-block {
+  padding: 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.exp-current-file {
+  margin: 4px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 10.5px;
+  color: var(--accent);
+}
+
+/* ============================================================
+   U12-05 / U12-09 / U12-11：两栏 + 底部固定操作栏 + 检查分组
+   ============================================================ */
+
+.exp-layout2 {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 600px) minmax(340px, 520px);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 12px 20px;
+  justify-content: center;
+  align-items: stretch;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.exp-layout2 .exp-cats {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: visible;
+}
+
+.exp-layout2 .exp-cats h2 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.exp-layout2 .exp-materials {
+  grid-column: 1;
+  grid-row: 2;
+  margin: 0;
+  overflow: auto;
+}
+
+.exp-layout2 .exp-config {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  margin: 0;
+  overflow: auto;
+}
+
+.exp-cat-list.inline {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.exp-cat-list.inline button {
+  width: auto;
+  padding: 4px 9px;
+}
+
+.exp-cat-foot.inline {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 6px;
+  padding-top: 6px;
+}
+
+/* 底部固定操作栏：72px，小窗口也保持可见 */
+.exp-actionbar {
+  flex: 0 0 72px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--panel);
+  box-shadow: 0 -6px 18px rgba(0, 0, 0, .12);
+  min-width: 0;
+}
+
+.exp-actionbar-info {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 11.5px;
+}
+
+.exp-actionbar-name {
+  font-size: 13px;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.exp-actionbar-dir {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 10.5px;
+}
+
+.exp-actionbar-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.v.warn { color: var(--warning); }
+
+/* 预检分组：阻止项与提示项分开 */
+.exp-check-group {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: rgba(255, 255, 255, .015);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.exp-check-group.blocked {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+}
+
+.exp-check-group.warn {
+  border-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 6%, transparent);
+}
+
+.exp-check-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.exp-check-head b { color: var(--text); }
+.exp-check-group.blocked .exp-check-head b { color: var(--danger); }
+.exp-check-group.warn .exp-check-head b { color: var(--warning); }
+.exp-check-head .muted { font-size: 11px; }
+
+/* 中断记录：顶部提示 + 续跑入口 */
+.exp-interrupted {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--warning) 7%, transparent);
+  font-size: 12px;
+}
+
+.exp-interrupted span { flex: 1 1 320px; min-width: 0; }
+
+/* 交付记录状态筛选 */
+.exp-record-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+
+.exp-record-filter button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+}
+
+.exp-record-filter button.on {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--panel-2);
+}
+
+@media (max-width: 1280px) {
+  .exp-layout2 {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+    gap: 12px;
+  }
+}
+
+@media (max-width: 1080px) {
+  .exp-layout2 {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
+    overflow: auto;
+  }
+  .exp-layout2 .exp-cats,
+  .exp-layout2 .exp-materials,
+  .exp-layout2 .exp-config {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .exp-actionbar { flex: 0 0 auto; height: auto; min-height: 72px; flex-wrap: wrap; padding: 8px 12px; }
+}
+

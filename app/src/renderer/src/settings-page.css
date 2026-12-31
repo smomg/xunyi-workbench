@@ -1,0 +1,600 @@
+/* 设置页（UI-13 / UI-14）—— 全部用全局主题令牌，不另起一套颜色 */
+
+/* U14-11：子页标题 + 副标题；内容最大宽 1100（通用设置 900） */
+.settings-page-head {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-page-head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.settings-page-head p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+.settings-panel.narrow {
+  max-width: 900px;
+}
+
+@media (min-width: 1360px) {
+  .settings-panel {
+    max-width: 1100px;
+  }
+}
+
+.st-warn-hint {
+  color: var(--warning);
+}
+
+/* U14-17：关于页软件图标 */
+.about-app-icon {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--elevated-background);
+  color: var(--accent);
+}
+
+/* U14-16：日志查看区固定高 440（内容内部滚动） */
+.log-view-body .ui-table-wrap {
+  overflow: visible;
+}
+
+.log-export-list {
+  margin: 8px 0;
+  padding-left: 20px;
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--text-secondary);
+}
+
+.settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.settings-section-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.settings-section-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+.st-card {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--panel-background);
+}
+
+.st-card + .st-card {
+  margin-top: 12px;
+}
+
+.st-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.st-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.st-card-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.st-spacer {
+  flex: 1 1 auto;
+}
+
+.st-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.st-row + .st-row {
+  margin-top: 12px;
+}
+
+.st-row-label {
+  min-width: 96px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.st-value {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.st-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+.st-mono {
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+}
+
+.st-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-tag);
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.st-tag.ok {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 55%, var(--border));
+}
+
+.st-tag.warn {
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 55%, var(--border));
+}
+
+.st-tag.bad {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+}
+
+.st-tag.on {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.st-banner {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.st-banner.bad {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.st-banner.good {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.st-banner.warn {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.st-empty {
+  padding: 24px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-card);
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.st-grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.st-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.st-field.wide {
+  grid-column: 1 / -1;
+}
+
+.st-field .st-req {
+  color: var(--danger);
+}
+
+.st-field input[type="text"],
+.st-field input[type="password"],
+.st-field input[type="number"],
+.st-field select,
+.st-field textarea {
+  width: 100%;
+}
+
+.st-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.st-checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.st-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.st-table th {
+  height: var(--h-control-lg);
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.st-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.st-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.st-table .st-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.st-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, .5);
+}
+
+.st-modal {
+  width: 560px;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-dialog);
+  background: var(--panel-background);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .4);
+}
+
+.st-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.st-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.st-modal-body {
+  padding: 16px 20px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.st-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+}
+
+.st-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.st-list-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  background: var(--input-background);
+}
+
+.st-list-row .st-list-main {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.st-list-row .st-list-title {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.st-list-row .st-list-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.st-sep {
+  height: 1px;
+  margin: 12px 0;
+  background: var(--border);
+}
+
+/* U13-03：服务商详情抽屉（UI-15 Drawer）里的分区 */
+.st-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 16px;
+}
+
+.st-detail-section + .st-detail-section {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.st-detail-section:last-child {
+  padding-bottom: 0;
+}
+
+.st-detail-title {
+  margin: 0 0 2px;
+  font-size: var(--fs-aux);
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: .04em;
+}
+
+.st-detail-section .st-hint {
+  margin: 4px 0 0;
+}
+
+/* U14-04：恢复失败保留的诊断目录 */
+.st-diagnostic-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.st-diagnostic-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  background: var(--input-background);
+}
+
+.st-diagnostic-row .st-diagnostic-path {
+  flex: 1 1 240px;
+  min-width: 0;
+  font-size: var(--fs-aux);
+  overflow-wrap: anywhere;
+}
+
+
+.st-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (max-width: 1100px) {
+  .st-grid2,
+  .st-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.st-scroll-y {
+  max-height: 420px;
+  overflow: auto;
+}
+
+/* U14-13：备份项目选择窗（600×480，可搜索） */
+.backup-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.backup-picker-item {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  background: var(--input-background);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.backup-picker-item:hover {
+  background: var(--elevated-background);
+}
+
+.backup-picker-item[data-selected="true"] {
+  border-color: var(--accent);
+  background: var(--elevated-background);
+}
+
+/* 从服务商拉取的模型列表（UI-13 §8.3） */
+.st-remote-models { margin-top: 10px; }
+.st-remote-list {
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin: 6px 0 8px;
+}
+.st-remote-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 12px;
+  border-top: 1px dashed var(--line);
+}
+.st-remote-row:first-child { border-top: 0; }
+
+/* UI-13 快速配置：预设卡片 + 高级折叠 */
+.provider-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.provider-preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--panel-background);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.provider-preset-card:hover {
+  border-color: var(--accent);
+  background: var(--elevated-background);
+}
+
+.provider-preset-card.advanced-only {
+  border-style: dashed;
+}
+
+.provider-preset-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.provider-preset-desc {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.provider-preset-scenario {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.st-advanced {
+  margin-top: 12px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.st-advanced > summary {
+  padding: 12px 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.st-advanced[open] > summary {
+  border-bottom: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
+.st-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 0 14px;
+}

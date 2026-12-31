@@ -1,0 +1,922 @@
+/**
+ * providersApi —— 设置 →「模型与 API」的界面入口（UI-13）。
+ *
+ * 保存 = 写 providers.json +（可选）写 SecretStore + **立刻刷新注册表**。
+ * API Key 只进不出：查询只回掩码 / 凭据状态，明文永不经过 IPC。
+ *
+ * 同时保留旧 `provider.get / provider.save / provider.testConnection`
+ * 三个入口，兼容旧调用与 openai-image 适配器。
+ */
+
+import type {
+  ModelCapabilitiesView,
+  ModelKindView,
+  ModelSaveInput,
+  ModelStatusView,
+  ModelView,
+  ProviderConnectionView,
+  ProviderDefaultsView,
+  ProviderModelListResult,
+  ProviderQuickConnectInput,
+  ProviderQuickConnectModelSource,
+  ProviderQuickConnectResult,
+  ProviderSaveInput,
+  ProviderTypeView,
+  ProviderView,
+  ProviderTestResult,
+  ProviderConfigView,
+  PausedProviderView,
+} from '@shared/ipc-contract'
+import {
+  getProviderPreset,
+  presetImageModels,
+  type ProviderPreset,
+  type ProviderPresetModel,
+} from '../../shared/provider-presets.ts'
+import {
+  capabilitySummary,
+  checkCapabilities,
+  createModel,
+  createProvider,
+  DEFAULT_IMAGE_SIZE,
+  getDefaults,
+  getProviderConfig,
+  getProviderRecord,
+  modelStatusOf,
+  normalizeProviderConfig,
+  OPENAI_IMAGE_API_KEY_REF,
+  OPENAI_IMAGE_PROVIDER_ID,
+  providerStatusOf,
+  readProviderStore,
+  removeModel,
+  removeProvider,
+  saveProviderConfig,
+  setDefaultModel,
+  setProviderLastTest,
+  updateModel,
+  updateProvider,
+  verifyModel,
+  type ModelKind,
+  type ModelRecord,
+  type ProviderRecord,
+  type ProviderStatus,
+  type ProviderStoreFile,
+} from '../providers/config.ts'
+import { createAdapterForProvider, refreshConfiguredProviders } from '../providers/configured.ts'
+import { countRunningJobs } from '../providers/in-use.ts'
+import { getProvider, hasProvider } from '../providers/registry.ts'
+import {
+  CONNECTION_CATEGORY_LABELS,
+  testProviderConnection,
+} from '../providers/test-connection.ts'
+import { getSecretStore } from '../secrets/store.ts'
+import { pausedProviderIds, resumeProvider } from '../settings/app-settings.ts'
+import { logInfo } from '../settings/log.ts'
+
+const PROVIDER_STATUS_LABELS: Record<ProviderStatus, string> = {
+  unconfigured: '未配置',
+  untested: '未测试',
+  connected: '连接正常',
+  failed: '连接失败',
+  incomplete: '配置不完整',
+  unavailable: '暂不可用',
+}
+
+const MODEL_STATUS_LABELS: Record<ModelStatusView, string> = {
+  unverified: '未验证',
+  available: '可用',
+  unavailable: '不可用',
+  incomplete: '配置不完整',
+  provider_error: '服务商异常',
+  disabled: '已停用',
+}
+
+const TYPE_LABELS: Record<ProviderTypeView, string> = {
+  'openai-image': '官方预置适配器',
+  'openai-compatible': 'OpenAI 兼容适配器',
+  'vylai-queue': 'Vylai 图片队列（GPT-Image）',
+}
+
+const MASK = '••••••••'
+
+function maskKey(): string {
+  return MASK
+}
+
+/** 卡片展示：去掉 URL 里的账号 / query / hash，避免误展示令牌 */
+export function maskBaseUrl(raw: string): string {
+  try {
+    const url = new URL(raw)
+    url.username = ''
+    url.password = ''
+    url.search = ''
+    url.hash = ''
+    return url.toString().replace(/\/+$/, '')
+  } catch {
+    return String(raw ?? '')
+  }
+}
+
+type CredentialStatus = 'configured' | 'missing' | 'read_error'
+
+async function credentialStatusOf(provider: ProviderRecord): Promise<CredentialStatus> {
+  if (provider.authType === 'none') return 'configured'
+  const store = getSecretStore()
+  if (!store.has(provider.credentialRef)) return 'missing'
+  try {
+    // 只验证“解得开”，值立刻丢弃 —— 绝不回传界面
+    await store.get(provider.credentialRef)
+    return 'configured'
+  } catch {
+    return 'read_error'
+  }
+}
+
+function modelView(store: ProviderStoreFile, model: ModelRecord): ModelView {
+  const provider = store.providers.find((p) => p.id === model.providerId)
+  const status = modelStatusOf(model, store)
+  return {
+    providerId: model.providerId,
+    providerName: provider?.name ?? model.providerId,
+    modelId: model.modelId,
+    displayName: model.displayName,
+    kind: model.kind,
+    kindLabel: model.kind === 'image' ? '图片' : '视频',
+    capabilities: model.capabilities,
+    capabilitySummary: capabilitySummary(model.kind, model.capabilities),
+    capabilitySource: model.capabilitySource,
+    capabilityVerified: model.capabilityVerified,
+    verifiedAt: model.verifiedAt,
+    note: model.note,
+    status,
+    statusLabel: MODEL_STATUS_LABELS[status],
+    disabled: model.disabled,
+    createdAt: model.createdAt,
+    updatedAt: model.updatedAt,
+  }
+}
+
+async function providerView(store: ProviderStoreFile, provider: ProviderRecord): Promise<ProviderView> {
+  const status = providerStatusOf(provider, store)
+  const credentialStatus = await credentialStatusOf(provider)
+  const hasApiKey = provider.authType === 'bearer' && credentialStatus === 'configured'
+  return {
+    id: provider.id,
+    name: provider.name,
+    type: provider.type,
+    typeLabel: TYPE_LABELS[provider.type],
+    baseUrl: provider.baseUrl,
+    baseUrlMasked: maskBaseUrl(provider.baseUrl),
+    authType: provider.authType,
+    credentialRef: provider.credentialRef,
+    defaultModelId: provider.defaultModelId,
+    note: provider.note,
+    timeoutMs: provider.timeoutMs,
+    extraHeaders: provider.extraHeaders ?? {},
+    status,
+    statusLabel: PROVIDER_STATUS_LABELS[status],
+    modelCount: store.models.filter((m) => m.providerId === provider.id).length,
+    lastTest: provider.lastTest,
+    credentialStatus,
+    hasApiKey,
+    apiKeyMasked: hasApiKey ? maskKey() : null,
+    createdAt: provider.createdAt,
+    updatedAt: provider.updatedAt,
+  }
+}
+
+function toProviderInput(input: ProviderSaveInput): {
+  name: string
+  type: ProviderTypeView
+  baseUrl: string
+  authType: 'bearer' | 'none'
+  defaultModelId?: string | null
+  note?: string
+  timeoutMs?: number
+  extraHeaders?: Record<string, string>
+  supportsInpaint?: boolean
+} {
+  return {
+    name: input.name,
+    type: input.type,
+    baseUrl: input.baseUrl,
+    authType: input.authType,
+    ...(input.defaultModelId !== undefined ? { defaultModelId: input.defaultModelId } : {}),
+    ...(input.note !== undefined ? { note: input.note } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+    ...(input.extraHeaders !== undefined ? { extraHeaders: input.extraHeaders } : {}),
+    ...(input.supportsInpaint !== undefined ? { supportsInpaint: input.supportsInpaint } : {}),
+  }
+}
+
+async function setApiKey(provider: ProviderRecord, apiKey: string | undefined): Promise<void> {
+  const value = apiKey?.trim()
+  if (!value) return
+  if (provider.authType === 'none') throw new Error('该服务商认证方式为“无需认证”，不保存 API Key')
+  const store = getSecretStore()
+  if (!store.has(provider.credentialRef)) {
+    // 新建：Key 写失败就把刚建的服务商回滚，避免“配置在、Key 悄悄没了”
+    try {
+      await store.set(provider.credentialRef, value)
+    } catch (e) {
+      removeProvider(provider.id, { force: true })
+      throw new Error(`API Key 保存失败：${(e as Error).message}`)
+    }
+    return
+  }
+  await store.set(provider.credentialRef, value)
+}
+
+async function keyForTest(provider: ProviderRecord): Promise<{ key: string | null; error: string | null }> {
+  if (provider.authType === 'none') return { key: null, error: null }
+  const store = getSecretStore()
+  if (!store.has(provider.credentialRef)) return { key: null, error: '未配置 API Key' }
+  try {
+    return { key: await store.get(provider.credentialRef), error: null }
+  } catch (e) {
+    return { key: null, error: `凭据读取失败：${(e as Error).message}` }
+  }
+}
+
+/**
+ * 兼容入口：
+ *   · UI / IPC 传 `{ providerId }` → 新的「测试并持久化」；
+ *   · 旧脚本传草稿 `{ baseUrl, model, imageSize, apiKey }` → 旧的草稿测试。
+ * 用函数重载而不是联合类型，界面与旧调用都能拿到准确返回类型。
+ */
+function testConnection(req: { providerId: string }): Promise<ProviderConnectionView>
+function testConnection(req: {
+  baseUrl?: string
+  model?: string
+  imageSize?: string
+  apiKey?: string
+}): Promise<ProviderTestResult>
+async function testConnection(req: {
+  providerId?: string
+  baseUrl?: string
+  model?: string
+  imageSize?: string
+  apiKey?: string
+}): Promise<ProviderConnectionView | ProviderTestResult> {
+  if (req.providerId) return providersApi.testConnectionById({ providerId: req.providerId })
+  return providersApi.testDraftConnection(req)
+}
+
+function pausedProviderViews(): PausedProviderView[] {
+  const store = readProviderStore()
+  return pausedProviderIds().map((id) => ({
+    providerId: id,
+    name: store.providers.find((p) => p.id === id)?.name ?? id,
+  }))
+}
+
+// ---------------------------------------------------------------------------
+// 快速配置（UI-13）
+// ---------------------------------------------------------------------------
+
+interface QuickModelPick {
+  modelId: string
+  displayName: string
+  capabilities: Partial<ModelCapabilitiesView>
+  source: Exclude<ProviderQuickConnectModelSource, 'none'>
+}
+
+function knownModelOf(preset: ProviderPreset, modelId: string): ProviderPresetModel | null {
+  return preset.knownModels.find((model) => model.modelId === modelId) ?? null
+}
+
+/**
+ * 选一张「就绪」的图片模型。顺序：
+ *   ① 高级配置里手填的模型 ID；
+ *   ② 服务商真实返回的列表：预设默认模型 > 明确标为 image 的 > 只有一个候选；
+ *   ③ 列表为空 / 适配器不支持：用预设已知模型兜底；
+ *   ④ 还选不出来 → 不猜，让用户到高级配置填。
+ */
+function pickQuickModel(
+  preset: ProviderPreset,
+  remote: ProviderModelListResult,
+  manualModelId: string | undefined,
+): QuickModelPick | null {
+  const manual = String(manualModelId ?? '').trim()
+  if (manual) {
+    const known = knownModelOf(preset, manual)
+    return {
+      modelId: manual,
+      displayName: known?.displayName ?? manual,
+      capabilities: known?.capabilities ?? preset.imageCapabilities,
+      source: 'manual',
+    }
+  }
+
+  const remoteModels = remote.supported ? remote.models : []
+  if (remoteModels.length > 0) {
+    const preferred = preset.defaultImageModel
+      ? remoteModels.find((model) => model.modelId === preset.defaultImageModel)
+      : undefined
+    const picked = preferred
+      ?? remoteModels.find((model) => model.kind === 'image')
+      ?? (remoteModels.length === 1 ? remoteModels[0] : undefined)
+    if (picked) {
+      const known = knownModelOf(preset, picked.modelId)
+      return {
+        modelId: picked.modelId,
+        displayName: picked.displayName || known?.displayName || picked.modelId,
+        capabilities: known?.capabilities ?? preset.imageCapabilities,
+        source: 'remote',
+      }
+    }
+    // 服务商返回了多个无法确认类型的模型：不按名称猜，交给高级配置
+    return null
+  }
+
+  const knownModels = presetImageModels(preset)
+  const fallback = (preset.defaultImageModel
+    ? knownModels.find((model) => model.modelId === preset.defaultImageModel)
+    : undefined) ?? knownModels[0]
+  if (!fallback) return null
+  return {
+    modelId: fallback.modelId,
+    displayName: fallback.displayName || fallback.modelId,
+    capabilities: fallback.capabilities ?? preset.imageCapabilities,
+    source: 'preset',
+  }
+}
+
+/** 失败原因只给一句人话，不把 HTTP / 协议细节倒给用户（高级页仍可查完整原因） */
+function quickFailureReason(connection: ProviderConnectionView): string {
+  switch (connection.category) {
+    case 'auth':
+      return 'API Key 不正确或没有权限，请检查后重试'
+    case 'network':
+      return '连不上这个服务，请检查网络或 API 地址'
+    case 'timeout':
+      return '连接超时，请稍后重试'
+    case 'unavailable':
+      return '服务暂时不可用，请稍后重试'
+    case 'rate_limit':
+      return '请求太频繁，请稍后再试'
+    case 'unsupported':
+      return '这个地址不支持获取模型列表，请检查 API 地址'
+    case 'rejected':
+      return '服务拒绝了这个请求，请检查地址或 Key'
+    default:
+      return '连接失败，请检查 API Key 与地址后重试'
+  }
+}
+
+export const providersApi = {
+  // ------------------------- 旧入口（兼容） -------------------------
+
+  async get(): Promise<ProviderConfigView> {
+    const config = getProviderConfig(OPENAI_IMAGE_PROVIDER_ID)
+    const provider = getProviderRecord(OPENAI_IMAGE_PROVIDER_ID)
+    const credentialStatus = provider ? await credentialStatusOf(provider) : 'missing'
+    return {
+      providerId: OPENAI_IMAGE_PROVIDER_ID,
+      baseUrl: config?.baseUrl ?? '',
+      model: config?.model ?? '',
+      imageSize: config?.imageSize ?? DEFAULT_IMAGE_SIZE,
+      hasApiKey: credentialStatus === 'configured',
+      apiKeyMasked: credentialStatus === 'configured' ? maskKey() : null,
+    }
+  },
+
+  async save(req: {
+    baseUrl: string
+    model: string
+    imageSize?: string
+    apiKey?: string
+    extraHeaders?: Record<string, string>
+    supportsInpaint?: boolean
+  }): Promise<ProviderConfigView> {
+    const existing = getProviderConfig(OPENAI_IMAGE_PROVIDER_ID)
+    const extraHeaders = req.extraHeaders ?? existing?.extraHeaders
+    const supportsInpaint = req.supportsInpaint ?? existing?.supportsInpaint === true
+    const normalized = normalizeProviderConfig({
+      baseUrl: req.baseUrl,
+      model: req.model,
+      imageSize: req.imageSize ?? existing?.imageSize ?? DEFAULT_IMAGE_SIZE,
+      ...(extraHeaders ? { extraHeaders } : {}),
+      ...(supportsInpaint ? { supportsInpaint: true } : {}),
+    })
+    const apiKey = req.apiKey?.trim()
+    if (apiKey) await getSecretStore().set(OPENAI_IMAGE_API_KEY_REF, apiKey)
+    saveProviderConfig(OPENAI_IMAGE_PROVIDER_ID, normalized)
+    refreshConfiguredProviders()
+    logInfo('providers', `保存旧版图片服务商配置（provider=${OPENAI_IMAGE_PROVIDER_ID}）`)
+    return providersApi.get()
+  },
+
+  async testDraftConnection(req: {
+    baseUrl?: string
+    model?: string
+    imageSize?: string
+    apiKey?: string
+  }): Promise<ProviderTestResult> {
+    const saved = getProviderConfig(OPENAI_IMAGE_PROVIDER_ID)
+    const baseUrl = req.baseUrl?.trim() || saved?.baseUrl || ''
+    const model = req.model?.trim() || saved?.model || ''
+    if (!baseUrl) return { ok: false, message: '先填服务商地址（baseUrl）' }
+    if (!model) return { ok: false, message: '先填模型名（model）' }
+    let key = req.apiKey?.trim() || null
+    if (!key && saved) {
+      const store = getSecretStore()
+      const ref = saved.credentialRef ?? OPENAI_IMAGE_API_KEY_REF
+      if (store.has(ref)) {
+        try { key = await store.get(ref) } catch { key = null }
+      }
+    }
+    const result = await testProviderConnection({
+      baseUrl,
+      // 旧草稿测试允许没有 Key（等价于原来的 GET /models 匿名探测）；
+      // 新入口「测试并持久化」仍按 provider.authType 严格判 auth。
+      authType: key ? 'bearer' : 'none',
+      timeoutMs: 30_000,
+      name: OPENAI_IMAGE_PROVIDER_ID,
+    }, key)
+    return {
+      ok: result.ok,
+      message: result.ok ? result.message : `[${CONNECTION_CATEGORY_LABELS[result.category]}] ${result.message}`,
+      latencyMs: result.latencyMs,
+    }
+  },
+
+  // ------------------------- UI-13 新入口 -------------------------
+
+  /** 兼容入口：`{providerId}` 走新逻辑，草稿字段走旧逻辑 */
+  testConnection,
+
+  async list(): Promise<ProviderView[]> {
+    const store = readProviderStore()
+    return Promise.all(store.providers.slice()
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .map((p) => providerView(store, p)))
+  },
+
+  async detail(req: { providerId: string }): Promise<{ provider: ProviderView; models: ModelView[] }> {
+    const store = readProviderStore()
+    const provider = store.providers.find((p) => p.id === req.providerId)
+    if (!provider) throw new Error(`没有这个服务商：${req.providerId}`)
+    return {
+      provider: await providerView(store, provider),
+      models: store.models
+        .filter((m) => m.providerId === provider.id)
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .map((m) => modelView(store, m)),
+    }
+  },
+
+  async models(req: { providerId?: string } = {}): Promise<ModelView[]> {
+    const store = readProviderStore()
+    const models = req.providerId
+      ? store.models.filter((m) => m.providerId === req.providerId)
+      : store.models
+    return models
+      .slice()
+      .sort((a, b) => (a.providerId === b.providerId ? a.createdAt - b.createdAt : a.providerId.localeCompare(b.providerId)))
+      .map((m) => modelView(store, m))
+  },
+
+  /**
+   * 获取模型列表（UI-13 §8.3）：适配器实现 `listModels` 才能拉取；
+   * 不支持 → supported=false，界面必须提示手动填写模型 ID（不猜、不假装）。
+   */
+  async listModels(req: { providerId: string }): Promise<ProviderModelListResult> {
+    const providerId = String(req.providerId ?? '').trim()
+    const provider = getProviderRecord(providerId)
+    if (!provider) throw new Error(`没有这个服务商：${providerId}`)
+    const store = readProviderStore()
+    const adapter = hasProvider(provider.id)
+      ? getProvider(provider.id)
+      : createAdapterForProvider(provider, store)
+    if (typeof adapter.listModels !== 'function') {
+      return {
+        supported: false,
+        models: [],
+        message: '该服务商适配器不支持获取模型列表，请手动填写模型 ID',
+      }
+    }
+
+    let remote
+    try {
+      remote = await adapter.listModels()
+    } catch (e) {
+      const message = (e as Error)?.message ?? String(e)
+      logInfo('models', `获取模型列表失败 ${provider.name}：${message}`)
+      return { supported: true, models: [], message: `获取模型列表失败：${message}` }
+    }
+
+    const configured = new Set(
+      store.models.filter((m) => m.providerId === provider.id).map((m) => m.modelId),
+    )
+    const models = remote.map((m) => ({
+      modelId: m.modelId,
+      displayName: m.displayName || m.modelId,
+      kind: m.kind,
+      configured: configured.has(m.modelId),
+    }))
+    logInfo('models', `获取模型列表 ${provider.name}：${models.length} 个`)
+    return {
+      supported: true,
+      models,
+      message: models.length === 0
+        ? '服务商没有返回模型，请手动填写模型 ID'
+        : `获取到 ${models.length} 个模型`,
+    }
+  },
+
+  defaults(): ProviderDefaultsView {
+    return getDefaults()
+  },
+
+  /** 余额不足被暂停的服务商（设置页显示「已暂停：服务商 X（余额不足）」） */
+  paused(): PausedProviderView[] {
+    return pausedProviderViews()
+  },
+
+  /** 用户点「恢复」：移出暂停列表，之后可继续提交 */
+  resume(req: { providerId: string }): PausedProviderView[] {
+    const id = String(req.providerId ?? '').trim()
+    if (!id) throw new Error('providerId 不能为空')
+    resumeProvider(id)
+    logInfo('providers', `恢复服务商 ${id}（余额不足暂停解除）`)
+    return pausedProviderViews()
+  },
+
+  async create(input: ProviderSaveInput): Promise<ProviderView> {
+    const created = createProvider(toProviderInput(input))
+    try {
+      await setApiKey(created, input.apiKey)
+    } catch (e) {
+      removeProvider(created.id, { force: true })
+      throw e
+    }
+    refreshConfiguredProviders()
+    logInfo('providers', `新增服务商 ${created.name}`)
+    const store = readProviderStore()
+    const fresh = store.providers.find((p) => p.id === created.id)
+    if (!fresh) throw new Error('服务商保存后读不回来')
+    return providerView(store, fresh)
+  },
+
+  /**
+   * 快速配置：预设 → 保存服务商 → 测试连接 → 拉模型列表（空则预设兜底）
+   * → 添加一张图片模型并自检 → 没有全局默认图片模型时设为默认。
+   *
+   * **失败不改默认**：全局默认只在最后一步、且原本为空时才写入。
+   * 连接失败保留已保存的服务商（Key 已进凭据库），重试时带 `providerId` 更新同一条记录。
+   */
+  async quickConnect(input: ProviderQuickConnectInput): Promise<ProviderQuickConnectResult> {
+    const preset = getProviderPreset(input.presetId)
+    if (!preset) throw new Error(`未知的快速配置预设：${input.presetId}`)
+    if (preset.advancedOnly) {
+      const err = new Error('自定义服务商需要填写完整配置，请使用高级配置')
+      ;(err as Error & { code?: string }).code = 'providerPresetAdvancedOnly'
+      throw err
+    }
+
+    const type = input.type ?? preset.providerType
+    const authType = input.authType ?? preset.authType
+    const name = String(input.name ?? '').trim() || preset.defaultName
+    const baseUrl = String(input.baseUrl ?? '').trim() || preset.baseUrl
+    if (!baseUrl) throw new Error('这个预设需要先填写 API 地址')
+    if (authType === 'bearer' && !String(input.apiKey ?? '').trim() && !input.providerId) {
+      throw new Error('请先填写 API Key')
+    }
+    const apiKey = authType === 'bearer' ? String(input.apiKey ?? '').trim() : ''
+
+    const patch: ProviderSaveInput = {
+      name,
+      type,
+      baseUrl,
+      authType,
+      ...(apiKey ? { apiKey } : {}),
+      ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+      ...(input.extraHeaders !== undefined ? { extraHeaders: input.extraHeaders } : {}),
+    }
+
+    // ① 保存服务商（重试时更新同一条，不重复新增）
+    const providerId = input.providerId
+      ? (await providersApi.update({ providerId: input.providerId, patch })).id
+      : (await providersApi.create(patch)).id
+
+    const snapshot = async (): Promise<ProviderView> => {
+      const store = readProviderStore()
+      const record = store.providers.find((p) => p.id === providerId)
+      if (!record) throw new Error('快速配置后读不回服务商')
+      return providerView(store, record)
+    }
+
+    // ② 测试连接（真实请求，只取元数据）
+    const connection = await providersApi.testConnectionById({ providerId })
+    const defaultsBefore = getDefaults()
+    const baseResult = {
+      presetId: preset.id,
+      connection,
+      addedModels: [] as ModelView[],
+      model: null as ModelView | null,
+      defaultModel: defaultsBefore.image,
+      defaultChanged: false,
+      modelSource: 'none' as ProviderQuickConnectModelSource,
+    }
+
+    if (!connection.ok) {
+      const reason = quickFailureReason(connection)
+      return {
+        ...baseResult,
+        ok: false,
+        status: 'connection_failed',
+        provider: await snapshot(),
+        message: reason,
+        reason,
+      }
+    }
+
+    // ③ 拉模型列表；失败 / 为空都当空，交给预设兜底
+    let remote: ProviderModelListResult = { supported: false, models: [], message: '适配器不支持获取模型列表' }
+    try {
+      remote = await providersApi.listModels({ providerId })
+    } catch (e) {
+      remote = { supported: true, models: [], message: `获取模型列表失败：${(e as Error).message}` }
+    }
+
+    const picked = pickQuickModel(preset, remote, input.manualModelId)
+    if (!picked) {
+      const reason = '连接成功，但没有识别到图片模型；请到高级配置填写模型 ID'
+      return {
+        ...baseResult,
+        ok: false,
+        status: 'no_model',
+        provider: await snapshot(),
+        message: reason,
+        reason,
+      }
+    }
+
+    // ④ 添加图片模型（已存在就复用，不覆盖用户改过的能力）
+    const storeBefore = readProviderStore()
+    const existing = storeBefore.models.find(
+      (m) => m.providerId === providerId && m.modelId === picked.modelId,
+    )
+    let model: ModelView
+    let added = false
+    if (existing) {
+      model = modelView(storeBefore, existing)
+    } else {
+      model = await providersApi.createModel({
+        providerId,
+        modelId: picked.modelId,
+        displayName: picked.displayName,
+        kind: 'image',
+        capabilities: picked.capabilities,
+      })
+      added = true
+    }
+
+    // ⑤ 能力自检：预设声明的结构能力要能通过本地自检，模型才算「就绪」
+    const verified = await providersApi.verifyModel({
+      providerId,
+      modelId: picked.modelId,
+    })
+    if (!verified.ok) {
+      const reason = `图片模型能力自检未通过：${verified.errors.join('；')}`
+      return {
+        ...baseResult,
+        ok: false,
+        status: 'no_model',
+        provider: await snapshot(),
+        model: verified.model,
+        modelSource: picked.source,
+        addedModels: added ? [verified.model] : [],
+        message: reason,
+        reason,
+      }
+    }
+    model = verified.model
+
+    // ⑥ 服务商内部默认模型 = 刚添加的这张；适配器按它构造能力
+    const current = getProviderRecord(providerId)
+    if (current && current.defaultModelId !== picked.modelId) {
+      updateProvider(providerId, { defaultModelId: picked.modelId })
+      refreshConfiguredProviders()
+    }
+
+    // ⑦ 只在全局还没有默认图片模型时设默认（不覆盖用户已有选择）
+    let defaultChanged = false
+    if (!defaultsBefore.image) {
+      await providersApi.setDefaultModel({
+        kind: 'image',
+        ref: { providerId, modelId: picked.modelId },
+      })
+      defaultChanged = true
+    }
+
+    const finalStore = readProviderStore()
+    const finalProvider = finalStore.providers.find((p) => p.id === providerId)
+    if (!finalProvider) throw new Error('快速配置完成后读不回服务商')
+    const defaultsAfter = getDefaults()
+    const message = `连接成功，已添加图片模型 ${picked.displayName}`
+      + (defaultChanged ? '，并设为默认图片模型' : '')
+
+    return {
+      ok: true,
+      status: 'ready',
+      presetId: preset.id,
+      provider: await providerView(finalStore, finalProvider),
+      connection,
+      modelSource: picked.source,
+      addedModels: added ? [model] : [],
+      model,
+      defaultModel: defaultsAfter.image,
+      defaultChanged,
+      message,
+      reason: null,
+    }
+  },
+
+  async update(req: { providerId: string; patch: ProviderSaveInput }): Promise<ProviderView> {
+    const existing = getProviderRecord(req.providerId)
+    if (!existing) throw new Error(`没有这个服务商：${req.providerId}`)
+    const patch = req.patch
+    if (patch.baseUrl !== existing.baseUrl) {
+      // 明确校验，避免半截状态
+      normalizeProviderConfig({
+        baseUrl: patch.baseUrl,
+        model: existing.defaultModelId ?? 'validate-only',
+        ...(existing.extraHeaders ? { extraHeaders: existing.extraHeaders } : {}),
+      })
+    }
+    const updated = updateProvider(req.providerId, toProviderInput(patch))
+    if (patch.apiKey?.trim()) await setApiKey(updated, patch.apiKey)
+    refreshConfiguredProviders()
+    logInfo('providers', `更新服务商 ${updated.name}`)
+    const store = readProviderStore()
+    const fresh = store.providers.find((p) => p.id === updated.id)
+    if (!fresh) throw new Error('服务商保存后读不回来')
+    return providerView(store, fresh)
+  },
+
+  /**
+   * U13-02：清空 API Key。
+   *   · 只删 SecretStore 的条目（`remove` 返回是否真的有一条）；
+   *   · providers.json 只保留凭据引用，不写、不回传任何明文；
+   *   · 记应用日志（含服务商名与引用名，不含值），返回最新视图供界面刷新状态。
+   */
+  async clearKey(req: { providerId: string }): Promise<ProviderView> {
+    const provider = getProviderRecord(req.providerId)
+    if (!provider) throw new Error(`没有这个服务商：${req.providerId}`)
+    if (provider.authType !== 'bearer') {
+      throw new Error('该服务商认证方式为「无需认证」，没有可清空的 API Key')
+    }
+    const removed = getSecretStore().remove(provider.credentialRef)
+    refreshConfiguredProviders()
+    logInfo(
+      'providers',
+      `清空 API Key：${provider.name}（ref=${provider.credentialRef}，${removed ? '已删除凭据' : '原本没有凭据'}）`,
+    )
+    const store = readProviderStore()
+    const fresh = store.providers.find((p) => p.id === provider.id)
+    if (!fresh) throw new Error('清空 API Key 后读不回服务商配置')
+    return providerView(store, fresh)
+  },
+
+  async remove(req: { providerId: string; force?: boolean }): Promise<{ removed: boolean; removedModels: number }> {    const provider = getProviderRecord(req.providerId)
+    if (!provider) return { removed: false, removedModels: 0 }
+    // UI-13 §11.2 + 任务书：有运行中任务就拒绝删除，并在错误里给出数量
+    const usage = countRunningJobs({ providerId: provider.id })
+    if (usage.runningJobs > 0) {
+      const where = usage.projects.length > 0 ? `（涉及工程：${usage.projects.join('、')}）` : ''
+      const err = new Error(
+        `服务商「${provider.name}」还有 ${usage.runningJobs} 个运行中的任务（待提交 / 提交中 / 排队中 / 生成中），不能删除${where}。请等待任务结束或先取消任务。`,
+      )
+      ;(err as Error & { code?: string }).code = 'providerBusy'
+      throw err
+    }
+    const result = removeProvider(req.providerId, { force: Boolean(req.force) })
+    getSecretStore().remove(provider.credentialRef)
+    refreshConfiguredProviders()
+    logInfo('providers', `删除服务商 ${provider.name}`)
+    return result
+  },
+
+  async testConnectionById(req: { providerId: string }): Promise<ProviderConnectionView> {
+    const provider = getProviderRecord(req.providerId)
+    if (!provider) throw new Error(`没有这个服务商：${req.providerId}`)
+    const { key, error } = await keyForTest(provider)
+    let result
+    if (error) {
+      result = {
+        ok: false,
+        category: 'auth' as const,
+        message: error,
+        latencyMs: 0,
+        at: Date.now(),
+      }
+    } else if (provider.type === 'vylai-queue') {
+      // 队列协议不走通用 /models + Bearer 探测；用适配器自己的 /openapi/workflows
+      const adapter = createAdapterForProvider(provider, readProviderStore())
+      const r = await adapter.testConnection()
+      const message = r.message ?? (r.ok ? '连接正常' : '连接失败')
+      result = {
+        ok: r.ok,
+        category: r.ok ? 'ok' as const : (/401|403|鉴权|认证|token/i.test(message) ? 'auth' as const : 'unknown' as const),
+        message,
+        latencyMs: r.latencyMs ?? 0,
+        at: Date.now(),
+      }
+    } else {
+      result = await testProviderConnection(provider, key)
+    }
+    setProviderLastTest(provider.id, result)
+    logInfo('providers', `测试连接 ${provider.name}：${result.ok ? '成功' : result.category}（${result.latencyMs}ms）`)
+    return {
+      ...result,
+      categoryLabel: CONNECTION_CATEGORY_LABELS[result.category],
+    }
+  },
+
+  async setDefaultModel(req: {
+    kind: ModelKindView
+    ref: { providerId: string; modelId: string } | null
+  }): Promise<ProviderDefaultsView> {
+    const defaults = setDefaultModel(req.kind as ModelKind, req.ref)
+    logInfo('providers', `设置默认${req.kind === 'image' ? '图片' : '视频'}模型：${req.ref ? `${req.ref.providerId}/${req.ref.modelId}` : '无'}`)
+    return defaults
+  },
+
+  async createModel(input: ModelSaveInput): Promise<ModelView> {
+    const created = createModel({
+      providerId: input.providerId,
+      modelId: input.modelId,
+      ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+      kind: input.kind as ModelKind,
+      ...(input.note !== undefined ? { note: input.note } : {}),
+      ...(input.capabilities ? { capabilities: input.capabilities as Partial<ModelCapabilitiesView> } : {}),
+    })
+    logInfo('models', `新增模型 ${created.providerId}/${created.modelId}`)
+    // 新模型必须立刻进入注册表，否则生图页仍看到「未配置」
+    refreshConfiguredProviders()
+    return modelView(readProviderStore(), created)
+  },
+
+  async updateModel(req: {
+    providerId: string
+    modelId: string
+    patch: Partial<ModelSaveInput> & { disabled?: boolean }
+  }): Promise<ModelView> {
+    const patch = req.patch
+    const updated = updateModel({
+      providerId: req.providerId,
+      modelId: req.modelId,
+      ...(patch.displayName !== undefined ? { displayName: patch.displayName } : {}),
+      ...(patch.kind !== undefined ? { kind: patch.kind as ModelKind } : {}),
+      ...(patch.capabilities ? { capabilities: patch.capabilities as Partial<ModelCapabilitiesView> } : {}),
+      ...(patch.note !== undefined ? { note: patch.note } : {}),
+      ...(patch.disabled !== undefined ? { disabled: patch.disabled } : {}),
+    })
+    logInfo('models', `更新模型 ${updated.providerId}/${updated.modelId}`)
+    refreshConfiguredProviders()
+    return modelView(readProviderStore(), updated)
+  },
+
+  async removeModel(req: { providerId: string; modelId: string }): Promise<{ removed: boolean }> {
+    const provider = getProviderRecord(req.providerId)
+    const model = readProviderStore().models.find(
+      (m) => m.providerId === req.providerId && m.modelId === req.modelId,
+    )
+    if (!provider || !model) {
+      // 不存在时交给 removeModel 保持原有返回值语义
+      return removeModel(req.providerId, req.modelId)
+    }
+    // UI-13 §11.1 + 任务书：有运行中任务就拒绝删除，并在错误里给出数量
+    const usage = countRunningJobs({ providerId: provider.id, modelId: model.modelId })
+    if (usage.runningJobs > 0) {
+      const where = usage.projects.length > 0 ? `（涉及工程：${usage.projects.join('、')}）` : ''
+      const err = new Error(
+        `模型「${model.displayName}」（${model.modelId}）还有 ${usage.runningJobs} 个运行中的任务（待提交 / 提交中 / 排队中 / 生成中），不能删除${where}。请等待任务结束或先取消任务。`,
+      )
+      ;(err as Error & { code?: string }).code = 'modelBusy'
+      throw err
+    }
+    const result = removeModel(req.providerId, req.modelId)
+    logInfo('models', `删除模型 ${req.providerId}/${req.modelId}`)
+    return result
+  },
+
+  async verifyModel(req: {
+    providerId: string
+    modelId: string
+  }): Promise<{ model: ModelView; ok: boolean; errors: string[] }> {
+    const result = verifyModel(req.providerId, req.modelId)
+    return {
+      model: modelView(readProviderStore(), result.model),
+      ok: result.check.ok,
+      errors: result.check.errors,
+    }
+  },
+
+  /** 供界面预览能力自洽性问题（不写盘） */
+  checkCapabilities(kind: ModelKindView, capabilities: Partial<ModelCapabilitiesView>): { ok: boolean; errors: string[] } {
+    return checkCapabilities(kind as ModelKind, capabilities)
+  },
+}

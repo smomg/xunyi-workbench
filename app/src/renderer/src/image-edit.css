@@ -1,0 +1,198 @@
+/**
+ * UI-06「界面八：图片局部优化」弹窗样式（640 复杂弹窗）。
+ * 只引用 UI-15 令牌，不写死颜色；不引入新的通用组件语义。
+ */
+
+.ie-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-aux);
+}
+
+.ie-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s);
+}
+
+.ie-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-m);
+}
+
+.ie-section-head h3 {
+  margin: 0;
+  font-size: var(--fs-subtitle);
+  font-weight: 600;
+}
+
+.ie-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+}
+
+.ie-mode {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-button);
+  overflow: hidden;
+}
+
+.ie-mode button {
+  height: var(--btn-height-sm);
+  min-width: 56px;
+  padding: 0 var(--space-m);
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-button);
+  cursor: pointer;
+}
+
+.ie-mode button + button {
+  border-left: 1px solid var(--border);
+}
+
+.ie-mode button.is-active {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.ie-mode button:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.ie-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+  padding: var(--space-s);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-image);
+  background: var(--video-stage-background);
+}
+
+.ie-canvas-wrap {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+}
+
+.ie-canvas-wrap > img {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  width: auto;
+  height: auto;
+  user-select: none;
+}
+
+.ie-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.ie-canvas.mode-rect {
+  cursor: crosshair;
+}
+
+.ie-canvas.mode-brush {
+  cursor: cell;
+}
+
+.ie-placeholder {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-aux);
+}
+
+.ie-error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--fs-aux);
+}
+
+.ie-ok {
+  color: var(--success);
+}
+
+.ie-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-aux);
+}
+
+.ie-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ie-field > span:first-child {
+  color: var(--text-secondary);
+  font-size: var(--fs-aux);
+}
+
+.ie-field textarea,
+.ie-field select {
+  width: 100%;
+  min-height: var(--input-height);
+  padding: var(--space-s) var(--input-padding-x);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  background: var(--input-background);
+  color: var(--text-primary);
+  font-size: var(--fs-body);
+  font-family: inherit;
+}
+
+.ie-field textarea {
+  min-height: 72px;
+  resize: vertical;
+}
+
+.ie-req {
+  color: var(--danger);
+  font-style: normal;
+}
+
+.ie-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-m);
+}
+
+.ie-field-narrow {
+  flex: 0 0 140px;
+}
+
+.ie-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-s) var(--space-m);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--elevated-background);
+  font-size: var(--fs-aux);
+}
+
+/* 卡片上的「来自局部优化」标记：可点开基础版本 / 区域 / 要求 */
+.asset-edit-chip {
+  align-self: flex-start;
+  margin-top: var(--space-xs);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+

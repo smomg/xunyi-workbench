@@ -1,0 +1,80 @@
+{
+  "name": "xunyi-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "description": "寻意 · 短剧工作台（Xunyi Short Drama Workbench）：剧本资料整理、资产与分镜管理、AI 图像/视频生成与素材交付（Windows 桌面应用）",
+  "license": "MIT",
+  "author": "smomg",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/smomg/xunyi-workbench.git"
+  },
+  "homepage": "https://github.com/smomg/xunyi-workbench#readme",
+  "bugs": {
+    "url": "https://github.com/smomg/xunyi-workbench/issues"
+  },
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "postinstall": "node scripts/install-electron.mjs",
+    "prepare:ffmpeg": "node scripts/prepare-ffmpeg.mjs",
+    "dist": "electron-vite build && node scripts/prepare-ffmpeg.mjs && node scripts/build-installer.mjs",
+    "typecheck": "tsc --noEmit",
+    "test:api": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/api-smoke.mjs",
+    "test:secret": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/secret-smoke.mjs",
+    "test:adapter": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/adapter-smoke.mjs",
+    "test:ffmpeg": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ffmpeg-smoke.mjs",
+    "test:acceptance": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/acceptance.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "web": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/web-server.mjs",
+    "web:smoke": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/web-smoke.mjs",
+    "gen:schema": "node scripts/gen-schema.mjs",
+    "fake:llm": "node scripts/fake-openai.mjs",
+    "check": "npm run typecheck && npm run test:api && npm run test:secret && npm run test:adapter && npm run test:ffmpeg && npm run build && npm run test:acceptance && npm run smoke && npm run web:smoke",
+    "fake:vendor": "node scripts/fake-vendor.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@11.24.0",
+  "build": {
+    "appId": "io.github.smomg.xunyi",
+    "productName": "寻意 · 短剧工作台",
+    "directories": { "output": "dist" },
+    "files": ["out/**/*", "package.json"],
+    "extraResources": [
+      { "from": "vendor/ffmpeg", "to": "ffmpeg", "filter": ["ffmpeg.exe", "ffprobe.exe", "LICENSE"] },
+      { "from": "LICENSE", "to": "LICENSE" },
+      { "from": "THIRD_PARTY_NOTICES.md", "to": "THIRD_PARTY_NOTICES.md" }
+    ],
+    "win": {
+      "target": ["nsis"],
+      "icon": "build/icon.ico",
+      "artifactName": "Xunyi-${version}-setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "electron": "^44.8.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.4"
+  },
+  "dependencies": {
+    "xlsx": "0.18.5"
+  }
+}

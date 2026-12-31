@@ -1,0 +1,152 @@
+/**
+ * UI-15 设计令牌（唯一来源）。
+ *
+ * 颜色：UI-15 §5（界面设计讨论16.txt:143-175）深/浅两套 12 项；
+ *       旧别名（--bg/--panel/--line/--text/--muted/--good/--bad）保留，供 legacy 样式沿用。
+ * 字号：界面设计讨论16.txt:68-81（20/16/14/13/12）。
+ * 间距：界面设计讨论16.txt:94-114（4 基准；4/8/12/16/20/24/32）。
+ * 圆角：界面设计讨论16.txt:118-128（4/6/8/8/10/8）。
+ * 控件尺寸：按钮 36/28/40、最小宽 72（:195-204）；输入 36（:316-333）；Select 36（:404-412）；
+ *           表格表头 40、行 52–60、紧凑 40、单元格间距 12（:607-613）。
+ * 弹窗/抽屉/通知/浮层层级：界面设计讨论16.txt:669-676、:729-733、:795-810、:1283-1291。
+ *
+ * 本文件不带任何业务语义；页面只引用变量，不写死颜色值。
+ */
+
+:root {
+  /* ---------- 颜色（深色，默认） ---------- */
+  --app-background: #171B21;
+  --navigation-background: #202630;
+  --panel-background: #252C36;
+  --elevated-background: #2C3541;
+  --border: #394452;
+  --text-primary: #E8EDF3;
+  --text-secondary: #A7B1BD;
+  --text-disabled: #687482;
+  --accent: #5B8DEF;
+  --success: #42A879;
+  --warning: #D8A34D;
+  --danger: #D66A6A;
+  /* UI-15 未定义输入框背景；沿用 UI-03 表单令牌 */
+  --input-background: #202630;
+
+  /* 状态标签中性色（UI-15 §9.1：未知/待处理/已取消/已停用 = 中性灰） */
+  --status-neutral: var(--text-secondary);
+
+  /* 强调色上的文字（按钮/步骤条） */
+  --on-accent: #FFFFFF;
+  --media-backdrop: #000000;
+  /* 视频/图片预览舞台底色（两套主题都不变） */
+  --video-stage-background: #000000;
+
+  /* 旧样式别名 */
+  --bg: var(--app-background);
+  --panel: var(--panel-background);
+  --panel-2: var(--elevated-background);
+  --line: var(--border);
+  --text: var(--text-primary);
+  --muted: var(--text-secondary);
+  --good: var(--success);
+  --bad: var(--danger);
+
+  /* ---------- 字号 ---------- */
+  --fs-page-title: 20px;
+  --fs-module-title: 16px;
+  --fs-subtitle: 14px;
+  --fs-body: 13px;
+  --fs-aux: 12px;
+  --fs-table: 13px;
+  --fs-button: 13px;
+  --fs-input: 13px;
+  --fs-status: 12px;
+
+  /* ---------- 间距（4 基准） ---------- */
+  --space-xs: 4px;
+  --space-s: 8px;
+  --space-m: 12px;
+  --space-l: 16px;
+  --space-xl: 20px;
+  --space-xxl: 24px;
+  --space-xxxl: 32px;
+
+  /* ---------- 圆角 ---------- */
+  --radius-tag: 4px;
+  --radius-input: 6px;
+  --radius-button: 6px;
+  --radius-card: 8px;
+  --radius-menu: 8px;
+  --radius-dialog: 10px;
+  --radius-image: 8px;
+
+  /* ---------- 控件 / 表格尺寸 ---------- */
+  --h-control: 36px;
+  --h-control-sm: 28px;
+  --h-control-lg: 40px;
+  --btn-height-sm: 28px;
+  --btn-height: 36px;
+  --btn-height-lg: 40px;
+  --btn-min-width: 72px;
+  --btn-primary-min-width: 88px;
+  --input-height: 36px;
+  --input-padding-x: 10px;
+  --textarea-height: 120px;
+  --select-height: 36px;
+  --select-menu-max-height: 320px;
+  --table-head-height: 40px;
+  --table-row-height: 52px;
+  --table-row-height-comfort: 60px;
+  --table-row-height-compact: 40px;
+  --table-cell-padding-x: 12px;
+
+  /* ---------- 弹窗 / 抽屉 / 通知 ---------- */
+  --dialog-confirm-width: 420px;
+  --dialog-confirm-height: 220px;
+  --dialog-normal-width: 560px;
+  --dialog-normal-height: 440px;
+  --dialog-complex-width: 640px;
+  --dialog-wide-width: 900px;
+  --dialog-wide-height: 700px;
+  /* U15-11：标题区 64–76、底栏 64–72、左右 24（取设计下限） */
+  --dialog-header-height: 64px;
+  --dialog-footer-height: 64px;
+  --dialog-padding-x: 24px;
+
+  --drawer-width-normal: 360px;
+  --drawer-width-complex: 480px;
+  --drawer-width-max: 640px;
+  --drawer-header-height: 56px;
+
+  --toast-width: 320px;
+  --toast-max: 3;
+
+  /* ---------- 浮层层级（UI-15 §27） ---------- */
+  --z-page: 0;
+  --z-dropdown: 100;
+  --z-tooltip: 200;
+  --z-drawer: 300;
+  --z-dialog: 400;
+  --z-search: 500;
+  --z-system: 600;
+
+  /* ---------- 投影 ---------- */
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, .28);
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, .4);
+}
+
+html[data-theme="light"] {
+  --app-background: #F2F4F7;
+  --navigation-background: #FFFFFF;
+  --panel-background: #FFFFFF;
+  --elevated-background: #FFFFFF;
+  --border: #DDE2E8;
+  --text-primary: #202833;
+  --text-secondary: #687584;
+  --text-disabled: #A9B2BC;
+  --accent: #3478D4;
+  --success: #26885B;
+  --warning: #A96D18;
+  --danger: #C54F4F;
+  --input-background: #FFFFFF;
+  --shadow-popover: 0 12px 32px rgba(32, 40, 51, .14);
+  --shadow-dialog: 0 24px 64px rgba(32, 40, 51, .18);
+}

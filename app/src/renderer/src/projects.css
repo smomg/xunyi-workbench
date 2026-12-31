@@ -1,0 +1,942 @@
+/* ============================================================
+   UI-02 我的项目 + UI-03 新建项目
+   尺寸来自 界面设计讨论3.txt / 界面设计讨论4.txt；颜色走主题令牌。
+   ============================================================ */
+
+.projects-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* ---------- 统计区：高 64，三项 160×56，间距 16 ---------- */
+
+.projects-stats {
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.stat-card {
+  width: 160px;
+  height: 56px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-background);
+}
+
+.stat-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.2;
+}
+
+.stat-value {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 工具栏：高 48 ---------- */
+
+.projects-toolbar {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.search-box {
+  position: relative;
+  flex: 0 0 320px;
+  width: 320px;
+  height: 36px;
+}
+
+.search-box .ui-input {
+  height: 36px;
+  padding-left: 32px;
+  padding-right: 34px;
+}
+
+.search-box .search-icon {
+  position: absolute;
+  left: 9px;
+  top: 9px;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.search-clear {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+/* Tooltip 包裹绝对定位按钮：定位交给外层，按钮回到普通流 */
+.search-box > .ui-tooltip-wrap {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+}
+
+.search-box > .ui-tooltip-wrap > .search-clear {
+  position: static;
+}
+
+.search-clear:hover {
+  background: var(--elevated-background);
+  color: var(--text-primary);
+}
+
+.projects-toolbar .filter-select {
+  flex: 0 0 140px;
+  width: 140px;
+  height: 36px;
+}
+
+.projects-toolbar .sort-select {
+  flex: 0 0 140px;
+  width: 140px;
+  height: 36px;
+}
+
+.toolbar-spacer {
+  flex: 1 1 auto;
+  min-width: 8px;
+}
+
+/* 「显示归档」开关（UI-02 §11.1：已归档默认不显示，需要时打开） */
+.archive-toggle {
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.archive-toggle.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* 已归档标记：归档 ≠ 删除，卡片/列表都要看得出它已被收起来 */
+.project-archived-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 18px;
+  color: var(--text-secondary);
+  vertical-align: middle;
+}
+
+.mode-toggle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--input-background);
+}
+
+.mode-btn {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.mode-btn:hover {
+  background: var(--elevated-background);
+  color: var(--text-primary);
+}
+
+.mode-btn.on {
+  background: var(--elevated-background);
+  color: var(--accent);
+}
+
+/* ---------- 卡片网格：最小 260 / 最大 380 / 间距 16 ---------- */
+
+.projects-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(260px, 380px));
+  gap: 16px;
+  align-content: start;
+  justify-content: start;
+}
+
+@media (min-width: 1600px) {
+  .projects-grid {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 380px));
+  }
+}
+
+@media (max-width: 1279px) {
+  .projects-grid {
+    grid-template-columns: repeat(2, minmax(260px, 380px));
+  }
+}
+
+@media (max-width: 899px) {
+  .projects-grid {
+    grid-template-columns: minmax(260px, 380px);
+  }
+}
+
+.project-card {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-background);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.project-card:hover,
+.project-card.menu-open {
+  border-color: var(--accent);
+  background: var(--elevated-background);
+}
+
+.project-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.project-cover {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  flex: 0 0 auto;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background: linear-gradient(135deg, var(--elevated-background) 0%, var(--panel-background) 100%);
+}
+
+.cover-art {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  opacity: .28;
+}
+
+/* 用户设置的封面：16:9 cover 填充，不拉伸（UI-02 §7.5） */
+.project-cover-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.cover-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, var(--border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  background-size: 28px 28px;
+  opacity: .16;
+}
+
+.project-status-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--elevated-background);
+  color: var(--warning);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-status-badge.bad {
+  color: var(--danger);
+}
+
+.project-info {
+  min-height: 116px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 16px 14px;
+}
+
+.project-name {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.project-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 2.7em;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.project-meta {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* A-07：卡片「更多操作」移到底部右侧后，元信息不要被按钮压住 */
+  padding-right: 36px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.project-meta .meta-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.project-meta .meta-warn {
+  color: var(--danger);
+}
+
+.project-more {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--elevated-background);
+  color: var(--text-primary);
+  opacity: 0;
+  transition: opacity 120ms ease;
+  cursor: pointer;
+}
+
+/* Tooltip 包裹绝对定位按钮：定位交给外层，按钮回到普通流 */
+.project-card > .ui-tooltip-wrap {
+  position: absolute;
+  /* A-07：更多操作放在卡片底部右侧，不压封面 */
+  right: 8px;
+  bottom: 8px;
+}
+
+.project-card > .ui-tooltip-wrap > .project-more {
+  position: static;
+}
+
+/* 卡片菜单从底部按钮向上展开，避免超出可视区 */
+.project-card .project-menu {
+  top: auto;
+  bottom: 44px;
+}
+
+.project-card:hover .project-more,
+.project-card.menu-open .project-more,
+.project-more:focus-visible {
+  opacity: 1;
+}
+
+.project-more:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.project-menu {
+  position: absolute;
+  top: 44px;
+  right: 8px;
+  z-index: 40;
+  min-width: 168px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--elevated-background);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .3);
+  cursor: default;
+}
+
+.project-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-menu-item:hover {
+  background: var(--panel-background);
+}
+
+.project-menu-item.danger {
+  color: var(--danger);
+}
+
+.project-menu-sep {
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--border);
+}
+
+/* A-10：项目数量多时分页（50 个/页） */
+.projects-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 12px 2px 4px;
+}
+
+.projects-pager .page-hint {
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* ---------- 列表模式：表头 40 / 行 64 ---------- */
+
+.projects-table-wrap {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-background);
+  overflow: visible;
+}
+
+.projects-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+}
+
+.projects-table th {
+  height: 40px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--elevated-background);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.projects-table td {
+  height: 64px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  overflow: hidden;
+}
+
+.projects-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.projects-table tbody tr {
+  cursor: pointer;
+}
+
+.projects-table tbody tr:hover {
+  background: var(--elevated-background);
+}
+
+.projects-table td:last-child {
+  position: relative;
+  overflow: visible;
+}
+
+.projects-table .project-menu {
+  top: 44px;
+  right: 0;
+}
+
+.th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.th-sort:hover {
+  color: var(--text-primary);
+}
+
+.th-sort .dir {
+  color: var(--accent);
+  font-size: 11px;
+}
+
+.proj-cell-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.proj-thumb {
+  position: relative;
+  flex: 0 0 64px;
+  width: 64px;
+  height: 40px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: linear-gradient(135deg, var(--elevated-background), var(--panel-background));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  opacity: .9;
+}
+
+.proj-cell-text {
+  min-width: 0;
+}
+
+.proj-cell-name {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.proj-cell-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.proj-time {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.status-pill.ok { color: var(--success); }
+.status-pill.warn { color: var(--warning); }
+.status-pill.bad { color: var(--danger); }
+
+.row-more {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.row-more:hover {
+  border-color: var(--border);
+  background: var(--elevated-background);
+  color: var(--text-primary);
+}
+
+/* ---------- 空态 / 加载 / 错误 ---------- */
+
+.projects-empty {
+  min-height: 340px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  background: var(--panel-background);
+  text-align: center;
+}
+
+.empty-art {
+  width: 96px;
+  height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--elevated-background);
+  color: var(--accent);
+  opacity: .8;
+  margin-bottom: 4px;
+}
+
+.empty-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.empty-desc {
+  margin: 0;
+  max-width: 460px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+.skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(260px, 380px));
+  gap: 16px;
+  align-content: start;
+  justify-content: start;
+}
+
+@media (min-width: 1600px) {
+  .skeleton-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 380px)); }
+}
+
+@media (max-width: 1279px) {
+  .skeleton-grid { grid-template-columns: repeat(2, minmax(260px, 380px)); }
+}
+
+.skeleton-card {
+  height: 290px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--panel-background) 25%, var(--elevated-background) 37%, var(--panel-background) 63%);
+  background-size: 400% 100%;
+  animation: skeleton-pulse 1.4s ease infinite;
+}
+
+@keyframes skeleton-pulse {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+.projects-error {
+  flex: 1 1 auto;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px;
+  border: 1px solid var(--danger);
+  border-radius: 10px;
+  background: var(--panel-background);
+  text-align: center;
+}
+
+.projects-error .err-detail {
+  max-width: 640px;
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--elevated-background);
+  color: var(--text-secondary);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  text-align: left;
+}
+
+/* ============================================================
+   UI-03 新建项目模态：
+   560×520、最小 520×480、不缩放；标题区 76 / 表单自适应 / 底栏 72；
+   左右内边距 32；字段间距 20。
+   ============================================================ */
+
+.new-project-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 320;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, .55);
+}
+
+.new-project-dialog {
+  width: 560px;
+  height: 520px;
+  min-width: 520px;
+  min-height: 480px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--app-background);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, .45);
+  overflow: hidden;
+}
+
+.np-header {
+  flex: 0 0 76px;
+  height: 76px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 32px 0;
+}
+
+.np-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.np-subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.np-close {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.np-close:hover {
+  background: var(--elevated-background);
+  color: var(--text-primary);
+}
+
+.np-form {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px 32px 0;
+  background: var(--panel-background);
+}
+
+.np-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.np-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.np-label .req {
+  color: var(--danger);
+}
+
+.np-control {
+  width: 100%;
+  height: 40px;
+  font-size: 13px;
+}
+
+.np-form .np-control {
+  height: 40px;
+}
+
+.np-path-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.np-path-input {
+  flex: 1 1 400px;
+  min-width: 0;
+  width: 400px;
+  height: 40px;
+}
+
+.np-form .np-path-input {
+  height: 40px;
+}
+
+.np-browse {
+  flex: 0 0 80px;
+  width: 80px;
+  height: 40px;
+}
+
+.np-form .np-browse {
+  height: 40px;
+}
+
+.np-textarea {
+  width: 100%;
+  height: 96px;
+  resize: none;
+}
+
+.np-form .np-textarea {
+  height: 96px;
+}
+
+.np-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--danger);
+}
+
+.np-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.np-banner {
+  padding: 10px 12px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: var(--panel-background);
+}
+
+.np-banner-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.np-banner-text {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+/* A-13：创建失败后的「返回修改 / 重试」 */
+.np-banner-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.np-footer {
+  flex: 0 0 72px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 32px;
+  border-top: 1px solid var(--border);
+}
+
+.np-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* ---------- 紧凑窗口 ---------- */
+
+@media (max-height: 559px) {
+  .np-header { flex-basis: 68px; height: 68px; padding-top: 12px; }
+  .np-form { gap: 14px; }
+  .np-footer { flex-basis: 64px; height: 64px; }
+}

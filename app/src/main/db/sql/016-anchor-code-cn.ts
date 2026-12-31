@@ -1,0 +1,1 @@
+export const SQL_016_ANCHOR_CODE_CN = "-- 迁移 16：锚点编号改汉字前缀（人物/道具/场景），避免和镜头 S### 看混\nUPDATE anchor SET code = '人' || substr(code, 2) WHERE kind = 'character' AND code GLOB 'C[0-9]*';\nUPDATE anchor SET code = '道' || substr(code, 2) WHERE kind = 'prop'      AND code GLOB 'P[0-9]*';\nUPDATE anchor SET code = '景' || substr(code, 2) WHERE kind = 'scene'     AND code GLOB 'S[0-9]*';\n"
