@@ -28,6 +28,22 @@
 
 > AI 生成需要自备对应服务商的 API Key 与账户额度，费用由服务商收取；本工具不提供模型服务。
 
+## 界面截图
+
+> 截图来自示例项目《晚风照相馆》（非真实生产项目）。
+
+**资产工作台** —— 角色、场景、道具与图片版本管理
+
+![资产工作台](docs/screenshots/assets.png)
+
+**分镜工作台** —— 分集、场次、镜头与首帧预览
+
+![分镜工作台](docs/screenshots/storyboard.png)
+
+**资料管理** —— 剧本、角色、场景、道具、分镜与提示词
+
+![资料管理](docs/screenshots/docs.png)
+
 ## 安装（Windows）
 
 从本仓库的 [Releases](../../releases) 页面下载 `Xunyi-<版本>-setup.exe` 并运行。
@@ -104,6 +120,7 @@ app/
   scripts/          冒烟测试、构建辅助、prepare-ffmpeg 等
 examples/           示例项目（E14-D《雨夜来信》：Markdown / JSON / Excel 三种表达）
 design/logo/        品牌 Logo（SVG 源文件 + 1024 PNG）
+docs/screenshots/   README 界面截图
 tools/init-db.mjs   本地建库脚本（配合 schema.sql）
 schema.sql          v1 初始 DDL（迁移 1 与 tools/init-db.mjs 使用；现行结构见 app/src/main/db/migrations.ts）
 .github/workflows/  GitHub Actions 发布流水线
