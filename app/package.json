@@ -1,6 +1,6 @@
 {
   "name": "xunyi-workbench",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "寻意 · 短剧工作台（Xunyi Short Drama Workbench）：剧本资料整理、资产与分镜管理、AI 图像/视频生成与素材交付（Windows 桌面应用）",
   "license": "MIT",

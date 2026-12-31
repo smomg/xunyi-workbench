@@ -773,7 +773,7 @@ export default function Shell(): React.JSX.Element {
               onClick={() => setRoute({ kind: 'global', view: 'projects' })}
             >
               <span className="toolbar-logo"><Icon name="logo" size={20} /></span>
-              <span className="toolbar-brand-name">AI 短剧制作工具</span>
+            <span className="toolbar-brand-name">寻意 · 短剧工作台</span>
             </button>
           )}
         </div>
@@ -853,9 +853,9 @@ export default function Shell(): React.JSX.Element {
 
       <div className="app-body">
         <nav className={`app-nav${collapsed ? ' collapsed' : ''}`} aria-label={hasProject ? '项目内部导航' : '全局导航'}>
-          <div className="nav-brand" title={hasProject ? (projName || '（未命名项目）') : 'AI 短剧制作工具'}>
+          <div className="nav-brand" title={hasProject ? (projName || '（未命名项目）') : '寻意 · 短剧工作台'}>
             <span className="brand-icon"><Icon name={hasProject ? 'projects' : 'logo'} /></span>
-            <span className="nav-brand-text">{hasProject ? (projName || '（未命名项目）') : 'AI 短剧制作工具'}</span>
+            <span className="nav-brand-text">{hasProject ? (projName || '（未命名项目）') : '寻意 · 短剧工作台'}</span>
           </div>
 
           <div className="nav-group-label">{hasProject ? '项目工作区' : '工作空间'}</div>
