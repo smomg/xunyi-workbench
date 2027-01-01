@@ -30,7 +30,7 @@ The interface supports **Simplified Chinese** and **English**. By default it fol
 | Media Library | View generated results and imported media |
 | Task Center | AI generation task queue, status tracking, and retry of failed tasks |
 | Delivery Center | Export asset delivery packages by project / episode / shot (with README, CSV manifest, and delivery records) |
-| Settings | Model and API configuration (DashScope, Kling, OpenAI-compatible, etc., depending on the services you configure), keys, storage backup, log diagnostics, and interface preferences |
+| Settings | Model Management (providers, API keys, models, and default generation models, with DashScope, Kling, OpenAI-compatible, and other configured services), storage backup, log diagnostics, and interface preferences |
 
 > AI generation requires your own API keys and account quota from the corresponding providers. Fees are charged by the providers; this tool does not provide model services.
 
@@ -126,7 +126,7 @@ pnpm run dist     # output: app/dist/Xunyi-<version>-setup.exe
 
 ## Configuration and Data
 
-- Model services and API keys are configured in the app under **Settings → Models & API**. Keys are encrypted with Windows DPAPI and stored locally; they are never written to project files or logs, and are never uploaded.
+- Model services and API keys are configured in the app under **Settings → Model Management**. Keys are encrypted with Windows DPAPI and stored locally; they are never written to project files or logs, and are never uploaded.
 - Project data (project databases, media, etc.) is stored in Electron’s user data directory (`app.getPath('userData')`, usually `%APPDATA%\xunyi-workbench` on Windows). Set the `WORKBENCH_USER_DATA` environment variable to use a different data directory (for development or portable use).
 - Settings provides storage backup and log diagnostics; refer to the interface for details.
 

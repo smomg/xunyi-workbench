@@ -157,7 +157,7 @@ try {
   ok(/testProvider\(detailProvider\)/.test(ui), '抽屉内可测试连接')
   ok(/测试连接[\s\S]{0,400}编辑配置[\s\S]{0,400}删除服务商/.test(ui), 'E 区操作顺序：测试 / 编辑 / 删除')
   // 卡片不再直接放编辑 / 测试 / 删除
-  const cardBlock = ui.slice(ui.indexOf('providers.map'), ui.indexOf('默认生成模型'))
+    const cardBlock = ui.slice(ui.indexOf('providers.map'), ui.indexOf('settings.modelApi.models.title'))
   ok(!/>\s*测试连接\s*</.test(cardBlock), '卡片里不再直接放「测试连接」')
   ok(!/>\s*删除\s*</.test(cardBlock), '卡片里不再直接放「删除」')
   ok(!/setProviderEditor\(\{ mode: 'edit', provider: p \}\)/.test(cardBlock), '卡片里不再直接放「编辑」')

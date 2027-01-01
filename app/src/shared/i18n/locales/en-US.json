@@ -773,14 +773,14 @@
     "navAria": "Settings categories",
     "nav": {
       "general": "General",
-      "model-api": "Models & API",
+      "model-api": "Model Management",
       "storage": "Storage & Backup",
       "diagnostics": "Logs & Diagnostics",
       "about": "About"
     },
     "navSubtitle": {
       "general": "Startup behavior, notifications, task concurrency, and theme. Changes are saved immediately.",
-      "model-api": "Configure providers, model capabilities, and default generation models.",
+      "model-api": "Configure providers, API keys, models, and default generation models.",
       "storage": "Default project location, cache management, project backup and restore.",
       "diagnostics": "View runtime logs and export redacted diagnostic packages.",
       "about": "Version, build information, and update checks."
@@ -842,7 +842,7 @@
       "notifyTaskCompleteHint": "Enabled by default. Allows Windows notifications when image/video tasks succeed, fail, have an unknown status, or fail to download their result. Desktop notifications must also be enabled. Each task and status is notified only once.",
       "notifySystemError": "System error notifications",
       "notifySystemErrorHint": "Enabled by default. Allows Windows notifications for application errors, project path/database errors, and backup failures. Desktop notifications must also be enabled. System errors are also shown in the top banner of the main window, not only as system notifications.",
-      "unimplementedTitle": "Not implemented (explicit)",
+      "unimplementedTitle": "Unimplemented items (developer information)",
       "unimplementedUpdate": "Automatic download/installation of updates: not implemented (version checks only; nothing is installed).",
       "unimplementedMigration": "Project migration: not available in V1.0 (changing the default location does not move existing projects, R-002).",
       "saved": "Saved",
@@ -851,7 +851,14 @@
       "retry": "Retry",
       "loading": "Loading settings…",
       "unsavedTasks": "General Settings (task parameters not yet autosaved)",
-      "unsavedImportLimit": "General Settings (document import limit not saved)"
+      "unsavedImportLimit": "General Settings (document import limit not saved)",
+      "groups": {
+        "workspace": "Startup & workspace",
+        "work": "Work & tasks",
+        "appearance": "Appearance & notifications",
+        "language": "Language & region",
+        "development": "Developer information"
+      }
     },
     "about": {
       "unsaved": "About (unsaved update service URL)",
@@ -1030,8 +1037,8 @@
         "add": "+ Add provider",
         "pausedItem": "Paused: provider {{name}} (insufficient balance)",
         "resume": "Resume",
-        "emptyTitle": "No providers configured",
-        "emptyDescription": "Add a provider, enter its API URL and key, then test the connection.",
+        "emptyTitle": "No providers yet",
+        "emptyDescription": "Click Add provider to choose a preset service or a custom gateway.",
         "manageAria": "Manage provider {{name}}",
         "manage": "Manage",
         "baseUrlMissing": "(No API URL)",
@@ -1073,7 +1080,7 @@
         "imageMissingHint": "Not set — the image generation workspace has no default model available.",
         "notSet": "Not set",
         "videoLabel": "Default video model",
-        "videoMissingHint": "Not set — the video generation workspace has no default model available.",
+        "videoMissingHint": "Not set — choose a default video model before video generation; add a video model in the provider's advanced settings.",
         "hint": "Changing the default model does not change existing tasks: each task stores a snapshot of its provider, model, parameters, and prompt. If the default model becomes unavailable, you are only prompted to choose another; it is not switched automatically."
       },
       "models": {
@@ -1167,7 +1174,7 @@
         "testStagesHint": "Test stages: connecting → verifying authentication → fetching service information. Steps unsupported by the adapter are skipped automatically; no fake stage progress is shown."
       },
       "editor": {
-        "unsaved": "Models & API (unsaved provider edit)",
+        "unsaved": "Model Management (unsaved provider edit)",
         "clipboardUnavailable": "Clipboard access is not allowed in this environment. Click the input and paste with Ctrl+V.",
         "clipboardEmpty": "The clipboard contains no usable text",
         "nameRequired": "Provider name is required",
@@ -1215,7 +1222,7 @@
         "added": "Provider added"
       },
       "modelEditor": {
-        "unsaved": "Models & API (unsaved model edit)",
+        "unsaved": "Model Management (unsaved model edit)",
         "selectProviderFirst": "Select a provider first",
         "failedItem": "{{id}}: {{error}}",
         "joinFailed": "Failed to add: {{errors}}",
@@ -1242,7 +1249,7 @@
         "bottomHint": "Model names are for display only. Capabilities must be configured manually under Capabilities and cannot be inferred from the name (R-017)."
       },
       "capEditor": {
-        "unsaved": "Models & API (unsaved capability settings)",
+        "unsaved": "Model Management (unsaved capability settings)",
         "titlePrefix": "Capabilities · ",
         "ariaLabel": "Model capabilities",
         "save": "Save",
@@ -1271,6 +1278,14 @@
         "costLabel": "Cost lookup",
         "supportsCostEstimate": "Supports cost lookup",
         "bottomHint": "Capabilities come only from adapter definitions, verifiable provider information, or manual configuration and self-checks (R-017). Unverified capabilities are marked \"Configured manually, not yet verified\" and workspaces must not assume support. \"Candidates per request\" is deprecated: 1/2/4 images are split into single-image requests by the tool layer and are no longer a model capability."
+      },
+      "guide": {
+        "title": "Get started",
+        "intro": "Three steps: choose a provider, enter your API key, and connect to fetch models.",
+        "stepChoose": "Choose a provider",
+        "stepKey": "Enter your API key",
+        "stepConnect": "Connect and fetch models",
+        "videoHint": "After adding a provider, add or enable a video model in the model list and set it as the default video model."
       }
     },
     "progress": {
@@ -1299,7 +1314,8 @@
       "unsaved": "Quick provider setup (unsaved form)",
       "errors": {
         "clipboardUnavailable": "Clipboard access is not allowed in this environment. Click the input and paste with Ctrl+V.",
-        "clipboardEmpty": "The clipboard contains no usable text"
+        "clipboardEmpty": "The clipboard contains no usable text",
+        "keyInvalidChars": "The API key contains spaces or invisible characters."
       },
       "title": {
         "add": "Add provider",
@@ -1342,7 +1358,8 @@
         "headersPlaceholder": "e.g. X-Organization: org-…",
         "advancedHint": "Capability editing, capability self-checks, and the provider default model are in the full advanced form; they can also be adjusted under \"Configured models\" after connecting.",
         "openAdvanced": "Open full advanced settings",
-        "openAdvancedHint": "Use this for custom protocols or to reconfigure an existing provider"
+        "openAdvancedHint": "Use this for custom protocols or to reconfigure an existing provider",
+        "getKey": "Get API key"
       },
       "result": {
         "connectionOk": "Connection OK",
@@ -1364,7 +1381,8 @@
         "completeWithModel": "Use this model and finish",
         "openAdvanced": "Open advanced settings",
         "goImageGen": "Go to image generation",
-        "goImageGenHint": "Open a project to generate images with this model in the asset workspace."
+        "goImageGenHint": "Open a project to generate images with this model in the asset workspace.",
+        "connectedSummary": "Connected. {{count}} models available"
       },
       "presets": {
         "doubao-ark-image": {
@@ -1632,7 +1650,15 @@
         "restoreProjectDetail": "Before restoring, the format, database integrity, and file checksums are verified; if verification fails, no target is created or overwritten. V1.0 does not offer an option to restore directly over an existing project.",
         "restoreGlobalDetail": "A snapshot of the current global data is created automatically before restoring; API keys and system credentials are not restored from the global backup.",
         "confirmLabel": "Confirm"
+      },
+      "groups": {
+        "overview": "Location & usage",
+        "backup": "Backup & restore"
       }
+    },
+    "navGroups": {
+      "common": "Common",
+      "data": "Data & support"
     }
   },
   "mediaLibrary": {
@@ -4199,7 +4225,7 @@
       "assetDeleteReferenced": "This asset still has references and cannot be deleted; remove them first.",
       "assetDetailReadFailed": "Failed to load asset details",
       "assetNameRequired": "Asset name is required",
-      "batchNoImageService": "No image generation service is available. Configure a provider and API key in Model & API Settings first.",
+      "batchNoImageService": "No image generation service is available. Configure a provider and API key in Model Management first.",
       "batchNothingPicked": "Select assets to batch-generate on the left (use the checkboxes in multi-select mode)",
       "copyFailed": "Copy failed: clipboard access is not allowed in this environment",
       "dataUnavailable": "Asset data is temporarily unavailable.",
@@ -4904,7 +4930,7 @@
       "missingImage": "Missing image",
       "noAdoptedImage": "No adopted image available"
     },
-    "noAvailableModelsHint": "Configure an available image model in “Model & API Settings” first.",
+    "noAvailableModelsHint": "Configure an available image model in “Model Management” first.",
     "errors": {
       "noModel": "No image generation service is configured",
       "emptyPrompt": "Prompt cannot be empty",
@@ -4975,7 +5001,7 @@
     "model": "Model",
     "loadingModels": "Loading models…",
     "modelsLoadFailed": "Failed to load model list",
-    "noModelHint": "No model supports local editing yet — configure and enable local editing in “Model & API Settings”.",
+    "noModelHint": "No model supports local editing yet — configure and enable local editing in “Model Management”.",
     "size": "Size",
     "modelDefault": "Model default",
     "jobStatus": "Job status: {{status}}",
@@ -7009,7 +7035,7 @@
       "providerRejected": "Provider rejected the cancellation; task status unchanged"
     },
     "retry": {
-      "providerUnavailable": "The original task's provider {{providerId}} is no longer available; restore its configuration in \"Model & API Settings\" first",
+      "providerUnavailable": "The original task's provider {{providerId}} is no longer available; restore its configuration in \"Model Management\" first",
       "modelUnavailable": "The original task's model {{modelId}} is no longer available and cannot be resubmitted",
       "inputVersionNotFound": "The original input image version no longer exists: {{versionBizId}}",
       "inputVersionDeleted": "The original input image version was deleted: {{versionBizId}}",
@@ -7074,7 +7100,7 @@
       "videoRequiresShot": "Video results must be linked to a shot (assetBizId is empty)"
     },
     "worker": {
-      "pausedSubmitReason": "Provider \"{{providerId}}\" is paused for submission due to insufficient balance; top up and click \"Resume\" in Settings → \"Models & API\"",
+      "pausedSubmitReason": "Provider \"{{providerId}}\" is paused for submission due to insufficient balance; top up and click \"Resume\" in Settings → \"Model Management\"",
       "fetchFailedNote": "Failed to fetch results; keeping fetch phase: {{message}}",
       "emptyResultAddresses": "Provider reported success but returned no result URLs",
       "fetchRegisteredNoDownload": "Registered {{count}} results (no image results to download)",
@@ -7181,12 +7207,12 @@
       "providerName": "Video provider",
       "reasonConfiguredNoModel": "A provider URL and model are configured, but no video model is available yet (or it has not been registered successfully)",
       "reasonNotConfigured": "No video provider URL, model, or API key is configured yet",
-      "providerNotRegistered": "Video provider {{provider}} is not configured or not registered — configure it in \"Models & API Settings\" first",
+      "providerNotRegistered": "Video provider {{provider}} is not configured or not registered — configure it in \"Model Management\" first",
       "providerNoVideoModel": "Provider {{provider}} has no available video model{{model}}",
-      "providerUnavailable": "Video provider {{provider}} is currently unavailable — configure it in \"Models & API Settings\" first",
-      "noVideoService": "No video generation service is available yet — configure one in \"Models & API Settings\" first",
+      "providerUnavailable": "Video provider {{provider}} is currently unavailable — configure it in \"Model Management\" first",
+      "noVideoService": "No video generation service is available yet — configure one in \"Model Management\" first",
       "apiNotConfigured": "Provider {{provider}} has no URL or model configured yet — go to Settings",
-      "apiKeyMissing": "Provider {{provider}} has no usable API key yet — enter one in \"Models & API Settings\"",
+      "apiKeyMissing": "Provider {{provider}} has no usable API key yet — enter one in \"Model Management\"",
       "projectInvalidNoRecord": "The current project is invalid: no project table record was found",
       "projectInvalidNoIdentity": "The current project is invalid: the project identity (entityId) is missing",
       "checkProject": "Project is valid",
@@ -7380,12 +7406,12 @@
       "providerNameOpenAICompat": "OpenAI-compatible image",
       "notConfiguredNoKey": "The provider URL and model are set, but there is no usable API key yet (or registration has not succeeded yet)",
       "notConfiguredEmpty": "The image provider URL, model, and API key have not been configured yet",
-      "providerUnavailable": "No available image provider {{providerId}} — configure it in 'Models & API' settings first",
+      "providerUnavailable": "No available image provider {{providerId}} — configure it in 'Model Management' settings first",
       "providerNoImageModel": "Provider {{providerId}} has no available image model{{modelSuffix}} (R-017: capabilities come only from the adapter registration)",
-      "providerCurrentlyUnavailable": "Provider {{providerId}} is currently unavailable — configure it in 'Models & API' settings first",
-      "noImageProviderConfigured": "No usable image generation service is configured yet — set up a provider, model, and API key in 'Models & API' settings first",
+      "providerCurrentlyUnavailable": "Provider {{providerId}} is currently unavailable — configure it in 'Model Management' settings first",
+      "noImageProviderConfigured": "No usable image generation service is configured yet — set up a provider, model, and API key in 'Model Management' settings first",
       "apiNotConfigured": "Provider {{providerId}} has no URL and model configured yet — open Settings first",
-      "apiKeyMissing": "Provider {{providerId}} has no usable API key yet — add one in 'Models & API' settings first",
+      "apiKeyMissing": "Provider {{providerId}} has no usable API key yet — add one in 'Model Management' settings first",
       "tooManyReferencesMax": "At most {{max}} reference images are allowed; received {{count}}",
       "tooManyReferencesModel": "Model {{modelId}} accepts at most {{max}} reference images; received {{count}}",
       "multiReferenceUnsupported": "Model {{modelId}} does not support multiple reference images (received {{count}})",
@@ -7468,13 +7494,13 @@
       "baseFileEmpty": "Base version file is empty: {{relPath}}",
       "baseFileUnreadable": "Base version file cannot be read: {{error}}",
       "baseFileHashMismatch": "Base version file content does not match the registered hash: {{relPath}}",
-      "providerUnavailable": "No available image provider {{providerId}} — configure it in 'Models & API' settings first",
+      "providerUnavailable": "No available image provider {{providerId}} — configure it in 'Model Management' settings first",
       "providerNoImageModel": "Provider {{providerId}} has no available image model {{modelId}}",
       "modelNoInpaint": "Model {{modelId}} does not support inpainting (inpaint) — local edits cannot be submitted",
       "providerNoInpaintModel": "Provider {{providerId}} currently has no image model that supports inpainting (inpaint)",
-      "noInpaintModelConfigured": "No image model that supports inpainting (inpaint) is configured yet — go to 'Models & API' settings to configure one and declare supportsInpaint",
+      "noInpaintModelConfigured": "No image model that supports inpainting (inpaint) is configured yet — go to 'Model Management' settings to configure one and declare supportsInpaint",
       "apiNotConfigured": "Provider {{providerId}} has no URL and model configured yet — open Settings first",
-      "apiKeyMissing": "Provider {{providerId}} has no usable API key yet — add one in 'Models & API' settings first",
+      "apiKeyMissing": "Provider {{providerId}} has no usable API key yet — add one in 'Model Management' settings first",
       "baseVersionIdRequired": "baseVersionBizId must not be empty",
       "requirementRequired": "Edit instructions must not be empty",
       "unknownAssetType": "Unknown asset type: {{assetType}}",
@@ -7759,14 +7785,14 @@
   "mainProviderState": {
     "modelState": {
       "reason": {
-        "paused": "Provider \"{{name}}\" is paused due to insufficient balance; top up, then resume it in \"Models & API Settings\"",
+        "paused": "Provider \"{{name}}\" is paused due to insufficient balance; top up, then resume it in \"Model Management\"",
         "missingBaseUrl": "Provider \"{{name}}\" has no API endpoint URL configured",
         "missingCredentialRef": "Provider \"{{name}}\" is incomplete: the credential reference is missing",
         "missingApiKey": "The provider URL and model are set, but no usable API key is available yet (provider \"{{name}}\")",
         "connectionTestFailed": "Connection test failed",
         "connectionTestFailedDetail": "Connection test failed: {{message}}",
-        "modelDisabled": "This model is disabled in \"Models & API Settings\"",
-        "capabilityUnverified": "Model capabilities haven't been verified yet — check them in \"Models & API Settings\" and click \"Self-check\""
+        "modelDisabled": "This model is disabled in \"Model Management\"",
+        "capabilityUnverified": "Model capabilities haven't been verified yet — check them in \"Model Management\" and click \"Self-check\""
       }
     },
     "mock": {

@@ -205,24 +205,29 @@ export default function AboutSettings(): React.JSX.Element {
             {about.copyright}
           </p>
           <div className="st-sep" />
-          <table className="st-table" style={{ textAlign: 'left' }}>
-            <thead>
-              <tr>
-                <th style={{ width: 160 }}>{t('settings.about.thirdParty.components')}</th>
-                <th style={{ width: 120 }}>{t('settings.about.thirdParty.license')}</th>
-                <th>{t('settings.about.thirdParty.source')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {about.licenses.map((x) => (
-                <tr key={`${x.name}@${x.version}`}>
-                  <td className="st-mono">{x.name} {x.version}</td>
-                  <td>{x.license}</td>
-                  <td className="st-mono" style={{ overflowWrap: 'anywhere' }}>{x.source}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <details className="st-advanced">
+            <summary>{t('settings.about.thirdParty.components')}</summary>
+            <div className="st-advanced-body">
+              <table className="st-table" style={{ textAlign: 'left' }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: 160 }}>{t('settings.about.thirdParty.components')}</th>
+                    <th style={{ width: 120 }}>{t('settings.about.thirdParty.license')}</th>
+                    <th>{t('settings.about.thirdParty.source')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {about.licenses.map((x) => (
+                    <tr key={`${x.name}@${x.version}`}>
+                      <td className="st-mono">{x.name} {x.version}</td>
+                      <td>{x.license}</td>
+                      <td className="st-mono" style={{ overflowWrap: 'anywhere' }}>{x.source}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
           <p className="st-hint" style={{ marginBottom: 0 }}>
             {t('settings.about.licensesNote')}
           </p>

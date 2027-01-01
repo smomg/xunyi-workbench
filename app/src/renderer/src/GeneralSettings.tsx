@@ -278,6 +278,8 @@ function taskSig(f: TaskForm): string {
       {(error ?? page.error) && <div className="st-banner bad" role="alert">{error ?? page.error}</div>}
       {notice && <div className="st-banner good">{notice}</div>}
 
+      <h3 className="settings-group-title">{t('settings.general.groups.workspace')}</h3>
+
       <section className="settings-section">
         <div className="settings-section-head">
           <h2 className="settings-section-title">{t('settings.general.startupTitle')}</h2>
@@ -311,6 +313,8 @@ function taskSig(f: TaskForm): string {
           <p className="st-hint">{t('settings.general.checkUnfinishedHint')}</p>
         </Card>
       </section>
+
+      <h3 className="settings-group-title">{t('settings.general.groups.work')}</h3>
 
       <section className="settings-section">
         <div className="settings-section-head">
@@ -408,6 +412,8 @@ function taskSig(f: TaskForm): string {
         </Card>
       </section>
 
+      <h3 className="settings-group-title">{t('settings.general.groups.appearance')}</h3>
+
       <section className="settings-section">
         <div className="settings-section-head">
           <h2 className="settings-section-title">{t('settings.general.appearanceTitle')}</h2>
@@ -491,6 +497,8 @@ function taskSig(f: TaskForm): string {
         </Card>
       </section>
 
+        <h3 className="settings-group-title">{t('settings.general.groups.language')}</h3>
+
         <section className="settings-section">
           <div className="settings-section-head">
             <h2 className="settings-section-title">{t('settings.language.section')}</h2>
@@ -514,17 +522,16 @@ function taskSig(f: TaskForm): string {
           </Card>
         </section>
 
-      <section className="settings-section">
-        <div className="settings-section-head">
-          <h2 className="settings-section-title">{t('settings.general.unimplementedTitle')}</h2>
-        </div>
-        <Card>
+      <h3 className="settings-group-title">{t('settings.general.groups.development')}</h3>
+      <details className="st-advanced">
+        <summary>{t('settings.general.unimplementedTitle')}</summary>
+        <div className="st-advanced-body">
           <ul className="st-hint" style={{ margin: 0, paddingLeft: 18 }}>
             <li>{t('settings.general.unimplementedUpdate')}</li>
             <li>{t('settings.general.unimplementedMigration')}</li>
           </ul>
-        </Card>
-      </section>
+        </div>
+      </details>
     </div>
   )
 }

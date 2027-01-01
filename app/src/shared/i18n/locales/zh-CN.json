@@ -773,14 +773,14 @@
     "navAria": "设置分类",
     "nav": {
       "general": "通用设置",
-      "model-api": "模型与 API",
+      "model-api": "模型管理",
       "storage": "存储与备份",
       "diagnostics": "日志与诊断",
       "about": "关于"
     },
     "navSubtitle": {
       "general": "启动行为、通知、任务并发与主题。修改后立即保存。",
-      "model-api": "配置服务商、模型能力与默认生成模型。",
+      "model-api": "配置服务商、API Key、模型与默认生成模型。",
       "storage": "默认项目位置、缓存管理、项目备份与恢复。",
       "diagnostics": "查看运行日志、导出脱敏诊断包。",
       "about": "版本、构建信息与更新检查。"
@@ -842,7 +842,7 @@
       "notifyTaskCompleteHint": "默认开启。图片 / 视频生成任务成功、失败、状态未知或结果下载失败时允许发送 Windows 通知；必须同时开启「桌面通知」，同一任务同一状态只通知一次。",
       "notifySystemError": "系统异常通知",
       "notifySystemErrorHint": "默认开启。应用异常、项目路径 / 数据库异常与备份失败时允许发送 Windows 通知；必须同时开启「桌面通知」。系统异常同时会在主界面顶部横幅显示，不会只靠系统通知。",
-      "unimplementedTitle": "未实现项（明示）",
+      "unimplementedTitle": "未实现项（开发信息）",
       "unimplementedUpdate": "自动下载 / 安装更新：未实现（只检查版本，不安装）。",
       "unimplementedMigration": "项目迁移：V1.0 不提供（默认位置修改不移动已有项目，R-002）。",
       "saved": "已保存",
@@ -851,7 +851,14 @@
       "retry": "重试",
       "loading": "正在读取设置…",
       "unsavedTasks": "通用设置（任务参数尚未自动保存）",
-      "unsavedImportLimit": "通用设置（资料导入上限未保存）"
+      "unsavedImportLimit": "通用设置（资料导入上限未保存）",
+      "groups": {
+        "workspace": "启动与工作区",
+        "work": "工作与任务",
+        "appearance": "外观与通知",
+        "language": "语言与区域",
+        "development": "开发信息"
+      }
     },
     "about": {
       "unsaved": "关于（更新服务地址未保存）",
@@ -1030,8 +1037,8 @@
         "add": "+ 添加服务商",
         "pausedItem": "已暂停：服务商 {{name}}（余额不足）",
         "resume": "恢复",
-        "emptyTitle": "尚未配置服务商",
-        "emptyDescription": "添加后填写 接口地址与 Key，再测试连接。",
+        "emptyTitle": "还没有服务商",
+        "emptyDescription": "点击“添加服务商”，选择预置服务或自定义网关。",
         "manageAria": "管理服务商 {{name}}",
         "manage": "管理",
         "baseUrlMissing": "（未填写接口地址）",
@@ -1073,7 +1080,7 @@
         "imageMissingHint": "尚未设置 —— 图片生成工作区没有默认模型可用。",
         "notSet": "尚未设置",
         "videoLabel": "默认视频模型",
-        "videoMissingHint": "尚未设置 —— 视频生成工作区没有默认模型可用。",
+        "videoMissingHint": "尚未设置 —— 视频生成前需要选择默认视频模型；可在服务商的高级配置中添加视频模型。",
         "hint": "换默认模型不会改变历史任务：任务已保存服务商 / 模型 / 参数 / 提示词快照。默认模型不可用时只提示另选，不自动切换。"
       },
       "models": {
@@ -1167,7 +1174,7 @@
         "testStagesHint": "测试阶段：正在连接 → 正在验证认证 → 正在获取服务信息；适配器不支持的步骤会自动跳过，不显示虚假阶段进度。"
       },
       "editor": {
-        "unsaved": "模型与 API（服务商编辑未保存）",
+        "unsaved": "模型管理（服务商编辑未保存）",
         "clipboardUnavailable": "当前环境不允许读取剪贴板，请点输入框后用 Ctrl+V 粘贴",
         "clipboardEmpty": "剪贴板里没有可用文本",
         "nameRequired": "服务商名称不能为空",
@@ -1215,7 +1222,7 @@
         "added": "服务商已新增"
       },
       "modelEditor": {
-        "unsaved": "模型与 API（模型编辑未保存）",
+        "unsaved": "模型管理（模型编辑未保存）",
         "selectProviderFirst": "请先选择服务商",
         "failedItem": "{{id}}：{{error}}",
         "joinFailed": "加入失败：{{errors}}",
@@ -1242,7 +1249,7 @@
         "bottomHint": "模型名称只作展示。能力必须在「能力」页手动配置，不能从名称推断（R-017）。"
       },
       "capEditor": {
-        "unsaved": "模型与 API（能力配置未保存）",
+        "unsaved": "模型管理（能力配置未保存）",
         "titlePrefix": "能力 · ",
         "ariaLabel": "模型能力",
         "save": "保存",
@@ -1271,6 +1278,14 @@
         "costLabel": "费用查询",
         "supportsCostEstimate": "支持费用查询",
         "bottomHint": "能力只来自适配器定义、服务商可验证信息或用户手动配置并自检（R-017）。未自检的能力会标记「手动配置，尚未验证」，工作区不得据此假定支持。「一次候选数」已废弃：生成 1/2/4 张由工具层拆成单张请求，不再作为模型能力。"
+      },
+      "guide": {
+        "title": "开始配置",
+        "intro": "三步完成配置：选择服务商、填写 API Key、连接并获取模型。",
+        "stepChoose": "选择服务商",
+        "stepKey": "填写 API Key",
+        "stepConnect": "连接并获取模型",
+        "videoHint": "添加服务商后，在模型列表中添加或启用视频模型，并把它设为默认视频模型。"
       }
     },
     "progress": {
@@ -1299,7 +1314,8 @@
       "unsaved": "快速配置服务商（表单未保存）",
       "errors": {
         "clipboardUnavailable": "当前环境不允许读取剪贴板，请点输入框后用 Ctrl+V 粘贴",
-        "clipboardEmpty": "剪贴板里没有可用文本"
+        "clipboardEmpty": "剪贴板里没有可用文本",
+        "keyInvalidChars": "API Key 包含空格或不可见字符"
       },
       "title": {
         "add": "添加服务商",
@@ -1342,7 +1358,8 @@
         "headersPlaceholder": "例如：X-Organization: org-…",
         "advancedHint": "能力编辑、能力自检、服务商默认模型在完整高级表单里；连接完成后也可以在「已配置模型」里调整。",
         "openAdvanced": "打开完整高级配置",
-        "openAdvancedHint": "自定义协议 / 已有服务商改配置走这里"
+        "openAdvancedHint": "自定义协议 / 已有服务商改配置走这里",
+        "getKey": "获取 API Key"
       },
       "result": {
         "connectionOk": "连接正常",
@@ -1364,7 +1381,8 @@
         "completeWithModel": "用这个模型完成",
         "openAdvanced": "打开高级配置",
         "goImageGen": "去图片生成",
-        "goImageGenHint": "打开一个项目后，即可在资产工作台用这个模型生成图片。"
+        "goImageGenHint": "打开一个项目后，即可在资产工作台用这个模型生成图片。",
+        "connectedSummary": "已连接，共 {{count}} 个可用模型"
       },
       "presets": {
         "doubao-ark-image": {
@@ -1632,7 +1650,15 @@
         "restoreProjectDetail": "恢复前会先校验格式、数据库完整性和文件校验值；校验失败不会创建或覆盖任何目标。V1.0 不提供直接覆盖已有项目的恢复选项。",
         "restoreGlobalDetail": "恢复前会自动创建当前全局数据快照；接口密钥 与 系统 凭据不随全局备份恢复。",
         "confirmLabel": "确认执行"
+      },
+      "groups": {
+        "overview": "位置与用量",
+        "backup": "备份与恢复"
       }
+    },
+    "navGroups": {
+      "common": "常用",
+      "data": "数据与支持"
     }
   },
   "mediaLibrary": {
@@ -3635,8 +3661,8 @@
       "regenerate": "重新生成",
       "resetPrompt": "恢复初始提示词",
       "viewDetails": "查看详情",
-      "openModelSettings": "前往模型与接口设置",
-      "openModelSettingsTitle": "进入模型与接口设置",
+      "openModelSettings": "前往模型管理",
+      "openModelSettingsTitle": "进入模型管理",
       "entryUnavailable": "当前入口不可用",
       "submitting": "正在提交…",
       "generate": "生成图片",
@@ -3901,7 +3927,7 @@
       "summaryCount": "数量：{{n}} 张",
       "summaryTasks": "预计任务数：{{n}}（每张一个任务）",
       "noModelTitle": "尚未配置可用的图片生成服务。",
-      "noModelHint": "先在「模型与接口设置」里填服务商地址、模型与接口密钥。"
+      "noModelHint": "先在「模型管理」里填服务商地址、模型与接口密钥。"
     },
     "job": {
       "aria": "任务状态",
@@ -4199,7 +4225,7 @@
       "assetDeleteReferenced": "这个资产还有引用，不能删除；请先解除引用。",
       "assetDetailReadFailed": "资产详情读取失败",
       "assetNameRequired": "资产名称不能为空",
-      "batchNoImageService": "还没有可用的图片生成服务：先在「模型与接口设置」里配置服务商与接口密钥",
+      "batchNoImageService": "还没有可用的图片生成服务：先在「模型管理」里配置服务商与接口密钥",
       "batchNothingPicked": "先在左侧勾选要批量生成的资产（多选模式下点资产行前面的勾选框）",
       "copyFailed": "复制失败：当前环境不允许操作剪贴板",
       "dataUnavailable": "资产数据暂时无法读取。",
@@ -4904,7 +4930,7 @@
       "missingImage": "缺图",
       "noAdoptedImage": "没有可用已采用图"
     },
-    "noAvailableModelsHint": "请先在“模型与接口设置”中配置可用的图片模型。",
+    "noAvailableModelsHint": "请先在“模型管理”中配置可用的图片模型。",
     "errors": {
       "noModel": "尚未配置可用的图片生成服务",
       "emptyPrompt": "提示词不能为空",
@@ -4975,7 +5001,7 @@
     "model": "模型",
     "loadingModels": "正在读取模型清单…",
     "modelsLoadFailed": "模型清单读取失败",
-    "noModelHint": "当前没有支持局部编辑的模型 —— 请在「模型与接口设置」里配置并启用局部编辑能力。",
+    "noModelHint": "当前没有支持局部编辑的模型 —— 请在「模型管理」里配置并启用局部编辑能力。",
     "size": "尺寸",
     "modelDefault": "模型默认",
     "jobStatus": "任务状态：{{status}}",
@@ -7009,7 +7035,7 @@
       "providerRejected": "服务商拒绝取消，任务保持原状态"
     },
     "retry": {
-      "providerUnavailable": "原任务的服务商 {{providerId}} 已不可用，先到「模型与 API 设置」恢复配置",
+      "providerUnavailable": "原任务的服务商 {{providerId}} 已不可用，先到「模型管理」恢复配置",
       "modelUnavailable": "原任务的模型 {{modelId}} 已不可用，不能重新提交",
       "inputVersionNotFound": "原输入图片版本已不存在：{{versionBizId}}",
       "inputVersionDeleted": "原输入图片版本已删除：{{versionBizId}}",
@@ -7074,7 +7100,7 @@
       "videoRequiresShot": "视频结果必须关联镜头（assetBizId 为空）"
     },
     "worker": {
-      "pausedSubmitReason": "服务商「{{providerId}}」因余额不足已暂停提交；请充值后在设置 →「模型与 API」点「恢复」",
+      "pausedSubmitReason": "服务商「{{providerId}}」因余额不足已暂停提交；请充值后在设置 →「模型管理」点「恢复」",
       "fetchFailedNote": "取结果失败，保留 fetch 阶段：{{message}}",
       "emptyResultAddresses": "服务商返回成功，但没有任何结果地址",
       "fetchRegisteredNoDownload": "登记 {{count}} 条结果（没有图片结果需要下载）",
@@ -7180,13 +7206,13 @@
     "videoGen": {
       "providerName": "视频服务商",
       "reasonConfiguredNoModel": "已填服务商地址与模型，但还没有可用的视频模型（或尚未注册成功）",
-      "reasonNotConfigured": "还没有配置视频服务商的地址、模型与 API Key",
-      "providerNotRegistered": "视频服务商 {{provider}} 未配置或未注册 —— 先到「模型与 API 设置」配置",
+      "reasonNotConfigured": "还没有配置视频服务商的地址、模型管理 Key",
+      "providerNotRegistered": "视频服务商 {{provider}} 未配置或未注册 —— 先到「模型管理」配置",
       "providerNoVideoModel": "服务商 {{provider}} 没有可用的视频模型{{model}}",
-      "providerUnavailable": "视频服务商 {{provider}} 当前不可用 —— 先到「模型与 API 设置」配置",
-      "noVideoService": "尚未配置可用的视频生成服务 —— 先到「模型与 API 设置」配置",
+      "providerUnavailable": "视频服务商 {{provider}} 当前不可用 —— 先到「模型管理」配置",
+      "noVideoService": "尚未配置可用的视频生成服务 —— 先到「模型管理」配置",
       "apiNotConfigured": "服务商 {{provider}} 还没有配置地址与模型 —— 先到设置",
-      "apiKeyMissing": "服务商 {{provider}} 还没有可用的 API Key —— 先到「模型与 API 设置」填写",
+      "apiKeyMissing": "服务商 {{provider}} 还没有可用的 API Key —— 先到「模型管理」填写",
       "projectInvalidNoRecord": "当前项目无效：找不到工程表记录",
       "projectInvalidNoIdentity": "当前项目无效：缺少项目身份（entityId）",
       "checkProject": "项目有效",
@@ -7379,13 +7405,13 @@
       },
       "providerNameOpenAICompat": "OpenAI 兼容图片",
       "notConfiguredNoKey": "已填服务商地址与模型，但还没有可用的 API Key（或尚未注册成功）",
-      "notConfiguredEmpty": "还没有配置图片服务商的地址、模型与 API Key",
-      "providerUnavailable": "没有可用的图片服务商 {{providerId}} —— 先在「模型与 API 设置」里配置",
+      "notConfiguredEmpty": "还没有配置图片服务商的地址、模型管理 Key",
+      "providerUnavailable": "没有可用的图片服务商 {{providerId}} —— 先在「模型管理」里配置",
       "providerNoImageModel": "服务商 {{providerId}} 没有可用的图片模型{{modelSuffix}}（R-017：能力只认适配器登记）",
-      "providerCurrentlyUnavailable": "服务商 {{providerId}} 当前不可用 —— 先在「模型与 API 设置」里配置",
-      "noImageProviderConfigured": "尚未配置可用的图片生成服务 —— 先去「模型与 API 设置」配置服务商、模型与 API Key",
+      "providerCurrentlyUnavailable": "服务商 {{providerId}} 当前不可用 —— 先在「模型管理」里配置",
+      "noImageProviderConfigured": "尚未配置可用的图片生成服务 —— 先去「模型管理」配置服务商、模型管理 Key",
       "apiNotConfigured": "服务商 {{providerId}} 还没有配置地址与模型 —— 先去设置",
-      "apiKeyMissing": "服务商 {{providerId}} 还没有可用的 API Key —— 先去「模型与 API 设置」填写",
+      "apiKeyMissing": "服务商 {{providerId}} 还没有可用的 API Key —— 先去「模型管理」填写",
       "tooManyReferencesMax": "参考图最多 {{max}} 张，收到 {{count}} 张",
       "tooManyReferencesModel": "模型 {{modelId}} 最多 {{max}} 张参考图，收到 {{count}} 张",
       "multiReferenceUnsupported": "模型 {{modelId}} 不支持多参考图（收到 {{count}} 张）",
@@ -7468,13 +7494,13 @@
       "baseFileEmpty": "基础版本文件是空的：{{relPath}}",
       "baseFileUnreadable": "基础版本文件读不到：{{error}}",
       "baseFileHashMismatch": "基础版本文件内容与登记哈希不一致：{{relPath}}",
-      "providerUnavailable": "没有可用的图片服务商 {{providerId}} —— 先在「模型与 API 设置」里配置",
+      "providerUnavailable": "没有可用的图片服务商 {{providerId}} —— 先在「模型管理」里配置",
       "providerNoImageModel": "服务商 {{providerId}} 没有可用的图片模型 {{modelId}}",
       "modelNoInpaint": "模型 {{modelId}} 不支持局部优化（inpaint）—— 不能提交局部编辑",
       "providerNoInpaintModel": "服务商 {{providerId}} 当前没有支持局部优化（inpaint）的图片模型",
-      "noInpaintModelConfigured": "尚未配置支持局部优化（inpaint）的图片模型 —— 先去「模型与 API 设置」配置并声明 supportsInpaint",
+      "noInpaintModelConfigured": "尚未配置支持局部优化（inpaint）的图片模型 —— 先去「模型管理」配置并声明 supportsInpaint",
       "apiNotConfigured": "服务商 {{providerId}} 还没有配置地址与模型 —— 先去设置",
-      "apiKeyMissing": "服务商 {{providerId}} 还没有可用的 API Key —— 先去「模型与 API 设置」填写",
+      "apiKeyMissing": "服务商 {{providerId}} 还没有可用的 API Key —— 先去「模型管理」填写",
       "baseVersionIdRequired": "baseVersionBizId 不能为空",
       "requirementRequired": "修改要求不能为空",
       "unknownAssetType": "未知的资产类型：{{assetType}}",
@@ -7759,14 +7785,14 @@
   "mainProviderState": {
     "modelState": {
       "reason": {
-        "paused": "服务商「{{name}}」因余额不足被暂停；充值后到「模型与 API 设置」恢复",
+        "paused": "服务商「{{name}}」因余额不足被暂停；充值后到「模型管理」恢复",
         "missingBaseUrl": "服务商「{{name}}」没有填写接口地址",
         "missingCredentialRef": "服务商「{{name}}」配置不完整：缺少凭据引用",
         "missingApiKey": "已填服务商地址与模型，但还没有可用的 API Key（服务商「{{name}}」）",
         "connectionTestFailed": "连接测试失败",
         "connectionTestFailedDetail": "连接测试失败：{{message}}",
-        "modelDisabled": "这个模型已在「模型与 API 设置」里停用",
-        "capabilityUnverified": "模型能力尚未校验 —— 先在「模型与 API 设置」里核对能力并点「校验能力」"
+        "modelDisabled": "这个模型已在「模型管理」里停用",
+        "capabilityUnverified": "模型能力尚未校验 —— 先在「模型管理」里核对能力并点「校验能力」"
       }
     },
     "mock": {

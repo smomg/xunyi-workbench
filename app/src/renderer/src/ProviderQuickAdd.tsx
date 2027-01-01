@@ -184,9 +184,13 @@ export default function ProviderQuickAdd({
     })
   }
 
-  async function connect(providerId?: string): Promise<void> {
-    if (!preset) return
-    setBusy(true)
+    async function connect(providerId?: string): Promise<void> {
+      if (!preset) return
+      if (authType === 'bearer' && /[\s\u200B-\u200D\uFEFF]/.test(apiKey)) {
+        setError(t('settings.providerQuickAdd.errors.keyInvalidChars'))
+        return
+      }
+      setBusy(true)
     setError(null)
     try {
       const headers = parseHeaderLines(headersText)
@@ -269,6 +273,7 @@ export default function ProviderQuickAdd({
                 <span className="provider-preset-scenario">
                   {t('settings.providerQuickAdd.pick.scenario', { scenario: presetText(p, 'scenario') })}
                 </span>
+                <span className="provider-preset-hint">{presetText(p, 'docsHint')}</span>
               </button>
             ))}
           </div>
@@ -294,10 +299,27 @@ export default function ProviderQuickAdd({
 
           {authType === 'bearer' && (
             <FormField
-              label={t('settings.providerQuickAdd.form.keyLabel')}
-              htmlFor="quick-provider-api-key"
-              className="st-field"
-              hint={t('settings.providerQuickAdd.form.keyHint')}
+                label={t('settings.providerQuickAdd.form.keyLabel')}
+                htmlFor="quick-provider-api-key"
+                className="st-field"
+                hint={(
+                  <>
+                    {t('settings.providerQuickAdd.form.keyHint')}
+                    {authType === 'bearer' && preset.docsUrl && (
+                      <>
+                        {' '}
+                        <a
+                          className="settings-link"
+                          href={preset.docsUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {t('settings.providerQuickAdd.form.getKey')}
+                        </a>
+                      </>
+                    )}
+                  </>
+                )}
             >
               <TextInput
                 id="quick-provider-api-key"
@@ -414,10 +436,17 @@ export default function ProviderQuickAdd({
             className={`st-banner ${result.ok ? 'good' : result.status === 'no_model' ? 'warn' : 'bad'}`}
             role="status"
           >
-            {result.ok ? result.message : result.reason}
-          </div>
+              {result.ok ? result.message : result.reason}
+            </div>
+            {result.ok && (
+              <p className="st-hint">
+                {t('settings.providerQuickAdd.result.connectedSummary', {
+                  count: result.provider.modelCount,
+                })}
+              </p>
+            )}
 
-          <div className="st-card">
+            <div className="st-card">
             <div className="st-card-head">
               <div className="st-card-title">{result.provider.name}</div>
               <span className="st-tag">{result.provider.typeLabel}</span>

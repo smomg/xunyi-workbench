@@ -83,7 +83,7 @@ try {
 
   const UNSAVED_CASES = [
     ['GeneralSettings.tsx', ['settingsGeneralTasks', 'settingsGeneralImportLimit'], '通用设置'],
-    ['ModelApiSettings.tsx', ['settingsProviderEditor', 'settingsModelEditor', 'settingsCapabilityEditor'], '模型与 API'],
+  ['ModelApiSettings.tsx', ['settingsProviderEditor', 'settingsModelEditor', 'settingsCapabilityEditor'], '模型管理'],
     ['ProviderQuickAdd.tsx', ['providerQuickAdd'], '快速配置服务商'],
     ['AboutSettings.tsx', ['settingsAboutUpdateUrl'], '关于'],
     ['StorageBackupSettings.tsx', ['storageBackupRestorePaths'], '存储与备份'],
@@ -184,6 +184,64 @@ try {
   ok(/onConfirm=\{\(path\) => \{[\s\S]{0,120}setProjectPath\(path\)/.test(storage),
     '确认选择后回填当前备份项目')
   ok(!/from ['"](node:fs|fs|electron)['"]/.test(storage), '页面不碰 fs / electron（Renderer 守则）')
+
+  head('④ 设置信息架构与模型管理引导')
+  const settingsPage = read('SettingsPage.tsx')
+  ok(/settings\.navGroups\.common/.test(settingsPage) && /settings\.navGroups\.data/.test(settingsPage)
+    && /settings-nav-group/.test(settingsPage),
+  '设置二级导航按「常用 / 数据与支持」分组')
+  ok(settingsPage.includes("key: 'model-api'") && settingsPage.includes('settings.nav.model-api'),
+    '模型入口仍使用稳定的 model-api 视图 key')
+  const model = read('ModelApiSettings.tsx')
+  const defaultsAt = model.indexOf('settings.modelApi.defaults.title')
+  const providersAt = model.indexOf('settings.modelApi.providers.title')
+  ok(defaultsAt >= 0 && providersAt >= 0 && defaultsAt < providersAt,
+    '默认生成模型状态位于服务商区块之前')
+  ok(/settings\.modelApi\.guide\.title/.test(model)
+    && /settings\.modelApi\.guide\.stepChoose/.test(model)
+    && /settings\.modelApi\.guide\.stepKey/.test(model)
+    && /settings\.modelApi\.guide\.stepConnect/.test(model),
+  '没有服务商时展示三步配置引导')
+  ok(/providers\.length === 0[\s\S]{0,2600}settings\.modelApi\.guide\.title/.test(model),
+    '配置引导只在尚未配置服务商时出现')
+  ok(/settings\.modelApi\.providers\.emptyTitle[\s\S]{0,500}settings\.modelApi\.providers\.add/.test(model),
+    '服务商空状态提供直接的添加操作')
+  const generalUi = read('GeneralSettings.tsx')
+  ok(/settings\.general\.groups\.workspace/.test(generalUi)
+    && /settings\.general\.groups\.work/.test(generalUi)
+    && /settings\.general\.groups\.appearance/.test(generalUi)
+    && /settings\.general\.groups\.language/.test(generalUi)
+    && /settings\.general\.groups\.development/.test(generalUi),
+  '通用设置按五个语义组组织')
+  ok(/<details className="st-advanced">[\s\S]{0,160}settings\.general\.unimplementedTitle/.test(generalUi),
+    '未实现项默认折叠在开发信息中')
+  const quickUi = read('ProviderQuickAdd.tsx')
+  ok(/preset\.docsUrl/.test(quickUi) && /settings\.providerQuickAdd\.form\.getKey/.test(quickUi),
+    'API Key 输入区提供服务商文档 / 获取 Key 入口')
+  ok(/settings\.providerQuickAdd\.result\.connectedSummary/.test(quickUi),
+    '快速配置成功后显示可用模型数量')
+  ok(/settings\.providerQuickAdd\.errors\.keyInvalidChars/.test(quickUi)
+    && /\\s\\u200B-\\u200D\\uFEFF/.test(quickUi),
+  'API Key 拒绝空格、换行和不可见字符')
+  const presets = readFileSync(join(APP, 'src', 'shared', 'provider-presets.ts'), 'utf8')
+  ok(presets.includes("docsUrl: 'https://console.volcengine.com/ark'")
+    && presets.includes("docsUrl: 'https://platform.openai.com/api-keys'"),
+  '豆包与 OpenAI 兼容预设登记了官方 Key / 控制台入口')
+  const zh = JSON.parse(readFileSync(join(APP, 'src', 'shared', 'i18n', 'locales', 'zh-CN.json'), 'utf8'))
+  const en = JSON.parse(readFileSync(join(APP, 'src', 'shared', 'i18n', 'locales', 'en-US.json'), 'utf8'))
+  ok(zh.settings.nav['model-api'] === '模型管理' && en.settings.nav['model-api'] === 'Model Management',
+    '中英文导航统一使用模型管理')
+  ok(Boolean(zh.settings.modelApi.guide.title) && Boolean(en.settings.modelApi.guide.title)
+    && Boolean(zh.settings.navGroups.common) && Boolean(en.settings.navGroups.data),
+  '新增设置分组与模型管理引导文案中英文齐全')
+  ok(/settings\.storage\.groups\.overview/.test(storage)
+    && /settings\.storage\.groups\.backup/.test(storage),
+  '存储与备份按位置用量 / 备份恢复分组')
+  ok(/<details className="st-advanced">[\s\S]{0,280}settings\.storage\.records\.section/.test(storage),
+    '备份记录默认折叠，避免长表格占满设置页')
+  const aboutUi = read('AboutSettings.tsx')
+  ok(/<details className="st-advanced">[\s\S]{0,200}settings\.about\.thirdParty\.components/.test(aboutUi),
+    '关于页第三方组件列表默认折叠')
 } catch (err) {
   fails.push('未捕获异常')
   console.error('\n❌ 未捕获异常：', err)

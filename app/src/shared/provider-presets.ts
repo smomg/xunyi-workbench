@@ -54,6 +54,8 @@ export interface ProviderPreset {
   knownModels: ProviderPresetModel[]
   /** 文档提示（模型 ID 从哪来、地址怎么填） */
   docsHint: string
+  /** 服务商控制台 / API Key 获取页；没有可靠地址时留空 */
+  docsUrl?: string
   /** 是否推荐新用户使用 */
   recommended: boolean
   /** 只走高级表单（自定义服务商） */
@@ -139,6 +141,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     defaultImageModel: null,
     knownModels: [],
     docsHint: '模型 ID 从方舟控制台复制（常见以 ep- 开头，地域不同 ID 不同）。拉不到模型列表时，到高级配置填写模型 ID。',
+    docsUrl: 'https://console.volcengine.com/ark',
     recommended: true,
     advancedOnly: false,
     imageCapabilities: DOUBAO_IMAGE_CAPABILITIES,
@@ -176,6 +179,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
       },
     ],
     docsHint: '兼容网关通常以 /v1 结尾；模型 ID 以服务商文档为准，可在高级配置修改地址和请求头。',
+    docsUrl: 'https://platform.openai.com/api-keys',
     recommended: true,
     advancedOnly: false,
     imageCapabilities: BASE_IMAGE_CAPABILITIES,
@@ -221,6 +225,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
       },
     ],
     docsHint: 'Vylai 用 X-Auth-Token（适配器内部处理）；模板 ID 从服务商 workflow 列表获取。新用户建议选豆包或 OpenAI 兼容。',
+    docsUrl: 'https://vylai.com/console/api',
     recommended: false,
     advancedOnly: false,
     imageCapabilities: VYLAI_T2I_CAPABILITIES,

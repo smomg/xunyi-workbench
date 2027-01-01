@@ -1,5 +1,5 @@
 /**
- * 设置 →「模型与 API」（UI-13）。
+ * 设置 →「模型管理」（UI-13）。
  *
  * 服务商 / 模型 / 能力 / 默认模型四块：
  *   · Key 只写进 SecretStore，界面只显示掩码或「已配置/未配置/读取失败」；
@@ -537,76 +537,27 @@ export default function ModelApiSettings({
       {(error ?? page.error) && <div className="st-banner bad" role="alert">{error ?? page.error}</div>}
       {notice && <div className="st-banner good">{notice}</div>}
 
-      <section className="settings-section">
-        <div className="settings-section-head">
-          <h2 className="settings-section-title">{t('settings.modelApi.providers.title')}</h2>
-        <span className="st-card-sub">{t('settings.modelApi.providers.subtitle')}</span>
-          <span className="st-spacer" />
-          <Button variant="primary" onClick={() => setQuickAddOpen(true)}>
-            {t('settings.modelApi.providers.add')}
-          </Button>
-        </div>
-
-        {paused.length > 0 && (
-          <div className="st-banner bad" role="alert">
-            {paused.map((p) => (
-              <div className="st-row" key={p.providerId}>
-                <span>{t('settings.modelApi.providers.pausedItem', { name: p.name })}</span>
-                <span className="st-spacer" />
-                <Button
-                  loading={busy === `resume:${p.providerId}`}
-                  disabled={busy !== null}
-                  onClick={() => void resumePausedProvider(p)}
-                >
-                  {t('settings.modelApi.providers.resume')}
-                </Button>
-              </div>
-            ))}
+      {providers.length === 0 && (
+        <section className="settings-section">
+          <div className="settings-section-head">
+            <h2 className="settings-section-title">{t('settings.modelApi.guide.title')}</h2>
+            <span className="st-card-sub">{t('settings.modelApi.guide.intro')}</span>
           </div>
-        )}
-
-        {providers.length === 0 ? (
-          <EmptyState
-            title={t('settings.modelApi.providers.emptyTitle')}
-            description={t('settings.modelApi.providers.emptyDescription')}
-          />
-        ) : (
-          <div className="st-list">
-            {providers.map((p) => {
-              const result = testResults[p.id]
-              return (
-                <div className="st-card" key={p.id}>
-                  <div className="st-card-head">
-                    <div className="st-card-title">{p.name}</div>
-                    <span className="st-tag">{p.typeLabel}</span>
-                    <span className={`st-tag ${PROVIDER_TAG[p.status]}`}>{p.statusLabel}</span>
-                    <span className="st-spacer" />
-                    {/* U13-03：卡片只留「管理」，编辑 / 测试 / 删除都进详情抽屉 */}
-                    <Button
-                      variant="primary"
-                      aria-label={t('settings.modelApi.providers.manageAria', { name: p.name })}
-                      onClick={() => setDetailId(p.id)}
-                    >
-                      {t('settings.modelApi.providers.manage')}
-                    </Button>
-                  </div>
-                  <div className="st-list-sub st-mono">{p.baseUrlMasked || t('settings.modelApi.providers.baseUrlMissing')}</div>
-                  <div className="st-row" style={{ marginTop: 8 }}>
-                    <span className="st-card-sub">{t('settings.modelApi.providers.modelCount', { count: p.modelCount })}</span>
-                    <span className="st-card-sub">{t('settings.modelApi.providers.credentialLabel', { value: credentialText(p) })}</span>
-                    <span className="st-card-sub">{t('settings.modelApi.providers.lastCheckLabel', { value: lastTestText(p) })}</span>
-                  </div>
-                  {result && (
-                    <div className={`st-banner ${result.ok ? 'good' : 'bad'}`} style={{ marginTop: 10 }}>
-                      {result.ok ? t('settings.modelApi.test.cardOk') : t('settings.modelApi.test.cardFail')} · {result.categoryLabel} · {result.message}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
+          <div className="st-card settings-guide-card">
+            <ol className="settings-guide-steps">
+              <li>{t('settings.modelApi.guide.stepChoose')}</li>
+              <li>{t('settings.modelApi.guide.stepKey')}</li>
+              <li>{t('settings.modelApi.guide.stepConnect')}</li>
+            </ol>
+            <p className="st-hint">{t('settings.modelApi.guide.videoHint')}</p>
+            <div className="st-row" style={{ marginTop: 12 }}>
+              <Button variant="primary" onClick={() => setQuickAddOpen(true)}>
+                {t('settings.modelApi.providers.add')}
+              </Button>
+            </div>
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
       <section className="settings-section">
         <div className="settings-section-head">
@@ -650,6 +601,82 @@ export default function ModelApiSettings({
             {t('settings.modelApi.defaults.hint')}
           </p>
         </div>
+      </section>
+
+      <section className="settings-section">
+        <div className="settings-section-head">
+          <h2 className="settings-section-title">{t('settings.modelApi.providers.title')}</h2>
+        <span className="st-card-sub">{t('settings.modelApi.providers.subtitle')}</span>
+          <span className="st-spacer" />
+          <Button variant="primary" onClick={() => setQuickAddOpen(true)}>
+            {t('settings.modelApi.providers.add')}
+          </Button>
+        </div>
+
+        {paused.length > 0 && (
+          <div className="st-banner bad" role="alert">
+            {paused.map((p) => (
+              <div className="st-row" key={p.providerId}>
+                <span>{t('settings.modelApi.providers.pausedItem', { name: p.name })}</span>
+                <span className="st-spacer" />
+                <Button
+                  loading={busy === `resume:${p.providerId}`}
+                  disabled={busy !== null}
+                  onClick={() => void resumePausedProvider(p)}
+                >
+                  {t('settings.modelApi.providers.resume')}
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {providers.length === 0 ? (
+          <EmptyState
+            title={t('settings.modelApi.providers.emptyTitle')}
+            description={t('settings.modelApi.providers.emptyDescription')}
+            action={(
+              <Button variant="primary" onClick={() => setQuickAddOpen(true)}>
+                {t('settings.modelApi.providers.add')}
+              </Button>
+            )}
+          />
+        ) : (
+          <div className="st-list">
+            {providers.map((p) => {
+              const result = testResults[p.id]
+              return (
+                <div className="st-card" key={p.id}>
+                  <div className="st-card-head">
+                    <div className="st-card-title">{p.name}</div>
+                    <span className="st-tag">{p.typeLabel}</span>
+                    <span className={`st-tag ${PROVIDER_TAG[p.status]}`}>{p.statusLabel}</span>
+                    <span className="st-spacer" />
+                    {/* U13-03：卡片只留「管理」，编辑 / 测试 / 删除都进详情抽屉 */}
+                    <Button
+                      variant="primary"
+                      aria-label={t('settings.modelApi.providers.manageAria', { name: p.name })}
+                      onClick={() => setDetailId(p.id)}
+                    >
+                      {t('settings.modelApi.providers.manage')}
+                    </Button>
+                  </div>
+                  <div className="st-list-sub st-mono">{p.baseUrlMasked || t('settings.modelApi.providers.baseUrlMissing')}</div>
+                  <div className="st-row" style={{ marginTop: 8 }}>
+                    <span className="st-card-sub">{t('settings.modelApi.providers.modelCount', { count: p.modelCount })}</span>
+                    <span className="st-card-sub">{t('settings.modelApi.providers.credentialLabel', { value: credentialText(p) })}</span>
+                    <span className="st-card-sub">{t('settings.modelApi.providers.lastCheckLabel', { value: lastTestText(p) })}</span>
+                  </div>
+                  {result && (
+                    <div className={`st-banner ${result.ok ? 'good' : 'bad'}`} style={{ marginTop: 10 }}>
+                      {result.ok ? t('settings.modelApi.test.cardOk') : t('settings.modelApi.test.cardFail')} · {result.categoryLabel} · {result.message}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
       </section>
 
       <section className="settings-section">

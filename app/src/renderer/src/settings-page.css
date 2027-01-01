@@ -86,6 +86,67 @@
   font-weight: 600;
 }
 
+.settings-group-title {
+  margin: 4px 0 -10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.settings-group-title:first-of-type {
+  margin-top: 0;
+}
+
+.settings-guide-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-guide-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: settings-guide-step;
+}
+
+.settings-guide-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-input);
+  background: var(--elevated-background);
+  font-size: 13px;
+  counter-increment: settings-guide-step;
+}
+
+.settings-guide-steps li::before {
+  content: counter(settings-guide-step);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-contrast, var(--panel-background));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (max-width: 1050px) {
+  .settings-guide-steps {
+    grid-template-columns: 1fr;
+  }
+}
+
 .settings-section-desc {
   margin: 0;
   font-size: 12px;
@@ -155,6 +216,12 @@
   font-size: 12px;
   line-height: 1.7;
   color: var(--text-secondary);
+}
+
+.settings-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .st-mono {
@@ -568,6 +635,12 @@
 
 .provider-preset-scenario {
   font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.provider-preset-hint {
+  font-size: 11px;
   line-height: 1.6;
   color: var(--text-secondary);
 }

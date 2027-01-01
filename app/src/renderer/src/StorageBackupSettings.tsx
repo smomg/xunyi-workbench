@@ -525,6 +525,8 @@ export default function StorageBackupSettings(): React.JSX.Element {
       {(error ?? page.error) && <div className="st-banner bad" role="alert">{error ?? page.error}</div>}
       {notice && <div className="st-banner good">{notice}</div>}
 
+      <h3 className="settings-group-title">{t('settings.storage.groups.overview')}</h3>
+
       <section className="settings-section">
         <div className="settings-section-head">
           <h2 className="settings-section-title">{t('settings.storage.defaultDir.section')}</h2>
@@ -628,6 +630,8 @@ export default function StorageBackupSettings(): React.JSX.Element {
           </p>
         </div>
       </section>
+
+      <h3 className="settings-group-title">{t('settings.storage.groups.backup')}</h3>
 
       <section className="settings-section">
         <div className="settings-section-head">
@@ -767,11 +771,10 @@ export default function StorageBackupSettings(): React.JSX.Element {
         </div>
       </section>
 
-      <section className="settings-section">
-        <div className="settings-section-head">
-          <h2 className="settings-section-title">{t('settings.storage.records.section')}</h2>
-          <span className="st-card-sub">{t('settings.storage.records.subtitle')}</span>
-        </div>
+      <details className="st-advanced">
+        <summary>{t('settings.storage.records.section')}</summary>
+        <div className="st-advanced-body">
+        <p className="st-hint" style={{ marginTop: 0 }}>{t('settings.storage.records.subtitle')}</p>
         <div className="st-card">
           {backups.length === 0 ? (
             <EmptyState title={t('settings.storage.records.empty')} />
@@ -826,7 +829,8 @@ export default function StorageBackupSettings(): React.JSX.Element {
             </div>
           )}
         </div>
-      </section>
+        </div>
+      </details>
 
       {pickerOpen && (
         <BackupProjectPicker
