@@ -26,6 +26,7 @@ export type ProviderPresetId =
   | 'aliyun-image'
   | 'local-openai-image'
   | 'minimax-image'
+  | 'openai-compatible-image'
   | 'custom'
 
 export interface ProviderPresetModel {
@@ -197,6 +198,44 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     ],
     docsHint: '模型 ID 如 MiniMax-H3-Image；中国区使用 api.minimax.cn，海外区可在高级配置改为 https://api.minimax.io/v1。拉不到模型列表时手动填写模型 ID。',
     docsUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key',
+    recommended: true,
+    advancedOnly: false,
+    imageCapabilities: BASE_IMAGE_CAPABILITIES,
+  },
+  {
+    id: 'openai-compatible-image',
+    name: 'OpenAI 兼容图片',
+    description: 'OpenAI 官方或自建 / 第三方的 OpenAI 兼容图片接口。',
+    scenario: '使用 gpt-image-1 / DALL·E 3，或公司自建的兼容网关。',
+    providerType: 'openai-compatible',
+    baseUrl: 'https://api.openai.com/v1',
+    authType: 'bearer',
+    defaultName: 'OpenAI 兼容图片',
+    defaultImageModel: 'gpt-image-1',
+    knownModels: [
+      {
+        modelId: 'gpt-image-1',
+        displayName: 'GPT Image 1',
+        kind: 'image',
+        capabilities: {
+          ...BASE_IMAGE_CAPABILITIES,
+          sizes: ['1024x1024', '1536x1024', '1024x1536'],
+          aspectRatios: ['1:1', '3:2', '2:3'],
+        },
+      },
+      {
+        modelId: 'dall-e-3',
+        displayName: 'DALL·E 3',
+        kind: 'image',
+        capabilities: {
+          ...BASE_IMAGE_CAPABILITIES,
+          sizes: ['1024x1024', '1792x1024', '1024x1792'],
+          aspectRatios: ['1:1', '16:9', '9:16'],
+        },
+      },
+    ],
+    docsHint: '兼容网关通常以 /v1 结尾；模型 ID 以服务商文档为准，可在高级配置修改地址和请求头。',
+    docsUrl: 'https://platform.openai.com/api-keys',
     recommended: true,
     advancedOnly: false,
     imageCapabilities: BASE_IMAGE_CAPABILITIES,

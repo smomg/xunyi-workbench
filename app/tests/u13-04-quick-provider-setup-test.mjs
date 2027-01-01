@@ -117,8 +117,15 @@ const minimax = getProviderPreset('minimax-image')
 ok(minimax?.providerType === 'openai-compatible', 'MiniMax 预设走图片生成接入', minimax?.providerType)
 ok(minimax?.defaultImageModel === 'MiniMax-H3-Image', 'MiniMax 默认 MiniMax H3 Image', minimax?.defaultImageModel)
 ok(minimax?.baseUrl === 'https://api.minimax.cn/v1', 'MiniMax 中国区地址正确', minimax?.baseUrl)
-ok(getProviderPreset('openai-compatible-image') === null && getProviderPreset('vylai-image') === null,
-  'OpenAI 兼容图片与 Vylai 预设已从新增入口移除')
+const openaiCompat = getProviderPreset('openai-compatible-image')
+ok(openaiCompat?.providerType === 'openai-compatible', 'OpenAI 兼容预设保留给海外 / 自建网关')
+ok(openaiCompat?.defaultImageModel === 'gpt-image-1', 'OpenAI 兼容默认 GPT Image 1', openaiCompat?.defaultImageModel)
+ok(/^https:\/\/platform\.openai\.com\//.test(openaiCompat?.docsUrl ?? ''), 'OpenAI 兼容预设提供获取 API Key 入口')
+ok(getProviderPreset('vylai-image') === null, 'Vylai 已从新增入口移除')
+ok(PROVIDER_PRESETS.length === 6
+  && PROVIDER_PRESETS.at(-2)?.id === 'openai-compatible-image'
+  && PROVIDER_PRESETS.at(-1)?.id === 'custom',
+  '2 列网格下 OpenAI 兼容与自定义同排横向')
 
 const custom = getProviderPreset('custom')
 ok(custom?.advancedOnly === true, '自定义只走高级表单')

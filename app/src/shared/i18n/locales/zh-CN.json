@@ -1419,6 +1419,13 @@
           "scenario": "使用 MiniMax-H3-Image；有 MiniMax API Key。",
           "defaultName": "MiniMax（图片）",
           "docsHint": "模型 ID 如 MiniMax-H3-Image；中国区使用 api.minimax.cn，海外区可在高级配置改为 https://api.minimax.io/v1。拉不到模型列表时手动填写模型 ID。"
+        },
+        "openai-compatible-image": {
+          "name": "OpenAI 兼容图片",
+          "description": "OpenAI 官方或自建 / 第三方的 OpenAI 兼容图片接口。",
+          "scenario": "使用 gpt-image-1 / DALL·E 3，或公司自建的兼容网关。",
+          "defaultName": "OpenAI 兼容图片",
+          "docsHint": "兼容网关通常以 /v1 结尾；模型 ID 以服务商文档为准，可在高级配置修改地址和请求头。"
         }
       },
       "presetModels": {

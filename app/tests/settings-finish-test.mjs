@@ -220,14 +220,18 @@ try {
     'API Key 输入区提供服务商文档 / 获取 Key 入口')
   ok(/settings\.providerQuickAdd\.result\.connectedSummary/.test(quickUi),
     '快速配置成功后显示可用模型数量')
+  const presetCss = read('settings-page.css')
+  ok(/\.provider-preset-grid\s*\{[\s\S]{0,140}grid-template-columns:\s*repeat\(2/.test(presetCss),
+    '服务商预设保持两列网格，末尾 OpenAI 兼容与自定义并排')
   ok(/settings\.providerQuickAdd\.errors\.keyInvalidChars/.test(quickUi)
     && /\\s\\u200B-\\u200D\\uFEFF/.test(quickUi),
   'API Key 拒绝空格、换行和不可见字符')
   const presets = readFileSync(join(APP, 'src', 'shared', 'provider-presets.ts'), 'utf8')
   ok(presets.includes("docsUrl: 'https://console.volcengine.com/ark'")
     && presets.includes("docsUrl: 'https://help.aliyun.com/zh/model-studio/get-api-key'")
-    && presets.includes("docsUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key'"),
-  '豆包、阿里云与 MiniMax 预设登记了官方 Key / 控制台入口')
+    && presets.includes("docsUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key'")
+    && presets.includes("docsUrl: 'https://platform.openai.com/api-keys'"),
+  '豆包、阿里云、MiniMax 与 OpenAI 兼容预设登记了官方 Key / 控制台入口')
   const zh = JSON.parse(readFileSync(join(APP, 'src', 'shared', 'i18n', 'locales', 'zh-CN.json'), 'utf8'))
   const en = JSON.parse(readFileSync(join(APP, 'src', 'shared', 'i18n', 'locales', 'en-US.json'), 'utf8'))
   ok(zh.settings.nav['model-api'] === '模型管理' && en.settings.nav['model-api'] === 'Model Management',

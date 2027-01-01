@@ -1419,6 +1419,13 @@
           "scenario": "Use MiniMax-H3-Image with a MiniMax API key.",
           "defaultName": "MiniMax (Image)",
           "docsHint": "Model IDs include MiniMax-H3-Image. China uses api.minimax.cn; for the international region, change the URL to https://api.minimax.io/v1 in Advanced Settings. If the model list cannot be fetched, enter the model ID manually."
+        },
+        "openai-compatible-image": {
+          "name": "OpenAI-compatible Image",
+          "description": "OpenAI's official image API or a self-hosted / third-party OpenAI-compatible image endpoint.",
+          "scenario": "Use gpt-image-1 / DALL·E 3, or a company-hosted compatible gateway.",
+          "defaultName": "OpenAI-compatible Image",
+          "docsHint": "Compatible gateways usually end with /v1. Model IDs follow the provider's documentation; you can edit the URL and request headers in Advanced Settings."
         }
       },
       "presetModels": {
