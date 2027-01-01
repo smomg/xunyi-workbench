@@ -219,7 +219,7 @@ export default function ProviderQuickAdd({
     if (!preset) return
     onAdvanced({
       preset,
-      name,
+      name: name.trim() || presetText(preset, 'defaultName'),
       apiKey,
       provider: added?.provider ?? prepared?.provider ?? null,
     })
@@ -332,7 +332,9 @@ export default function ProviderQuickAdd({
   const title = step === 'pick'
     ? t('settings.providerQuickAdd.title.add')
     : step === 'form'
-      ? t('settings.providerQuickAdd.title.form', { name: preset?.name ?? '' })
+      ? t('settings.providerQuickAdd.title.form', {
+        name: preset ? presetText(preset, 'name') : '',
+      })
       : step === 'models'
         ? t('settings.providerQuickAdd.title.models')
         : added?.ok

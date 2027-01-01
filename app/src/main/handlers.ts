@@ -232,6 +232,7 @@ export const commandHandlers: CmdHandlers = {
   'providers.setDefaultModel': (req) => providersApi.setDefaultModel(req),
   'providers.resume': (req) => providersApi.resume(req),
   'models.create': (req) => providersApi.createModel(req),
+  'models.createAuto': (req) => providersApi.createModelAuto(req),
   'models.update': (req) => providersApi.updateModel(req),
   'models.remove': (req) => providersApi.removeModel(req),
   'models.verify': (req) => providersApi.verifyModel(req),

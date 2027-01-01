@@ -515,6 +515,56 @@ try {
   ok(remote2.models.find((m) => m.modelId === 'remote-img-a')?.configured === true,
     '已加入的模型标记 configured')
 
+  // 已配置模型 → 添加模型：自动匹配能力并自检（无需强制打开手动能力编辑）
+  const pAuto = await appApi.providers.create({
+    name: '豆包自动能力测试',
+    type: 'openai-compatible',
+    baseUrl: base('models'),
+    authType: 'none',
+  })
+  const autoVideo = await appApi.providers.createModelAuto({
+    providerId: pAuto.id,
+    modelId: 'doubao-seedance-2-5-flash-269999',
+    displayName: 'Seedance 系列新版本',
+    kind: 'video',
+  })
+  ok(autoVideo.capabilitySource === 'family' && autoVideo.capabilityFamily === 'Seedance 2.5',
+    '添加模型自动匹配 Seedance 系列模板', `${autoVideo.capabilitySource}/${autoVideo.capabilityFamily}`)
+  ok(autoVideo.verified === true && autoVideo.model.capabilityVerified === true,
+    '自动匹配后完成结构自检')
+  ok(autoVideo.model.capabilities.textToVideo === true
+    && autoVideo.model.capabilities.durationsSec.includes(30),
+    '自动写入系列能力（时长 / 文生视频）')
+  ok(autoVideo.needsCapabilityReview === true, '系列模板能力仍标记待核对')
+
+  const autoImage = await appApi.providers.createModelAuto({
+    providerId: pAuto.id,
+    modelId: 'doubao-seedream-4-5-251128',
+    kind: 'image',
+  })
+  ok(autoImage.capabilitySource === 'preset' && autoImage.capabilityFamily === null,
+    '精确登记模型来自预设')
+  ok(autoImage.verified === true && autoImage.model.capabilities.sizes.includes('1424x800'),
+    '自动写入预设图片能力')
+  ok(autoImage.needsCapabilityReview === false, '预设登记模型无需复核')
+
+  const autoBase = await appApi.providers.createModelAuto({
+    providerId: pAuto.id,
+    modelId: 'totally-unknown-model-xyz',
+    kind: 'image',
+  })
+  ok(autoBase.capabilitySource === 'base' && autoBase.needsCapabilityReview === true,
+    '无法识别的模型使用基础能力并提示核对')
+  ok(autoBase.verified === true && autoBase.model.capabilities.textToImage === true,
+    '基础能力也能完成结构自检')
+  const autoDuplicate = await errorOf(() => appApi.providers.createModelAuto({
+    providerId: pAuto.id,
+    modelId: 'doubao-seedream-4-5-251128',
+    kind: 'image',
+  }))
+  ok(autoDuplicate !== null, '重复添加同一模型仍被拒绝')
+  await appApi.providers.remove({ providerId: pAuto.id, force: true })
+
   // 适配器没有 listModels → 明确提示手动填写（不猜、不假装）
   const pNoList = await appApi.providers.create({
     name: '不支持列表的服务商',

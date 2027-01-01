@@ -148,6 +148,8 @@ ok(PROVIDER_PRESETS.length === 6
 ok(PROVIDER_PRESETS.every((p) => !/[（(](图片|Image)[）)]/.test(p.name)
   && !/[（(](图片|Image)[）)]/.test(p.defaultName)),
   '服务商预设名称不再带「（图片）」后缀')
+ok(PROVIDER_PRESETS.every((p) => p.knownModels.every((m) => !/[\u4e00-\u9fff]/.test(m.displayName))),
+  '预设模型显示名不含中文（英文界面同步）')
 
 head('①b 自动能力匹配：精确模型 → 系列模板 → 基础能力')
 const match = (preset, modelId, kind) => matchModelCapabilities(preset, modelId, kind)
@@ -620,6 +622,9 @@ try {
   ok(/PROVIDER_PRESETS\.map/.test(quickUi) && /provider-preset-card/.test(quickUi),
     '首屏渲染预设卡片')
   ok(/step === 'pick'/.test(quickUi), '首屏是选择步骤')
+  ok(/presetText\(preset, 'name'\)/.test(quickUi)
+    && !/title\.form',\s*\{\s*name:\s*preset\?\.name/.test(quickUi),
+  '快速配置标题按当前语言显示预设名')
   ok(/step === 'models'/.test(quickUi) && /quickPrepare/.test(quickUi) && /quickAddModel/.test(quickUi),
     '连接后进入模型选择并调用两阶段接口')
   ok(/<details[\s\S]*高级配置/.test(quickUi), '高级配置折叠存在')
@@ -644,14 +649,18 @@ try {
   ok(/setQuickAddOpen\(true\)/.test(modelUi), '「添加服务商」打开快速配置')
   ok(!/\+ 添加服务商[\s\S]{0,120}setProviderEditor\(\{ mode: 'create'/.test(modelUi),
     '「添加服务商」不再直接打开完整表单')
-  ok(/openAdvancedFromQuick/.test(modelUi) && /mode: 'edit'/.test(modelUi),
-    '编辑已有服务商仍进入高级表单')
+    ok(/openAdvancedFromQuick/.test(modelUi) && /mode: 'edit'/.test(modelUi),
+      '编辑已有服务商仍进入高级表单')
+    ok(/models\.createAuto/.test(modelUi) && /addedAutoPreset/.test(modelUi)
+      && !/setCapEditor\(created\)/.test(modelUi),
+    '添加模型自动匹配能力且不再强制打开手动能力编辑')
   ok(/providers\.quickPrepare/.test(quickUi) && /providers\.quickAddModel/.test(quickUi),
     '界面调用 providers.quickPrepare / quickAddModel')
   const handlers = read(join(SRC, 'main', 'handlers.ts'))
   ok(/'providers\.quickPrepare'/.test(handlers) && /'providers\.quickAddModel'/.test(handlers),
     'IPC 已注册两阶段快速配置接口')
-  ok(/'providers\.quickConnect'/.test(handlers), '兼容的 quickConnect 入口仍保留')
+    ok(/'providers\.quickConnect'/.test(handlers), '兼容的 quickConnect 入口仍保留')
+    ok(/'models\.createAuto'/.test(handlers), 'IPC 已注册 models.createAuto')
   const presetsSource = read(join(SRC, 'shared', 'provider-presets.ts'))
   ok(presetsSource.includes('https://ark.cn-beijing.volces.com/api/v3'), '豆包地址写在预设注册表')
 } finally {

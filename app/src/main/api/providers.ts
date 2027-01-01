@@ -10,6 +10,8 @@
 
 import type {
   ModelCapabilitiesView,
+  ModelCreateAutoInput,
+  ModelCreateAutoResult,
   ModelKindView,
   ModelSaveInput,
   ModelStatusView,
@@ -34,6 +36,7 @@ import type {
 } from '@shared/ipc-contract'
 import {
   getProviderPreset,
+  inferProviderPreset,
   matchModelCapabilities,
   presetImageModels,
   type ProviderPreset,
@@ -1160,6 +1163,47 @@ export const providersApi = {
     // 新模型必须立刻进入注册表，否则生图页仍看到「未配置」
     refreshConfiguredProviders()
     return modelView(readProviderStore(), created)
+  },
+
+  /**
+   * 添加模型并自动匹配能力（已配置模型 → 添加模型）。
+   * 与快速添加不同，这里没有预设 id，按已保存服务商的名称 / 地址推断预设；
+   * 精确预设 → 系列模板 → 基础能力，新增后立即做结构自检。
+   */
+  async createModelAuto(input: ModelCreateAutoInput): Promise<ModelCreateAutoResult> {
+    const provider = getProviderRecord(input.providerId)
+    if (!provider) {
+      throw new Error(mainI18n.t('mainProviders.common.providerNotFound', { id: input.providerId }))
+    }
+    const modelId = String(input.modelId ?? '').trim()
+    if (!modelId) throw new Error(mainI18n.t('mainProviders.config.modelIdEmpty'))
+    const preset = inferProviderPreset({ name: provider.name, baseUrl: provider.baseUrl })
+    const match = matchModelCapabilities(preset, modelId, input.kind)
+    const created = await providersApi.createModel({
+      providerId: input.providerId,
+      modelId,
+      ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+      kind: input.kind,
+      ...(input.note !== undefined ? { note: input.note } : {}),
+      capabilities: match.capabilities,
+    })
+    const verified = await providersApi.verifyModel({
+      providerId: created.providerId,
+      modelId: created.modelId,
+    })
+    logInfo(
+      'models',
+      `自动匹配能力并新增模型 ${created.providerId}/${created.modelId}`
+        + `（来源 ${match.source}${match.familyLabel ? `：${match.familyLabel}` : ''}）`,
+    )
+    return {
+      model: verified.model,
+      capabilitySource: match.source,
+      capabilityFamily: match.familyLabel,
+      needsCapabilityReview: match.source !== 'preset',
+      verified: verified.ok,
+      errors: verified.errors,
+    }
   },
 
   async updateModel(req: {

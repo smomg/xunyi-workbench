@@ -1106,7 +1106,7 @@
         "actionDisable": "Disable",
         "actionDelete": "Delete",
         "disabledTag": "Disabled",
-        "remoteAdded": "Added {{count}} models from the provider; configure and self-check each one.",
+        "remoteAdded": "Added {{count}} models from the provider with capabilities filled automatically.",
         "saved": "Model \"{{name}}\" saved",
         "added": "Model added; configure and self-check its capabilities",
         "deleted": "Model \"{{name}}\" deleted",
@@ -1115,7 +1115,10 @@
         "verifyOk": "Capability self-check passed for model \"{{name}}\" (local structure check; no provider request)",
         "verifyFailed": "Capability self-check failed: {{errors}}",
         "capabilitySavedVerified": "Capabilities saved and self-check passed (local structure check)",
-        "capabilitySavedUnverified": "Capabilities saved (not yet verified)"
+        "capabilitySavedUnverified": "Capabilities saved (not yet verified)",
+        "addedAutoPreset": "Added model “{{name}}” with capabilities filled from the preset registry.",
+        "addedAutoFamily": "Added model “{{name}}” with capabilities filled from the {{family}} series template.",
+        "addedAutoBase": "Added model “{{name}}” with base capabilities. Review them under Configured Models."
       },
       "detail": {
         "title": "{{name}} · Details",

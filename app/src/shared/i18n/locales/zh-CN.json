@@ -1106,7 +1106,7 @@
         "actionDisable": "停用",
         "actionDelete": "删除",
         "disabledTag": "已停用",
-        "remoteAdded": "已从服务商加入 {{count}} 个模型；请逐个配置并自检能力",
+        "remoteAdded": "已从服务商加入 {{count}} 个模型，并自动填入能力。",
         "saved": "模型「{{name}}」已保存",
         "added": "模型已新增；请配置并自检能力",
         "deleted": "模型「{{name}}」已删除",
@@ -1115,7 +1115,10 @@
         "verifyOk": "模型「{{name}}」能力自检通过（本地结构检查，不请求服务商）",
         "verifyFailed": "能力自检未通过：{{errors}}",
         "capabilitySavedVerified": "能力已保存并自检通过（本地结构检查）",
-        "capabilitySavedUnverified": "能力已保存（尚未验证）"
+        "capabilitySavedUnverified": "能力已保存（尚未验证）",
+        "addedAutoPreset": "已添加模型「{{name}}」并自动填入能力（来自预设登记）。",
+        "addedAutoFamily": "已添加模型「{{name}}」并自动填入能力（来自 {{family}} 系列模板）。",
+        "addedAutoBase": "已添加模型「{{name}}」并填入基础能力，可在「已配置模型」里核对。"
       },
       "detail": {
         "title": "{{name}} · 详情",

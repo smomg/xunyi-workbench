@@ -389,11 +389,25 @@ export default function ModelApiSettings({
       setNotice(t('settings.modelApi.models.saved', { name: saved.displayName }))
       return
     }
-    const created = await window.api.cmd('models.create', input)
+    const created = await window.api.cmd('models.createAuto', {
+      providerId: input.providerId,
+      modelId: input.modelId,
+      ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+      kind: input.kind,
+      ...(input.note !== undefined ? { note: input.note } : {}),
+    })
     await load()
     setModelEditor(null)
-    setCapEditor(created)
-    setNotice(t('settings.modelApi.models.added'))
+    if (created.capabilitySource === 'preset') {
+      setNotice(t('settings.modelApi.models.addedAutoPreset', { name: created.model.displayName }))
+    } else if (created.capabilitySource === 'family') {
+      setNotice(t('settings.modelApi.models.addedAutoFamily', {
+        name: created.model.displayName,
+        family: created.capabilityFamily ?? '',
+      }))
+    } else {
+      setNotice(t('settings.modelApi.models.addedAutoBase', { name: created.model.displayName }))
+    }
   }
 
   async function removeModel(model: ModelView): Promise<void> {
@@ -1512,7 +1526,7 @@ function ModelEditor({
     const failed: string[] = []
     for (const id of ids) {
       try {
-        await window.api.cmd('models.create', {
+        await window.api.cmd('models.createAuto', {
           providerId,
           modelId: id,
           displayName: remote?.models.find((m) => m.modelId === id)?.displayName || id,

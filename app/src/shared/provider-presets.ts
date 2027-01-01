@@ -410,13 +410,13 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
       },
       {
         modelId: 'wan2.5-t2v-preview',
-        displayName: 'Wan 2.5 文生视频',
+        displayName: 'Wan 2.5 T2V',
         kind: 'video',
         capabilities: WAN_T2V_CAPABILITIES,
       },
       {
         modelId: 'wan2.5-i2v-preview',
-        displayName: 'Wan 2.5 图生视频',
+        displayName: 'Wan 2.5 I2V',
         kind: 'video',
         capabilities: WAN_I2V_CAPABILITIES,
       },
@@ -532,6 +532,31 @@ const PRESET_BY_ID = new Map<string, ProviderPreset>(
 /** 按 id 取预设；未知 id 返回 null（调用方必须明确报错，不落到默认预设） */
 export function getProviderPreset(id: string): ProviderPreset | null {
   return PRESET_BY_ID.get(String(id ?? '').trim()) ?? null
+}
+
+/**
+ * 从已保存的服务商记录推断快速配置预设。
+ * 服务商记录不保存 presetId（旧数据也没有），按名称 / 地址匹配已知服务商；
+ * 匹配不到时落到「自定义」，系列模板规则仍然可以按模型 ID 生效。
+ */
+export function inferProviderPreset(provider: {
+  name?: string
+  baseUrl?: string
+}): ProviderPreset {
+  const hay = `${provider.name ?? ''} ${provider.baseUrl ?? ''}`
+  const rules: readonly { presetId: ProviderPresetId; pattern: RegExp }[] = [
+    { presetId: 'doubao-ark-image', pattern: /volces\.com|volcengine|byteplus|\bdoubao\b|豆包|火山|方舟/i },
+    { presetId: 'aliyun-image', pattern: /dashscope|aliyuncs|\baliyun\b|阿里云|百炼|通义|千问|\bqwen\b/i },
+    { presetId: 'minimax-image', pattern: /minimax|minimaxi/i },
+    { presetId: 'openai-compatible-image', pattern: /api\.openai\.com|\bopenai\b/i },
+    { presetId: 'local-openai-image', pattern: /127\.0\.0\.1:11434|127\.0\.0\.1:1234|localhost:11434|localhost:1234|\bollama\b|\blm studio\b/i },
+  ]
+  for (const rule of rules) {
+    if (!rule.pattern.test(hay)) continue
+    const preset = getProviderPreset(rule.presetId)
+    if (preset) return preset
+  }
+  return getProviderPreset('custom') ?? PROVIDER_PRESETS[0]!
 }
 
 /** 这个预设能否走快速连接（自定义只能走高级表单） */

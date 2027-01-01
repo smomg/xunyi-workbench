@@ -1734,6 +1734,24 @@ export interface ModelSaveInput {
   capabilities?: Partial<ModelCapabilitiesView>
 }
 
+/** 添加模型（自动能力匹配）：保存前按服务商预设 / 模型系列模板 / 基础能力自动填入能力 */
+export interface ModelCreateAutoInput {
+  providerId: string
+  modelId: string
+  displayName?: string
+  kind: ModelKindView
+  note?: string
+}
+
+export interface ModelCreateAutoResult {
+  model: ModelView
+  capabilitySource: ModelCapabilityMatchSource
+  capabilityFamily: string | null
+  needsCapabilityReview: boolean
+  verified: boolean
+  errors: string[]
+}
+
 // ---------- 设置：系统设置（UI-14） ----------
 
 export type CloseActionView = 'prompt' | 'quit' | 'tray'
@@ -4732,6 +4750,11 @@ export interface CommandMap {
   'models.create': {
     req: ModelSaveInput
     res: ModelView
+  }
+  /** 添加模型时自动匹配并写入能力，随后做一次结构自检 */
+  'models.createAuto': {
+    req: ModelCreateAutoInput
+    res: ModelCreateAutoResult
   }
   'models.update': {
     req: { providerId: string; modelId: string; patch: Partial<ModelSaveInput> & { disabled?: boolean } }
