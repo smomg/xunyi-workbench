@@ -797,21 +797,21 @@
       "startupRowLabel": "On launch",
       "startupRowValue": "Last opened project",
       "startupRowTag": "Fixed behavior",
-      "startupHint": "R-041: On startup, the last opened project is opened automatically. If the project is unavailable (missing directory, database error, or identity mismatch), the app returns to My Projects and shows the reason. This behavior cannot be disabled.",
+      "startupHint": "Opens the last project on startup. If it is unavailable, the app returns to My Projects and explains why.",
       "checkUpdates": "Check for updates on startup",
-      "checkUpdatesHint": "Enabled by default. After startup, the app checks for a new version once; a failed check does not affect use, and nothing is downloaded or installed automatically. If no update service URL is configured, the check only reports “No update service configured”; the URL can be set under About.",
+      "checkUpdatesHint": "Checks for a new version once at startup. Updates are not downloaded or installed automatically. Set the update URL under About.",
       "checkUnfinished": "Check unfinished tasks on startup",
-      "checkUnfinishedHint": "Enabled by default. As specified in UI-14 §5.3-B, after startup the app performs a read-only check for unfinished local tasks (pending / in progress / unknown status) and shows a prompt inside the app. It does not block startup, refresh provider status, or resubmit tasks.",
+      "checkUnfinishedHint": "Checks for unfinished tasks at startup and shows a reminder. It does not block startup or retry tasks automatically.",
       "tasksTitle": "Tasks",
       "pollLabel": "Task polling interval (ms)",
-      "pollHint": "The default is 5000 ms (5 seconds). Background polling reads task status at this interval; a change takes effect on the next poll. The documentation does not specify where this setting belongs, so it is placed in General Settings as required.",
+      "pollHint": "How often task status is checked in the background. Changes apply on the next check.",
       "imagePool": "Image concurrency pool",
       "videoPool": "Video concurrency pool",
-      "poolsHint": "FR-5.3: There are two independent concurrency pools — image pool default 6, video pool default 4 (the image pool includes local editing). The pools are counted independently and do not share quota; each accepts 1–20. Changes are saved automatically after about 0.8 seconds without input.",
+      "poolsHint": "Sets separate concurrency limits for image and video tasks. Changes are saved automatically.",
       "poolUsage": "Current pool usage",
       "poolUsageValue": "Image pool {{imageActive}}/{{imageLimit}} · Video pool {{videoActive}}/{{videoLimit}}",
       "realtime": "Live",
-      "poolMeterHint": "Shows only the number of running tasks and current configured limits reported by the main process. It shows 0 when idle and never estimates.",
+      "poolMeterHint": "Shows the number of tasks currently running.",
       "savingTasks": " Saving task settings…",
       "tasksAutosaveHint": " Changes save automatically; there is no separate submit step.",
       "pollError": "The task polling interval must be an integer between {{min}} and {{max}} ms.",
@@ -819,32 +819,32 @@
       "tasksSaved": "Task settings saved. The polling interval takes effect on the next poll; concurrency limits apply to the next batch of tasks.",
       "docImportTitle": "Document import",
       "docImportLabel": "Maximum size per document (MB)",
-      "docImportHint": "UI-05 §8.4: The file size limit comes from system configuration, and the import wizard shows the current maximum. The main process validates against the same setting; files over the limit are marked as failed in the file list without affecting other files.",
+      "docImportHint": "Maximum size of one imported file. Files over the limit fail without affecting other files.",
       "saveImportLimit": "Save document import limit",
       "importRangeError": "The maximum document size must be an integer between {{min}} and {{max}} MB.",
-      "importSaved": "Document import limit changed to {{mb}} MB (the import wizard and main-process validation use the same value).",
+      "importSaved": "Document import limit changed to {{mb}} MB.",
       "appearanceTitle": "Appearance",
       "theme": "Theme",
       "themeAria": "Theme",
       "themeDark": "Dark",
       "themeLight": "Light",
-      "themeHint": "Changes apply immediately and share the same state as the toolbar theme button. UI-14 does not define Theme as a General Settings field; this item is included under UI-15’s application-level theme state. The preference is stored in local interface storage, not in the project database.",
+      "themeHint": "Theme changes apply immediately and stay in sync with the toolbar theme button.",
       "closeTitle": "Close behavior",
       "closeWhen": "When closing the window",
       "closePrompt": "Prompt before exit",
       "closeQuit": "Exit directly",
       "closeTray": "Minimize to tray",
-      "closeHint": "R-024: With “Prompt before exit”, closing the window asks “Exit the application?”; cancelling keeps the app open. “Exit directly” closes without asking. “Minimize to tray” hides the window in the system tray; double-click the tray icon or choose “Show main window” to restore it. Cloud tasks already submitted to providers are not cancelled, task polling continues in the background, and task records are neither deleted nor reset. The tray menu also has an Exit action.",
+      "closeHint": "How the app handles closing the window. If minimized to the tray, double-click the tray icon to restore it. Closing the window does not cancel submitted cloud tasks.",
       "notificationsTitle": "Notifications",
       "desktopNotifications": "Desktop notifications",
-      "desktopNotificationsHint": "Enabled by default. When a task succeeds, fails, has an unknown status, or fails to download while the window is unfocused, the app sends a Windows notification. Clicking it focuses the window and opens the task in Task Center. In-app notifications continue to work when this is off.",
+      "desktopNotificationsHint": "Sends a Windows notification for task status and download results when the window is not focused. In-app notifications remain available when this is off.",
       "notifyTaskComplete": "Task completion notifications",
-      "notifyTaskCompleteHint": "Enabled by default. Allows Windows notifications when image/video tasks succeed, fail, have an unknown status, or fail to download their result. Desktop notifications must also be enabled. Each task and status is notified only once.",
+      "notifyTaskCompleteHint": "Sends notifications when a task succeeds, fails, or its result fails to download. Desktop notifications must also be enabled.",
       "notifySystemError": "System error notifications",
-      "notifySystemErrorHint": "Enabled by default. Allows Windows notifications for application errors, project path/database errors, and backup failures. Desktop notifications must also be enabled. System errors are also shown in the top banner of the main window, not only as system notifications.",
+      "notifySystemErrorHint": "Sends notifications for application errors, project errors, or backup failures. Desktop notifications must also be enabled.",
       "unimplementedTitle": "Unimplemented items (developer information)",
-      "unimplementedUpdate": "Automatic download/installation of updates: not implemented (version checks only; nothing is installed).",
-      "unimplementedMigration": "Project migration: not available in V1.0 (changing the default location does not move existing projects, R-002).",
+      "unimplementedUpdate": "Automatic download and installation of updates are not available yet.",
+      "unimplementedMigration": "Existing projects cannot be migrated yet. Changing the default project location does not move old projects.",
       "saved": "Saved",
       "loadFailedTitle": "Failed to load settings",
       "loadFailedDescription": "Please try again. A load failure does not mean there are no settings.",
@@ -945,7 +945,7 @@
         "title": "Export diagnostics"
       },
       "exportFailed": "Failed to export the diagnostics package: {{error}}",
-      "exportHint": "Logs roll over by date and do not grow without limit. The level only affects logs written afterward; viewing is not restricted by level. Exported diagnostics are redacted automatically: they do not include API keys, system credentials, full scripts or prompts, project files, or original media.",
+      "exportHint": "Logs are kept by date, and the level only affects new logs. Exported diagnostics are automatically redacted and exclude API keys, credentials, scripts, prompts, and media files.",
       "exporting": "Exporting…",
       "exportSuccess": "Diagnostics package exported: {{path}} ({{size}})",
       "levels": {
@@ -983,7 +983,7 @@
         "copyTitle": "Copy the selected log entry (the latest entry by default)",
         "errorDescription": "The log folder may be inaccessible; this does not affect the app's main functions.",
         "filterGroupAria": "Filter by log level",
-        "hint": "Time range: Today starts at 00:00 local time; 7 days / 30 days means the last 7×24 / 30×24 hours; All is unlimited. Click a log entry to select it; Copy current entry copies the selected entry.",
+        "hint": "Ranges use local time. Click a log entry to select it; Copy current entry copies the selection.",
         "level": "Level",
         "rangeAria": "Log time range",
         "refresh": "Refresh",
@@ -1158,20 +1158,20 @@
         "currentTest": "This test: {{result}} · {{category}} · {{latency}}ms · {{message}}",
         "testHint": "Testing the connection makes a real request to the provider (metadata only; no generation tasks are submitted and no charges are incurred).",
         "refreshModels": "Refresh model list",
-        "refreshHint": "Reads available models from the provider; when the adapter does not support it, the reason is shown rather than guessed.",
+        "refreshHint": "Fetches available models from the provider. If fetching fails, the reason is shown; models are never guessed.",
         "remoteCounts": "{{total}} available, {{unconfigured}} not configured. Select them under \"Configured models → Add model\".",
         "noModels": "No models for this provider yet. Add one under \"Configured models\", then configure and self-check its capabilities.",
         "capabilitiesLabel": "Capabilities: {{value}}",
         "unconfigured": "Not configured",
         "capabilityVerifiedAt": "Verified {{time}}",
-        "capabilitiesHint": "Capabilities come only from adapter definitions, verifiable provider information, or manual configuration and self-checks (R-017). Models marked \"Configured manually, not yet verified\" must not be treated as supported by workspaces.",
+        "capabilitiesHint": "Capabilities come from provider information or manual configuration. Unverified capabilities are not treated as supported by workspaces.",
         "testConnection": "Test connection",
         "editConfig": "Edit configuration",
         "deleteProvider": "Delete provider",
         "deleteDefaultTitle": "Deleting clears the default model; you will need to choose a new one",
         "deleteDefaultWarning": "This provider currently owns a default model. Deleting it clears the default image/video model and you will need to choose a new one; existing tasks and tasks already submitted to the cloud are unaffected.",
         "editDeleteHint": "Editing closes this details drawer before opening the configuration dialog so two overlays do not compete for Esc. Before deleting, running tasks are checked; if the provider is not the owner of a default model but still has models, you are asked to confirm a cascading delete.",
-        "testStagesHint": "Test stages: connecting → verifying authentication → fetching service information. Steps unsupported by the adapter are skipped automatically; no fake stage progress is shown."
+        "testStagesHint": "The test checks connection, authentication, and service information in order; steps that do not apply are skipped."
       },
       "editor": {
         "unsaved": "Model Management (unsaved provider edit)",
@@ -1190,7 +1190,7 @@
         "baseUrlPlaceholder": "Enter the API URL (non-local addresses must use a secure connection)",
         "fixedBaseUrlHint": "{{type}} declares a fixed URL, which has been filled in automatically. You can still change it.",
         "note": "Note",
-        "noteHint": "For reference only; it does not affect adapter behavior.",
+        "noteHint": "For reference only; it does not affect model requests.",
         "notePlaceholder": "e.g. Storyboard images; 100 CNY monthly quota",
         "authType": "Authentication",
         "timeout": "Timeout (ms)",
@@ -1233,7 +1233,7 @@
         "provider": "Provider",
         "modelId": "Model ID",
         "modelIdPlaceholder": "Actual model identifier",
-        "fetchModelsTitle": "Fetch the model list from the provider when supported by the adapter",
+        "fetchModelsTitle": "Fetch the available model list from the provider",
         "fetchModels": "Fetch model list",
         "displayName": "Display name",
         "displayNamePlaceholder": "Leave empty to use the model ID",
@@ -1245,8 +1245,8 @@
         "remoteListHeader": "{{message}}; selected models will be added as the current model type \"{{kind}}\":",
         "alreadyAdded": "Added",
         "addSelected": "Add selected ({{count}})",
-        "manualHint": "If the adapter does not support it, you can also enter the ID manually under \"Model ID\"",
-        "bottomHint": "Model names are for display only. Capabilities must be configured manually under Capabilities and cannot be inferred from the name (R-017)."
+        "manualHint": "If the list cannot be fetched, enter the model ID manually.",
+        "bottomHint": "Model names are for display only. Configure capabilities manually under Capabilities and verify them."
       },
       "capEditor": {
         "unsaved": "Model Management (unsaved capability settings)",
@@ -1254,7 +1254,7 @@
         "ariaLabel": "Model capabilities",
         "save": "Save",
         "saveAndVerify": "Save & self-check",
-        "emptyRangeWarning": "Both aspect ratios and sizes are empty: gray examples are only hints and will not be saved; generation will use the adapter's default sizes (usually only 1:1 / 4:7 / 7:4). Save anyway? Click \"Save\" again. To keep common ratios, enter matching sizes under \"Supported sizes\".",
+        "emptyRangeWarning": "With no aspect ratios or sizes, the provider's default sizes will be used (usually only 1:1 / 4:7 / 7:4). Click Save again to confirm. To keep common ratios, enter matching sizes under Supported sizes.",
         "generationModes": "Generation modes",
         "mode": {
           "textToImage": "Text to image",
@@ -1267,17 +1267,17 @@
           "audio": "Audio output"
         },
         "aspectRatios": "Supported aspect ratios (comma-separated)",
-        "aspectRatiosHint": "Leave empty to use the adapter's default sizes; gray examples are not saved values. Aspect ratios are submitted using matching sizes from \"Supported sizes\".",
+        "aspectRatiosHint": "If left empty, the provider's default sizes are used; gray text is only an example. Aspect ratios are submitted using sizes from Supported sizes.",
         "aspectRatiosPlaceholder": "e.g. 1:1, 16:9, 9:16 (examples, not saved)",
         "sizes": "Supported sizes (comma-separated)",
-        "sizesHint": "Leave empty to use the adapter's default sizes; gray examples are not saved values. To support 16:9, enter a matching size such as 1424x800.",
+        "sizesHint": "If left empty, the provider's default sizes are used; gray text is only an example. To support 16:9, enter a matching size such as 1424x800.",
         "sizesPlaceholder": "e.g. 1024x1024, 1424x800 (examples, not saved)",
         "resolutions": "Supported resolutions (comma-separated)",
         "durations": "Supported durations (seconds, comma-separated)",
         "durationsImagePlaceholder": "Not used for image models",
         "costLabel": "Cost lookup",
         "supportsCostEstimate": "Supports cost lookup",
-        "bottomHint": "Capabilities come only from adapter definitions, verifiable provider information, or manual configuration and self-checks (R-017). Unverified capabilities are marked \"Configured manually, not yet verified\" and workspaces must not assume support. \"Candidates per request\" is deprecated: 1/2/4 images are split into single-image requests by the tool layer and are no longer a model capability."
+        "bottomHint": "Capabilities come from provider information or manual configuration. Unverified capabilities are marked \"Configured manually, not yet verified.\""
       },
       "guide": {
         "title": "Get started",
@@ -1301,7 +1301,7 @@
     },
     "providerOptions": {
       "providerType": {
-        "openaiImage": "Built-in image adapter",
+        "openaiImage": "Built-in image service",
         "openaiCompatible": "Image generation",
         "vylaiQueue": "Legacy image queue (compatibility)"
       },
@@ -1452,7 +1452,7 @@
       "defaultRestoreName": "Restored project",
       "progress": {
         "runningLabel": "{{label}}…",
-        "runningHint": "Running; no progress has been reported by the main process yet (no percentage is shown).",
+        "runningHint": "Running; progress is not available yet.",
         "labelWithTotal": "{{phase}} · {{done}} / {{total}} processed",
         "labelNoTotal": "{{phase}} · {{done}} processed",
         "statusPhase": "Phase: {{phase}}",
@@ -1518,9 +1518,9 @@
         "change": "Change location",
         "open": "Open folder",
         "reset": "Restore default",
-        "hintBefore": "Per R-002, changing the default project location ",
+        "hintBefore": "Changing the default project location ",
         "hintBold": "only affects projects created later",
-        "hintAfter": ". Existing projects are not moved or renamed. The actual location of an existing project is determined by its own record."
+        "hintAfter": ". Existing projects are not moved."
       },
       "storageUsage": {
         "section": "Storage usage",
@@ -1554,12 +1554,12 @@
         "noProjects": "There are no projects available to back up.",
         "executing": "Backup in progress: inspect project → database snapshot → copy files → manifest & verification. It does not appear in backup records until complete.",
         "hintPart1": "The database uses ",
-        "hintPart2": " to create a consistent snapshot (R-020) instead of directly copying",
-        "hintPart3": " while it is being written. Backup packages do not include API keys, system credentials, or regenerable cache. Backups that fail verification are not marked valid."
+        "hintPart2": " to create a consistent snapshot instead of directly copying",
+        "hintPart3": " while it is being written. Backup packages do not include API keys or system credentials."
       },
       "globalBackup": {
         "section": "Global data backup",
-        "hint": "Scope: global project index (app.db), app settings, and provider configuration metadata. Does not include API keys, system credentials, project databases, project media files, or cache (R-019).",
+        "hint": "Includes the global project index, app settings, and provider configuration. Excludes API keys, system credentials, project files, and cache.",
         "create": "Create global backup"
       },
       "restoreSection": {
@@ -1573,7 +1573,7 @@
         "chooseTarget": "Choose target location",
         "project": "Restore project backup",
         "global": "Restore global data backup",
-        "hint": "Restoring is a high-risk operation. Before restoring, the format version, database integrity, and checksum of every file are verified; if verification fails, no target is created or overwritten. V1.0 does not offer an option to restore directly over an existing project."
+        "hint": "Restoring checks the format and file integrity; if verification fails, nothing is overwritten. Restoring over an existing project is not supported yet."
       },
       "diagnostics": {
         "banner": "The last restore did not complete: the source backup package was not modified, and the partial folder was kept for diagnostics (it has no manifest.json and is not a valid backup). Clean it up only after you are sure it is no longer needed.",
@@ -1609,7 +1609,7 @@
         "ariaLabel": "Confirm diagnostics cleanup",
         "title": "Clean restore diagnostics folder?",
         "description": "Deletes only the partial folder kept from the failed restore; the source backup and project data are left untouched.",
-        "detail": "The folder contains a database copy and files already copied over, but no manifest.json. It is not a valid backup and cannot be used to restore a project. The main process re-checks the folder name and manifest and rejects the cleanup if it is in fact a valid backup.",
+        "detail": "This folder is not a valid backup and cannot be used to restore a project.",
         "warning": "After cleanup, this failed restore can no longer be investigated from these files; the source backup can be retried at any time.",
         "confirm": "Confirm cleanup"
       },
@@ -6258,7 +6258,7 @@
       "disabled": "Disabled"
     },
     "providerType": {
-      "openai-image": "Built-in image adapter",
+      "openai-image": "Built-in image service",
       "openai-compatible": "Image generation",
       "vylai-queue": "Legacy image queue (compatibility)"
     },

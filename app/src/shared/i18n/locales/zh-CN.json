@@ -797,21 +797,21 @@
       "startupRowLabel": "启动后进入",
       "startupRowValue": "上次打开的项目",
       "startupRowTag": "固定行为",
-      "startupHint": "依据 R-041：启动时自动打开上次项目；项目不可用（目录不存在、库异常或身份不一致）时回到「我的项目」并提示原因。该行为不提供开关。",
+      "startupHint": "启动时自动打开上次项目；项目不可用时回到「我的项目」并提示原因。",
       "checkUpdates": "启动时检查软件更新",
-      "checkUpdatesHint": "默认开启。开启后软件启动完成后检查一次版本；检查失败不影响使用，不自动下载或安装。更新服务地址未配置时，检查只显示「未配置更新服务」，地址可在「关于」里配置。",
+      "checkUpdatesHint": "启动时检查一次新版本；不会自动下载或安装。更新地址可在「关于」中配置。",
       "checkUnfinished": "启动时检查未完成任务",
-      "checkUnfinishedHint": "默认开启。依据 UI-14 §5.3-B：启动后只读检查本机未完成任务（待提交 / 进行中 / 状态未知），在应用内给出提示；不阻塞主界面启动，不自动刷新服务商状态，也不自动重新提交。",
+      "checkUnfinishedHint": "启动时检查未完成任务并提示；不阻塞启动，也不会自动重试。",
       "tasksTitle": "任务",
       "pollLabel": "任务轮询间隔（毫秒）",
-      "pollHint": "默认 5000（5 秒）。后台轮询按此间隔读取任务状态；修改后下一拍生效。文档未规定此项的放置位置，按任务要求放在「通用设置」。",
+      "pollHint": "后台检查任务状态的间隔；修改后下一次检查生效。",
       "imagePool": "图片并发池",
       "videoPool": "视频并发池",
-      "poolsHint": "依据 FR-5.3：两个独立并发池，图池默认 6 / 视频池默认 4（图池含局部优化）。两池独立计数、互不占额度；范围 1–20。修改后自动保存（输入停止约 0.8 秒）。",
+      "poolsHint": "图片和视频各自限制并发任务数，互不占用；修改后自动保存。",
       "poolUsage": "当前池占用",
       "poolUsageValue": "图池 {{imageActive}}/{{imageLimit}} · 视频池 {{videoActive}}/{{videoLimit}}",
       "realtime": "实时",
-      "poolMeterHint": "只显示主进程实测的正在执行任务数与当前设置上限，空闲时就是 0；不显示估算值。",
+      "poolMeterHint": "只显示当前正在执行的任务数。",
       "savingTasks": " 正在保存任务设置…",
       "tasksAutosaveHint": " 修改后立即保存，无需手动提交。",
       "pollError": "任务轮询间隔必须是 {{min}}–{{max}} 的整数（毫秒）",
@@ -819,32 +819,32 @@
       "tasksSaved": "任务设置已保存（轮询间隔下一拍生效；并发池下一批任务生效）",
       "docImportTitle": "资料导入",
       "docImportLabel": "单个资料文件上限（MB）",
-      "docImportHint": "依据 UI-05 §8.4：文件大小限制由系统配置决定，导入向导会显示当前允许的最大文件大小；主进程按同一设置校验，超过上限的文件会在文件列表里标记失败，不影响其它文件。",
+      "docImportHint": "单个导入文件的大小上限；超过限制的文件会导入失败，不影响其他文件。",
       "saveImportLimit": "保存资料导入上限",
       "importRangeError": "资料导入单文件上限必须是 {{min}}–{{max}} 的整数（MB）",
-      "importSaved": "资料导入单文件上限已改为 {{mb}} MB（导入向导与主进程校验同一口径）",
+      "importSaved": "资料导入单文件上限已改为 {{mb}} MB。",
       "appearanceTitle": "外观",
       "theme": "主题",
       "themeAria": "主题",
       "themeDark": "深色",
       "themeLight": "浅色",
-      "themeHint": "切换立即生效，与顶部工具栏的主题按钮是同一份状态。UI-14 未把「主题」定义为通用设置字段，本项按 UI-15「主题由应用级状态统一管理」接入；偏好保存在本机界面存储，不写入项目库。",
+      "themeHint": "切换主题立即生效，与顶部工具栏的主题按钮同步。",
       "closeTitle": "关闭行为",
       "closeWhen": "关闭窗口时",
       "closePrompt": "退出前提示",
       "closeQuit": "直接退出",
       "closeTray": "最小化到托盘",
-      "closeHint": "依据 R-024：关闭窗口时选择「退出前提示」会先弹「退出软件？」确认，取消则不退出；选择「直接退出」则不再确认；选择「最小化到托盘」会把窗口隐藏到系统托盘，双击托盘图标或点「显示主窗口」恢复。已提交到服务商的云端任务不会被取消，任务轮询在后台继续，任务记录也不会被删除或重置。托盘菜单里另有「退出」。",
+      "closeHint": "关闭窗口时按这里选择的处理方式执行。最小化到托盘后可双击托盘图标恢复；关闭窗口不会取消已提交的云端任务。",
       "notificationsTitle": "通知",
       "desktopNotifications": "桌面通知",
-      "desktopNotificationsHint": "默认开启。任务进入成功 / 失败 / 状态未知 / 下载失败且窗口未聚焦时，发送 Windows 系统通知；点击通知会聚焦窗口并打开任务中心对应任务。关闭后软件内部通知仍正常工作。",
+      "desktopNotificationsHint": "窗口未聚焦时，用 Windows 通知提示任务状态和下载结果；关闭后仍保留应用内通知。",
       "notifyTaskComplete": "任务完成通知",
-      "notifyTaskCompleteHint": "默认开启。图片 / 视频生成任务成功、失败、状态未知或结果下载失败时允许发送 Windows 通知；必须同时开启「桌面通知」，同一任务同一状态只通知一次。",
+      "notifyTaskCompleteHint": "任务成功、失败或下载失败时发送通知；需同时开启「桌面通知」。",
       "notifySystemError": "系统异常通知",
-      "notifySystemErrorHint": "默认开启。应用异常、项目路径 / 数据库异常与备份失败时允许发送 Windows 通知；必须同时开启「桌面通知」。系统异常同时会在主界面顶部横幅显示，不会只靠系统通知。",
+      "notifySystemErrorHint": "应用异常、项目异常或备份失败时发送通知；需同时开启「桌面通知」。",
       "unimplementedTitle": "未实现项（开发信息）",
-      "unimplementedUpdate": "自动下载 / 安装更新：未实现（只检查版本，不安装）。",
-      "unimplementedMigration": "项目迁移：V1.0 不提供（默认位置修改不移动已有项目，R-002）。",
+      "unimplementedUpdate": "自动下载和安装更新暂未实现。",
+      "unimplementedMigration": "暂不支持迁移已有项目；修改默认项目位置不会移动旧项目。",
       "saved": "已保存",
       "loadFailedTitle": "设置读取失败",
       "loadFailedDescription": "请重试；读取失败不代表设置项为空。",
@@ -945,7 +945,7 @@
         "title": "导出诊断信息"
       },
       "exportFailed": "导出诊断包失败：{{error}}",
-      "exportHint": "日志按日期滚动，不无限增长。级别只影响之后写入的日志；查看不受级别限制。导出诊断包会自动脱敏：不含 接口密钥、系统 安全凭据、完整剧本 / 提示词、项目文件或原始媒体。",
+      "exportHint": "日志按日期保存；级别只影响之后写入的日志。导出诊断包会自动脱敏，不含 API Key、凭据、剧本、提示词或媒体文件。",
       "exporting": "导出中…",
       "exportSuccess": "诊断包已导出：{{path}}（{{size}}）",
       "levels": {
@@ -983,7 +983,7 @@
         "copyTitle": "复制列表中选中的那条日志（默认最近一条）",
         "errorDescription": "日志目录可能不可访问；这不影响软件主要功能。",
         "filterGroupAria": "日志级别筛选",
-        "hint": "时间范围：今天 = 本地当天 00:00 起；7 天 / 30 天 = 最近 7×24 / 30×24 小时；全部 = 不限。界面上点击一条日志即选中它，「复制当前记录」复制选中项。",
+        "hint": "时间范围按本地时间计算；点击日志可选中，「复制当前记录」复制选中项。",
         "level": "级别",
         "rangeAria": "日志时间范围",
         "refresh": "刷新",
@@ -1158,20 +1158,20 @@
         "currentTest": "本次测试：{{result}} · {{category}} · {{latency}}ms · {{message}}",
         "testHint": "测试连接会真实请求服务商（只取元数据，不提交生成任务、不产生费用）。",
         "refreshModels": "刷新模型列表",
-        "refreshHint": "从服务商读取可用模型；适配器不支持时说明原因，不猜。",
+        "refreshHint": "从服务商获取可用模型；获取失败时会显示原因，不会猜测。",
         "remoteCounts": "共 {{total}} 个，其中未配置 {{unconfigured}} 个。在「已配置模型 → 添加模型」里可勾选加入。",
         "noModels": "这个服务商下还没有模型。先在「已配置模型」里添加，再配置并自检能力。",
         "capabilitiesLabel": "能力：{{value}}",
         "unconfigured": "未配置",
         "capabilityVerifiedAt": "已验证 {{time}}",
-        "capabilitiesHint": "能力只来自适配器定义、服务商可验证信息或用户手动配置并自检（R-017）。「手动配置，尚未验证」的模型不得被工作区当作已支持。",
+        "capabilitiesHint": "模型能力以服务商信息和手动配置为准；未验证的能力不会被工作区视为已支持。",
         "testConnection": "测试连接",
         "editConfig": "编辑配置",
         "deleteProvider": "删除服务商",
         "deleteDefaultTitle": "删除后会清空默认模型，需要重新选择",
         "deleteDefaultWarning": "该服务商当前是默认模型所属。删除后会清空默认图片/视频模型，需要重新选择；历史任务与已提交云端任务不受影响。",
         "editDeleteHint": "编辑会先关闭详情抽屉再打开配置窗口（两个浮层不叠着抢 Esc）。删除前会检查运行中任务；不是默认模型所属时，有模型占用仍会让你确认连带删除。",
-        "testStagesHint": "测试阶段：正在连接 → 正在验证认证 → 正在获取服务信息；适配器不支持的步骤会自动跳过，不显示虚假阶段进度。"
+        "testStagesHint": "测试会依次检查连接、认证和服务信息；不适用的步骤会自动跳过。"
       },
       "editor": {
         "unsaved": "模型管理（服务商编辑未保存）",
@@ -1190,7 +1190,7 @@
         "baseUrlPlaceholder": "请输入接口地址（非本机地址必须使用安全连接）",
         "fixedBaseUrlHint": "{{type}} 已声明固定地址，已自动填写；仍可修改。",
         "note": "备注",
-        "noteHint": "只作说明，不影响适配器行为。",
+        "noteHint": "仅作备注，不影响模型调用。",
         "notePlaceholder": "例如：用于分镜出图，额度每月 100 元",
         "authType": "认证方式",
         "timeout": "超时（毫秒）",
@@ -1233,7 +1233,7 @@
         "provider": "所属服务商",
         "modelId": "模型 ID",
         "modelIdPlaceholder": "实际调用标识",
-        "fetchModelsTitle": "适配器支持时从服务商拉取模型列表",
+        "fetchModelsTitle": "从服务商获取可用模型列表",
         "fetchModels": "获取模型列表",
         "displayName": "显示名称",
         "displayNamePlaceholder": "留空则用模型编号",
@@ -1245,8 +1245,8 @@
         "remoteListHeader": "{{message}}；勾选后按当前模型类型「{{kind}}」加入：",
         "alreadyAdded": "已添加",
         "addSelected": "加入选中（{{count}}）",
-        "manualHint": "适配器不支持时也可以直接在「模型 ID」里手动填写",
-        "bottomHint": "模型名称只作展示。能力必须在「能力」页手动配置，不能从名称推断（R-017）。"
+        "manualHint": "获取不到时，可直接填写模型 ID。",
+        "bottomHint": "模型名称只用于展示；能力需要在「能力」中手动配置并自检。"
       },
       "capEditor": {
         "unsaved": "模型管理（能力配置未保存）",
@@ -1254,7 +1254,7 @@
         "ariaLabel": "模型能力",
         "save": "保存",
         "saveAndVerify": "保存并自检",
-        "emptyRangeWarning": "比例与尺寸都留空：灰色示例只是提示，不会被保存；生成时会使用适配器默认尺寸（通常只有 1:1 / 4:7 / 7:4）。确认要这样保存？再点一次「保存」即可；要保留常见比例，请在「支持尺寸」里填写对应尺寸。",
+        "emptyRangeWarning": "比例和尺寸都为空时将使用服务商默认尺寸（通常只有 1:1 / 4:7 / 7:4）。确定保存请再点一次「保存」；要保留常用比例，请在「支持尺寸」中填写。",
         "generationModes": "生成方式",
         "mode": {
           "textToImage": "文生图",
@@ -1267,17 +1267,17 @@
           "audio": "音频输出"
         },
         "aspectRatios": "支持比例（逗号分隔）",
-        "aspectRatiosHint": "留空 = 使用适配器默认尺寸；灰色示例不等于已填值。比例按「支持尺寸」里同比例的尺寸提交。",
+        "aspectRatiosHint": "留空时使用服务商默认尺寸；灰色文字只是示例。比例会按「支持尺寸」中填写的尺寸提交。",
         "aspectRatiosPlaceholder": "例如：1:1, 16:9, 9:16（示例，不会保存）",
         "sizes": "支持尺寸（逗号分隔）",
-        "sizesHint": "留空 = 使用适配器默认尺寸；灰色示例不等于已填值。要支持 16:9，请填 1424x800 这类同比例尺寸。",
+        "sizesHint": "留空时使用服务商默认尺寸；灰色文字只是示例。要支持 16:9，请填写如 1424x800 的同比例尺寸。",
         "sizesPlaceholder": "例如：1024x1024, 1424x800（示例，不会保存）",
         "resolutions": "支持分辨率（逗号分隔）",
         "durations": "支持时长（秒，逗号分隔）",
         "durationsImagePlaceholder": "图片模型不填",
         "costLabel": "费用查询",
         "supportsCostEstimate": "支持费用查询",
-        "bottomHint": "能力只来自适配器定义、服务商可验证信息或用户手动配置并自检（R-017）。未自检的能力会标记「手动配置，尚未验证」，工作区不得据此假定支持。「一次候选数」已废弃：生成 1/2/4 张由工具层拆成单张请求，不再作为模型能力。"
+        "bottomHint": "能力以服务商信息和手动配置为准；未自检会标记为「手动配置，尚未验证」。"
       },
       "guide": {
         "title": "开始配置",
@@ -1301,7 +1301,7 @@
     },
     "providerOptions": {
       "providerType": {
-        "openaiImage": "内置图片适配器",
+        "openaiImage": "内置图片服务",
         "openaiCompatible": "图片生成接入",
         "vylaiQueue": "旧版图片队列（兼容）"
       },
@@ -1452,7 +1452,7 @@
       "defaultRestoreName": "恢复项目",
       "progress": {
         "runningLabel": "{{label}}中…",
-        "runningHint": "正在执行，尚未收到主进程进度（不显示百分比）。",
+        "runningHint": "正在执行，暂时无法显示进度。",
         "labelWithTotal": "{{phase}} · 已处理 {{done}} / {{total}}",
         "labelNoTotal": "{{phase}} · 已处理 {{done}}",
         "statusPhase": "阶段：{{phase}}",
@@ -1518,9 +1518,9 @@
         "change": "修改位置",
         "open": "打开文件夹",
         "reset": "恢复默认位置",
-        "hintBefore": "依据 R-002：修改默认项目位置",
+        "hintBefore": "修改默认项目位置",
         "hintBold": "只影响之后新建的项目",
-        "hintAfter": "，不会移动或改名已有项目。已有项目的实际位置以项目自身记录为准。"
+        "hintAfter": "，不会移动已有项目。"
       },
       "storageUsage": {
         "section": "存储空间",
@@ -1554,12 +1554,12 @@
         "noProjects": "当前没有可备份的项目。",
         "executing": "备份执行中：检查项目 → 数据库快照 → 复制文件 → 清单与校验。完成前不会出现在备份记录里。",
         "hintPart1": "数据库使用 ",
-        "hintPart2": " 生成一致性快照（R-020），不直接复制正在写入的",
-        "hintPart3": "。备份包不含 接口密钥、系统 安全凭据或可重建缓存。未通过校验的备份不会标记为有效。"
+        "hintPart2": " 生成一致性快照，不直接复制正在写入的",
+        "hintPart3": "。备份包不含接口密钥和系统凭据。"
       },
       "globalBackup": {
         "section": "全局数据备份",
-        "hint": "范围：全局项目索引（app.db）、应用设置、服务商配置元数据。不包含 接口密钥、系统 安全凭据、项目数据库、项目媒体文件或缓存（R-019）。",
+        "hint": "包含全局项目索引、应用设置和服务商配置；不含接口密钥、系统凭据、项目文件或缓存。",
         "create": "创建全局备份"
       },
       "restoreSection": {
@@ -1573,7 +1573,7 @@
         "chooseTarget": "选择目标位置",
         "project": "恢复项目备份",
         "global": "恢复全局数据备份",
-        "hint": "恢复属高风险操作。恢复前检查格式版本、数据库完整性和每个文件的校验值；校验失败不创建、不覆盖目标。V1.0 不提供直接覆盖已有项目的恢复选项。"
+        "hint": "恢复前会校验格式和文件完整性，校验失败不会覆盖目标；暂不支持直接覆盖已有项目。"
       },
       "diagnostics": {
         "banner": "上次恢复没有完成：源备份包没有被改动，半成品目录作为诊断现场保留下来（里面没有 manifest.json，不是有效备份）。确认不再需要后再清理。",
@@ -1609,7 +1609,7 @@
         "ariaLabel": "确认清理恢复诊断目录",
         "title": "清理恢复诊断目录？",
         "description": "只删除这次恢复失败时保留下来的半成品目录；源备份包与项目数据都不动。",
-        "detail": "目录里有数据库副本和已经复制过来的文件，没有 manifest.json —— 它不是有效备份，不能用来恢复项目。主进程会再校验一次目录名与 manifest，确属有效备份会直接拒绝。",
+        "detail": "这个目录不是可用的备份，不能用来恢复项目。",
         "warning": "清理后无法再据此排查这次恢复失败的原因；源备份包随时可以重新尝试恢复。",
         "confirm": "确认清理"
       },
@@ -6258,7 +6258,7 @@
       "disabled": "已停用"
     },
     "providerType": {
-      "openai-image": "内置图片适配器",
+      "openai-image": "内置图片服务",
       "openai-compatible": "图片生成接入",
       "vylai-queue": "旧版图片队列（兼容）"
     },

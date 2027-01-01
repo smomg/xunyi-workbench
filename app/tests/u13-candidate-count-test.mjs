@@ -89,8 +89,9 @@ try {
   ok(!/setCandidateCount/.test(settings), '编辑器没有候选数状态')
   ok(!/candidateCount\s*:/.test(settings), '保存的能力对象不含 candidateCount 字段')
   ok(/settings\.modelApi\.capEditor\.bottomHint/.test(settings)
-    && /(?:已废弃.*候选数|候选数.*已废弃)/.test(zh.settings?.modelApi?.capEditor?.bottomHint ?? ''),
-    '界面注明候选数已废弃')
+    && /手动配置/.test(zh.settings?.modelApi?.capEditor?.bottomHint ?? '')
+    && /尚未验证/.test(zh.settings?.modelApi?.capEditor?.bottomHint ?? ''),
+    '界面保留手动配置与未验证提示，不再展示废弃实现细节')
   const contract = read(join(APP, 'src', 'shared', 'ipc-contract.ts'))
   ok(/candidateCount\?: number/.test(contract), '能力视图里 candidateCount 改为可选（兼容旧配置）')
   ok(!/maxCount: number/.test(contract), '图片模型选项不再暴露 maxCount')

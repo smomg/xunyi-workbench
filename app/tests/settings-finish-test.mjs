@@ -234,6 +234,16 @@ try {
   '豆包、阿里云、MiniMax 与 OpenAI 兼容预设登记了官方 Key / 控制台入口')
   const zh = JSON.parse(readFileSync(join(APP, 'src', 'shared', 'i18n', 'locales', 'zh-CN.json'), 'utf8'))
   const en = JSON.parse(readFileSync(join(APP, 'src', 'shared', 'i18n', 'locales', 'en-US.json'), 'utf8'))
+  const flattenSettings = (value, path = 'settings') => {
+    if (typeof value === 'string') return [[path, value]]
+    if (value && typeof value === 'object') {
+      return Object.entries(value).flatMap(([key, item]) => flattenSettings(item, `${path}.${key}`))
+    }
+    return []
+  }
+  const settingsCopy = [...flattenSettings(zh.settings), ...flattenSettings(en.settings)]
+  ok(!settingsCopy.some(([, text]) => /(?:R|UI|FR)-\d+|§|依据|主进程|适配器|main process|adapter|文档未规定/i.test(text)),
+    '设置页文案不再包含内部规则编号或实现细节')
   ok(zh.settings.nav['model-api'] === '模型管理' && en.settings.nav['model-api'] === 'Model Management',
     '中英文导航统一使用模型管理')
   ok(Boolean(zh.settings.modelApi.guide.title) && Boolean(en.settings.modelApi.guide.title),
