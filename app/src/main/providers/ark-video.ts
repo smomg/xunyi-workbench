@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { extname, isAbsolute, join, resolve } from 'node:path'
-import type { JobRequest, ModelCapability, ProviderAdapter, ProviderInfo,
+import type { JobRequest, ModelCapability, ProviderAdapter, ProviderInfo, RemoteModelInfo,
   SubmitResult, QueryResult, FetchResult, CancelResult, ConnectionResult, ValidationResult } from './types.ts'
 import { ProviderError } from './types.ts'
 import mainI18n from '../i18n.ts'
@@ -361,6 +361,8 @@ export class ArkVideoAdapter implements ProviderAdapter {
 /** 同一服务商同时有图片 / 视频模型时，按任务 kind 分派到各自适配器。 */
 export class CompositeProviderAdapter implements ProviderAdapter {
   readonly providerId: string
+  /** 有图片模型时复用图片适配器的服务商模型列表；视频协议本身不提供 /models */
+  readonly listModels?: () => Promise<RemoteModelInfo[]>
   private readonly image: ProviderAdapter | null
   private readonly video: ProviderAdapter
   private readonly displayName: string | null
@@ -370,6 +372,14 @@ export class CompositeProviderAdapter implements ProviderAdapter {
     this.video = video
     this.displayName = displayName
     this.providerId = video.providerId
+    const lister = [image, video].find(
+      (adapter): adapter is ProviderAdapter =>
+        adapter !== null && typeof adapter.listModels === 'function',
+    )
+    if (lister?.listModels) {
+      const list = lister.listModels.bind(lister)
+      this.listModels = () => list()
+    }
   }
 
   private of(kind: string): ProviderAdapter {

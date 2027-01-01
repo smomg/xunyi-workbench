@@ -1322,7 +1322,8 @@
         "add": "添加服务商",
         "form": "快速配置 · {{name}}",
         "done": "配置完成",
-        "incomplete": "配置未完成"
+        "incomplete": "配置未完成",
+        "models": "选择模型"
       },
       "common": {
         "cancel": "取消",
@@ -1331,7 +1332,8 @@
         "hide": "隐藏"
       },
       "action": {
-        "connect": "连接并获取模型"
+        "connect": "连接并获取模型",
+        "addModel": "添加模型"
       },
       "pick": {
         "intro": "先选一个服务：常见服务已经填好地址和认证方式，下一步只需要 接口密钥。需要完整控制协议时选「自定义」。",
@@ -1342,11 +1344,11 @@
       "form": {
         "displayName": "显示名称",
         "keyLabel": "接口密钥（只写不读回）",
-        "keyHint": "保存后写入系统安全凭据存储；界面只显示「已配置 / 未配置」，读不回明文。",
+        "keyHint": "保存后不会再次显示，请妥善保管。",
         "keyPlaceholder": "粘贴 接口密钥",
         "paste": "从剪贴板粘贴",
-        "keyStatus": "当前未配置；保存后只显示「已配置」",
-        "advancedSummary": "高级配置（接口地址 / 认证方式 / 超时 / 请求头 / 手动模型编号）",
+        "keyStatus": "当前未配置",
+        "advancedSummary": "高级配置（接口地址 / 认证方式 / 超时 / 请求头）",
         "providerType": "服务商类型",
         "authType": "认证方式",
         "baseUrl": "接口地址",
@@ -1357,7 +1359,7 @@
         "headers": "扩展请求头（每行 key: value）",
         "headersHint": "只填网关需要的非密钥头；值里不要放 接口密钥。",
         "headersPlaceholder": "例如：X-Organization: org-…",
-        "advancedHint": "能力编辑、能力自检、服务商默认模型在完整高级表单里；连接完成后也可以在「已配置模型」里调整。",
+        "advancedHint": "连接完成后，可在下一步选择要添加的模型；能力可在「模型管理」里调整。",
         "openAdvanced": "打开完整高级配置",
         "openAdvancedHint": "自定义协议 / 已有服务商改配置走这里",
         "getKey": "获取 API Key"
@@ -1373,7 +1375,7 @@
         "setAsDefault": "{{name}}（本次设为默认）",
         "keepDefault": "{{modelId}}（保持原有默认）",
         "notSet": "尚未设置",
-        "keyHint": "接口密钥已写入系统安全凭据存储；模型能力已按预设声明做过本地自检，可到「已配置模型」里逐项核对。",
+        "keyHint": "接口密钥已保存。模型能力可到「模型管理」里核对。",
         "retry": "重试",
         "changeUrl": "改地址",
         "modelIdLabel": "模型 ID（从服务商控制台复制）",
@@ -1383,15 +1385,25 @@
         "openAdvanced": "打开高级配置",
         "goImageGen": "去图片生成",
         "goImageGenHint": "打开一个项目后，即可在资产工作台用这个模型生成图片。",
-        "connectedSummary": "已连接，共 {{count}} 个可用模型"
+        "connectedSummary": "已连接，共 {{count}} 个可用模型",
+        "defaultVideoModel": "默认视频模型",
+        "modelSource": "模型来源",
+        "sourceRemote": "服务商列表",
+        "sourcePreset": "预设",
+        "sourceManual": "手动填写",
+        "existingModel": "这个模型已经配置过，本次直接复用。",
+        "needsReview": "未登记的模型已按基础能力添加，请到「模型管理」里核对能力。",
+        "continueAdd": "继续添加模型",
+        "retryAdd": "重新选择模型",
+        "verificationFailed": "模型能力自检未通过"
       },
       "presets": {
         "doubao-ark-image": {
-          "name": "豆包 / 火山方舟（图片）",
-          "description": "火山方舟的图片生成接口，国内可直连。",
-          "scenario": "用豆包生图；有火山引擎账号和 API Key。",
-          "defaultName": "豆包 / 火山方舟（图片）",
-          "docsHint": "模型 ID 从方舟控制台复制（常见以 ep- 开头，地域不同 ID 不同）。拉不到模型列表时，到高级配置填写模型 ID。"
+          "name": "豆包 / 火山方舟",
+          "description": "火山方舟的图片与视频生成接口，国内可直连。",
+          "scenario": "用豆包生成图片或视频；有火山引擎账号和 API Key。",
+          "defaultName": "豆包 / 火山方舟",
+          "docsHint": "模型 ID 从方舟控制台复制（图片用 Seedream，视频用 Seedance；地域不同 ID 不同）。下一步可从服务商列表选择，或手动填写模型 ID。"
         },
         "local-openai-image": {
           "name": "本地模型（Ollama / LM Studio）",
@@ -1403,35 +1415,58 @@
         "custom": {
           "name": "自定义",
           "description": "协议、地址、认证方式都由自己填。",
-          "scenario": "上面的预设都不适用，或需要配置非图片服务商。",
+          "scenario": "上面的预设都不适用，或需要配置其他服务商。",
           "defaultName": "自定义服务商",
           "docsHint": "自定义服务商直接打开完整高级表单：API 地址、认证方式、超时、请求头、模型 ID 与能力都要手动填写。"
         },
         "aliyun-image": {
-          "name": "阿里云百炼（图片）",
-          "description": "阿里云百炼的通义千问图像生成与编辑接口。",
-          "scenario": "使用 Qwen-Image；有阿里云百炼 API Key。",
-          "defaultName": "阿里云百炼（图片）",
-          "docsHint": "模型 ID 可在百炼控制台查看；如控制台给出专属 Workspace 地址，请在高级配置替换接口地址。拉不到模型列表时手动填写模型 ID。"
+          "name": "阿里云百炼",
+          "description": "阿里云百炼的通义千问图像与万相视频生成接口。",
+          "scenario": "使用 Qwen-Image 或 Wan 视频模型；有阿里云百炼 API Key。",
+          "defaultName": "阿里云百炼",
+          "docsHint": "模型 ID 可在百炼控制台查看（图片 Qwen-Image，视频 Wan）；如控制台给出专属 Workspace 地址，请在高级配置替换接口地址。"
         },
         "minimax-image": {
-          "name": "MiniMax（图片）",
+          "name": "MiniMax",
           "description": "MiniMax H3 Image 图片生成接口。",
           "scenario": "使用 MiniMax-H3-Image；有 MiniMax API Key。",
-          "defaultName": "MiniMax（图片）",
+          "defaultName": "MiniMax",
           "docsHint": "模型 ID 如 MiniMax-H3-Image；中国区使用 api.minimax.cn，海外区可在高级配置改为 https://api.minimax.io/v1。拉不到模型列表时手动填写模型 ID。"
         },
         "openai-compatible-image": {
-          "name": "OpenAI 兼容图片",
+          "name": "OpenAI 兼容",
           "description": "OpenAI 官方或自建 / 第三方的 OpenAI 兼容图片接口。",
           "scenario": "使用 gpt-image-1 / DALL·E 3，或公司自建的兼容网关。",
-          "defaultName": "OpenAI 兼容图片",
+          "defaultName": "OpenAI 兼容",
           "docsHint": "兼容网关通常以 /v1 结尾；模型 ID 以服务商文档为准，可在高级配置修改地址和请求头。"
         }
       },
       "presetModels": {
         "gpt-image2-t2i": "GPT-Image 文生图模板",
         "gpt-image2-i2i": "GPT-Image 图生图模板"
+      },
+      "models": {
+        "intro": "连接成功。选择要添加的模型：",
+        "modelLabel": "模型",
+        "modelPlaceholder": "请选择模型",
+        "kindLabel": "模型类型",
+        "kindPlaceholder": "选择模型类型",
+        "kindImage": "图片",
+        "kindVideo": "视频",
+        "manualOption": "手动填写模型 ID",
+        "remoteTag": "服务商列表",
+        "presetTag": "预设",
+        "configuredTag": "已配置",
+        "unknownKind": "类型待确认",
+        "manualLabel": "模型 ID",
+        "manualPlaceholder": "例如：doubao-seedream-4-5-251128 / doubao-seedance-2-0-260128",
+        "unknownKindHint": "服务商没有返回模型类型，请确认它是图片模型还是视频模型。",
+        "videoUnsupported": "当前服务商尚未接入视频生成，只能选择图片模型。",
+        "unknownModelHint": "未登记的模型会按基础能力添加，之后可在「模型管理」里核对能力。",
+        "none": "没有可选模型",
+        "noneHint": "服务商没有返回模型；可以手动填写模型 ID。",
+        "manualRequired": "请先填写模型 ID",
+        "presetFallbackHint": "没有从服务商获取到模型列表，已显示预设模型；也可以手动填写模型 ID。"
       }
     },
     "storage": {
@@ -6340,7 +6375,14 @@
         "unsupported": "这个地址不支持获取模型列表，请检查 API 地址",
         "rejected": "服务拒绝了这个请求，请检查地址或 Key",
         "default": "连接失败，请检查 API Key 与地址后重试"
-      }
+      },
+      "quickPrepared": "连接成功，找到 {{count}} 个可选模型",
+      "quickModelIdRequired": "请先填写模型 ID",
+      "quickModelKindConflict": "模型「{{model}}」已经配置为{{kind}}模型，不能重复按另一种类型添加",
+      "quickVideoUnsupported": "当前服务商还没有接入视频生成，只能添加图片模型",
+      "modelCapabilityCheckFailed": "{{kind}}模型能力自检未通过：{{errors}}",
+      "quickModelAdded": "已添加{{kind}}模型 {{model}}",
+      "quickModelDefaultSuffix": "，并设为默认{{kind}}模型"
     },
     "config": {
       "noDataDir": "没有应用数据目录 —— 先 setAppMeta({ dataDir })",

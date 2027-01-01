@@ -223,6 +223,8 @@ export const commandHandlers: CmdHandlers = {
   // ---------- 设置：模型与 API（UI-13） ----------
   'providers.create': (req) => providersApi.create(req),
   'providers.quickConnect': (req) => providersApi.quickConnect(req),
+  'providers.quickPrepare': (req) => providersApi.quickPrepare(req),
+  'providers.quickAddModel': (req) => providersApi.quickAddModel(req),
   'providers.update': (req) => providersApi.update(req),
   'providers.clearKey': (req) => providersApi.clearKey(req),
   'providers.remove': (req) => providersApi.remove(req),

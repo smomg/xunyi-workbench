@@ -1322,7 +1322,8 @@
         "add": "Add provider",
         "form": "Quick setup · {{name}}",
         "done": "Setup complete",
-        "incomplete": "Setup incomplete"
+        "incomplete": "Setup incomplete",
+        "models": "Select model"
       },
       "common": {
         "cancel": "Cancel",
@@ -1331,7 +1332,8 @@
         "hide": "Hide"
       },
       "action": {
-        "connect": "Connect and fetch models"
+        "connect": "Connect and fetch models",
+        "addModel": "Add model"
       },
       "pick": {
         "intro": "Choose a service first: common services already have the URL and authentication method filled in, so next you only need an API key. Choose \"Custom\" if you need full control over the protocol.",
@@ -1342,11 +1344,11 @@
       "form": {
         "displayName": "Display name",
         "keyLabel": "API key (write-only)",
-        "keyHint": "Saved to the system secure credential store; the interface only shows \"Configured / Not configured\" and cannot read back the plaintext.",
+        "keyHint": "The key is stored securely and will not be shown again.",
         "keyPlaceholder": "Paste API key",
         "paste": "Paste from clipboard",
-        "keyStatus": "Not configured; after saving, only \"Configured\" is shown",
-        "advancedSummary": "Advanced settings (API URL / authentication / timeout / headers / manual model ID)",
+        "keyStatus": "Not configured yet",
+        "advancedSummary": "Advanced settings (API URL / authentication / timeout / headers)",
         "providerType": "Provider type",
         "authType": "Authentication",
         "baseUrl": "API URL",
@@ -1357,7 +1359,7 @@
         "headers": "Extra request headers (one key: value per line)",
         "headersHint": "Enter only non-secret headers required by the gateway; do not put API keys in the values.",
         "headersPlaceholder": "e.g. X-Organization: org-…",
-        "advancedHint": "Capability editing, capability self-checks, and the provider default model are in the full advanced form; they can also be adjusted under \"Configured models\" after connecting.",
+        "advancedHint": "After connecting, choose the model to add in the next step. You can adjust capabilities under Model Management.",
         "openAdvanced": "Open full advanced settings",
         "openAdvancedHint": "Use this for custom protocols or to reconfigure an existing provider",
         "getKey": "Get API key"
@@ -1373,7 +1375,7 @@
         "setAsDefault": "{{name}} (set as default)",
         "keepDefault": "{{modelId}} (default unchanged)",
         "notSet": "Not set",
-        "keyHint": "The API key has been saved to the system secure credential store. Model capabilities were locally self-checked against the preset declarations; review them under \"Configured models\".",
+        "keyHint": "The API key is saved. Review model capabilities under Model Management.",
         "retry": "Retry",
         "changeUrl": "Change URL",
         "modelIdLabel": "Model ID (copy from the provider console)",
@@ -1383,15 +1385,25 @@
         "openAdvanced": "Open advanced settings",
         "goImageGen": "Go to image generation",
         "goImageGenHint": "Open a project to generate images with this model in the asset workspace.",
-        "connectedSummary": "Connected. {{count}} models available"
+        "connectedSummary": "Connected. {{count}} models available",
+        "defaultVideoModel": "Default video model",
+        "modelSource": "Model source",
+        "sourceRemote": "Provider list",
+        "sourcePreset": "Preset",
+        "sourceManual": "Manual entry",
+        "existingModel": "This model is already configured and was reused.",
+        "needsReview": "This model is not in the preset, so it was added with base capabilities. Review them under Model Management.",
+        "continueAdd": "Add another model",
+        "retryAdd": "Choose another model",
+        "verificationFailed": "Model capability check failed"
       },
       "presets": {
         "doubao-ark-image": {
-          "name": "Doubao / Volcengine Ark (Image)",
-          "description": "Volcengine Ark's image generation API, directly accessible from mainland China.",
-          "scenario": "Generate images with Doubao; requires a Volcengine account and API key.",
-          "defaultName": "Doubao / Volcengine Ark (Image)",
-          "docsHint": "Copy the model ID from the Ark console (usually starts with ep-; IDs differ by region). If the model list cannot be fetched, enter the model ID in Advanced Settings."
+          "name": "Doubao / Volcengine Ark",
+          "description": "Volcengine Ark’s image and video generation API, directly accessible from mainland China.",
+          "scenario": "Generate images or videos with Doubao; requires a Volcengine account and API key.",
+          "defaultName": "Doubao / Volcengine Ark",
+          "docsHint": "Copy the model ID from the Ark console (Seedream for images, Seedance for video; IDs differ by region). In the next step, choose from the provider list or enter the model ID manually."
         },
         "local-openai-image": {
           "name": "Local Model (Ollama / LM Studio)",
@@ -1403,35 +1415,58 @@
         "custom": {
           "name": "Custom",
           "description": "Enter the protocol, endpoint, and authentication yourself.",
-          "scenario": "None of the presets above fit, or you need to configure a non-image provider.",
+          "scenario": "None of the presets above fit, or you need to configure another provider.",
           "defaultName": "Custom Provider",
           "docsHint": "Custom providers open the full advanced form directly: API URL, authentication, timeout, headers, model ID, and capabilities must all be entered manually."
         },
         "aliyun-image": {
-          "name": "Alibaba Cloud Model Studio (Image)",
-          "description": "Qwen-Image generation and editing through Alibaba Cloud Model Studio.",
-          "scenario": "Use Qwen-Image with an Alibaba Cloud Model Studio API key.",
-          "defaultName": "Alibaba Cloud Model Studio (Image)",
-          "docsHint": "View the model ID in the Model Studio console. If the console gives a workspace-specific endpoint, replace the API URL in Advanced Settings. If the model list cannot be fetched, enter the model ID manually."
+          "name": "Alibaba Cloud Model Studio",
+          "description": "Qwen-Image and Wan video generation through Alibaba Cloud Model Studio.",
+          "scenario": "Use Qwen-Image or Wan video models with an Alibaba Cloud Model Studio API key.",
+          "defaultName": "Alibaba Cloud Model Studio",
+          "docsHint": "View the model ID in the Model Studio console (Qwen-Image for images, Wan for video). If the console gives a workspace-specific endpoint, replace the API URL in Advanced Settings."
         },
         "minimax-image": {
-          "name": "MiniMax (Image)",
+          "name": "MiniMax",
           "description": "MiniMax H3 Image image generation API.",
           "scenario": "Use MiniMax-H3-Image with a MiniMax API key.",
-          "defaultName": "MiniMax (Image)",
+          "defaultName": "MiniMax",
           "docsHint": "Model IDs include MiniMax-H3-Image. China uses api.minimax.cn; for the international region, change the URL to https://api.minimax.io/v1 in Advanced Settings. If the model list cannot be fetched, enter the model ID manually."
         },
         "openai-compatible-image": {
-          "name": "OpenAI-compatible Image",
+          "name": "OpenAI-compatible",
           "description": "OpenAI's official image API or a self-hosted / third-party OpenAI-compatible image endpoint.",
           "scenario": "Use gpt-image-1 / DALL·E 3, or a company-hosted compatible gateway.",
-          "defaultName": "OpenAI-compatible Image",
+          "defaultName": "OpenAI-compatible",
           "docsHint": "Compatible gateways usually end with /v1. Model IDs follow the provider's documentation; you can edit the URL and request headers in Advanced Settings."
         }
       },
       "presetModels": {
         "gpt-image2-t2i": "GPT-Image text-to-image template",
         "gpt-image2-i2i": "GPT-Image image-to-image template"
+      },
+      "models": {
+        "intro": "Connected. Choose the model to add:",
+        "modelLabel": "Model",
+        "modelPlaceholder": "Select a model",
+        "kindLabel": "Model type",
+        "kindPlaceholder": "Select model type",
+        "kindImage": "Image",
+        "kindVideo": "Video",
+        "manualOption": "Enter model ID manually",
+        "remoteTag": "Provider list",
+        "presetTag": "Preset",
+        "configuredTag": "Configured",
+        "unknownKind": "Type unknown",
+        "manualLabel": "Model ID",
+        "manualPlaceholder": "e.g. doubao-seedream-4-5-251128 / doubao-seedance-2-0-260128",
+        "unknownKindHint": "The provider did not return the model type. Choose whether it is an image or video model.",
+        "videoUnsupported": "This provider does not support video generation yet. Only image models can be selected.",
+        "unknownModelHint": "Models not in the preset are added with base capabilities. Review them under Model Management.",
+        "none": "No models available",
+        "noneHint": "The provider returned no models. You can enter a model ID manually.",
+        "manualRequired": "Enter a model ID first.",
+        "presetFallbackHint": "The provider did not return a model list, so preset models are shown. You can also enter a model ID manually."
       }
     },
     "storage": {
@@ -6340,7 +6375,14 @@
         "unsupported": "This URL doesn't support fetching the model list. Check the API URL.",
         "rejected": "The service rejected the request. Check the URL or API key.",
         "default": "Connection failed. Check the API key and URL, then try again."
-      }
+      },
+      "quickPrepared": "Connected. {{count}} models available.",
+      "quickModelIdRequired": "Enter a model ID first.",
+      "quickModelKindConflict": "“{{model}}” is already configured as a {{kind}} model and cannot be added as another kind.",
+      "quickVideoUnsupported": "This provider does not support video generation yet. Only image models can be added.",
+      "modelCapabilityCheckFailed": "{{kind}} model capability check failed: {{errors}}",
+      "quickModelAdded": "Added {{kind}} model {{model}}",
+      "quickModelDefaultSuffix": " and set it as the default {{kind}} model"
     },
     "config": {
       "noDataDir": "No application data directory — call setAppMeta({ dataDir }) first",

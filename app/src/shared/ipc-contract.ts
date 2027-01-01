@@ -1645,6 +1645,80 @@ export interface ProviderQuickConnectResult {
   reason: string | null
 }
 
+/** 快速配置第一步：连接服务商并探测可选模型（不添加任何模型） */
+export type ProviderQuickPrepareStatus = 'connected' | 'connection_failed'
+
+export interface ProviderQuickPrepareInput {
+  presetId: string
+  name?: string
+  apiKey?: string
+  /** 重试时更新同一个服务商，不重复新增 */
+  providerId?: string
+  baseUrl?: string
+  type?: ProviderTypeView
+  authType?: AuthTypeView
+  timeoutMs?: number
+  extraHeaders?: Record<string, string>
+}
+
+/** 可选模型：远端列表优先，预设已知模型补在末尾兜底 */
+export interface ProviderQuickModelOption {
+  modelId: string
+  displayName: string
+  /** 适配器 / 预设能确认类型时给出；拿不到为 null（必须由用户显式选择图片 / 视频） */
+  kind: ModelKindView | null
+  source: 'remote' | 'preset'
+  /** 本地已经配置过 */
+  configured: boolean
+}
+
+export interface ProviderQuickPrepareResult {
+  ok: boolean
+  status: ProviderQuickPrepareStatus
+  presetId: string
+  provider: ProviderView
+  connection: ProviderConnectionView
+  models: ProviderQuickModelOption[]
+  /** 当前服务商实际支持的模型类型（视频协议未接入时为 ['image']） */
+  supportedKinds: ModelKindView[]
+  /** 一句人话结果说明 */
+  message: string
+  /** 失败时的一句话原因 */
+  reason: string | null
+}
+
+/** 快速配置第二步：把用户选中的模型加入服务商并自检 */
+export interface ProviderQuickAddModelInput {
+  presetId: string
+  providerId: string
+  modelId: string
+  displayName?: string
+  kind: ModelKindView
+  source?: 'remote' | 'preset' | 'manual'
+}
+
+export type ProviderQuickAddModelStatus = 'ready' | 'verification_failed'
+
+export interface ProviderQuickAddModelResult {
+  ok: boolean
+  status: ProviderQuickAddModelStatus
+  provider: ProviderView
+  /** 本次添加 / 复用的模型 */
+  model: ModelView | null
+  /** 本次是否新建了模型记录（已存在时为 false） */
+  added: boolean
+  modelSource: Exclude<ProviderQuickConnectModelSource, 'none'>
+  /** 添加完成后的全局默认图片 / 视频模型 */
+  defaults: ProviderDefaultsView
+  /** 本次是否改了该类型的全局默认模型 */
+  defaultChanged: boolean
+  /** 未知模型按基础能力添加，需要用户之后核对能力 */
+  needsCapabilityReview: boolean
+  /** 一句人话结果说明 */
+  message: string
+  reason: string | null
+}
+
 export interface ModelSaveInput {
   providerId: string
   modelId: string
@@ -4602,6 +4676,22 @@ export interface CommandMap {
   'providers.quickConnect': {
     req: ProviderQuickConnectInput
     res: ProviderQuickConnectResult
+  }
+  /**
+   * 完整版快速配置第一步：保存服务商 → 测试连接 → 拉取模型列表 / 预设兜底，
+   * 返回图片 / 视频可选模型，不自动添加模型。
+   */
+  'providers.quickPrepare': {
+    req: ProviderQuickPrepareInput
+    res: ProviderQuickPrepareResult
+  }
+  /**
+   * 完整版快速配置第二步：按用户显式选择的模型 ID 与类型添加模型，
+   * 做能力自检，并只在对应类型的全局默认模型为空时设为默认。
+   */
+  'providers.quickAddModel': {
+    req: ProviderQuickAddModelInput
+    res: ProviderQuickAddModelResult
   }
   'providers.update': {
     req: { providerId: string; patch: ProviderSaveInput }

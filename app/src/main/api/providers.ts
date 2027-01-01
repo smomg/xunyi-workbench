@@ -17,9 +17,14 @@ import type {
   ProviderConnectionView,
   ProviderDefaultsView,
   ProviderModelListResult,
+  ProviderQuickAddModelInput,
+  ProviderQuickAddModelResult,
   ProviderQuickConnectInput,
   ProviderQuickConnectModelSource,
   ProviderQuickConnectResult,
+  ProviderQuickModelOption,
+  ProviderQuickPrepareInput,
+  ProviderQuickPrepareResult,
   ProviderSaveInput,
   ProviderTypeView,
   ProviderView,
@@ -30,6 +35,7 @@ import type {
 import {
   getProviderPreset,
   presetImageModels,
+  quickModelCapabilities,
   type ProviderPreset,
   type ProviderPresetModel,
 } from '../../shared/provider-presets.ts'
@@ -63,6 +69,7 @@ import {
   type ProviderStoreFile,
 } from '../providers/config.ts'
 import { createAdapterForProvider, refreshConfiguredProviders } from '../providers/configured.ts'
+import { videoProviderKind } from '../providers/ark-video.ts'
 import { countRunningJobs } from '../providers/in-use.ts'
 import { getProvider, hasProvider } from '../providers/registry.ts'
 import {
@@ -368,6 +375,130 @@ function quickFailureReason(connection: ProviderConnectionView): string {
   }
 }
 
+interface QuickProbe {
+  preset: ProviderPreset
+  providerId: string
+  connection: ProviderConnectionView
+  remote: ProviderModelListResult
+}
+
+async function providerSnapshot(providerId: string): Promise<ProviderView> {
+  const store = readProviderStore()
+  const record = store.providers.find((p) => p.id === providerId)
+  if (!record) throw new Error(mainI18n.t('mainProviders.providersApi.quickReadBack'))
+  return providerView(store, record)
+}
+
+/** 当前服务商实际支持哪些模型类型：视频协议未接入的服务商只能选图片 */
+function supportedQuickKinds(provider: ProviderRecord): ModelKindView[] {
+  return videoProviderKind({ name: provider.name, baseUrl: provider.baseUrl })
+    ? ['image', 'video']
+    : ['image']
+}
+
+/**
+ * 保存（或重试时更新）服务商 → 测试连接 → 拉模型列表。
+ * 连接失败时不再拉列表；快速配置的两个入口共用这一条链路。
+ */
+async function saveAndProbeProvider(input: ProviderQuickConnectInput): Promise<QuickProbe> {
+  const preset = getProviderPreset(input.presetId)
+  if (!preset) {
+    throw new Error(mainI18n.t('mainProviders.providersApi.unknownPreset', {
+      presetId: input.presetId,
+    }))
+  }
+  if (preset.advancedOnly) {
+    const err = new Error(mainI18n.t('mainProviders.providersApi.advancedOnly'))
+    ;(err as Error & { code?: string }).code = 'providerPresetAdvancedOnly'
+    throw err
+  }
+
+  const type = input.type ?? preset.providerType
+  const authType = input.authType ?? preset.authType
+  const name = String(input.name ?? '').trim() || preset.defaultName
+  const baseUrl = String(input.baseUrl ?? '').trim() || preset.baseUrl
+  if (!baseUrl) throw new Error(mainI18n.t('mainProviders.providersApi.baseUrlRequired'))
+  if (authType === 'bearer' && !String(input.apiKey ?? '').trim() && !input.providerId) {
+    throw new Error(mainI18n.t('mainProviders.providersApi.apiKeyRequired'))
+  }
+  const apiKey = authType === 'bearer' ? String(input.apiKey ?? '').trim() : ''
+
+  const patch: ProviderSaveInput = {
+    name,
+    type,
+    baseUrl,
+    authType,
+    ...(apiKey ? { apiKey } : {}),
+    ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
+    ...(input.extraHeaders !== undefined ? { extraHeaders: input.extraHeaders } : {}),
+  }
+
+  // ① 保存服务商（重试时更新同一条，不重复新增）
+  const providerId = input.providerId
+    ? (await providersApi.update({ providerId: input.providerId, patch })).id
+    : (await providersApi.create(patch)).id
+
+  // ② 测试连接（真实请求，只取元数据）
+  const connection = await providersApi.testConnectionById({ providerId })
+
+  // ③ 连接成功才拉模型列表；失败 / 为空 / 不支持都交给上层用预设兜底
+  let remote: ProviderModelListResult = {
+    supported: false,
+    models: [],
+    message: mainI18n.t('mainProviders.providersApi.quickListUnsupported'),
+  }
+  if (connection.ok) {
+    try {
+      remote = await providersApi.listModels({ providerId })
+    } catch (e) {
+      remote = {
+        supported: true,
+        models: [],
+        message: mainI18n.t('mainProviders.providersApi.modelListFailed', {
+          error: (e as Error).message,
+        }),
+      }
+    }
+  }
+  return { preset, providerId, connection, remote }
+}
+
+/** 可选模型 = 服务商真实列表（优先） + 预设已知模型（补缺兜底），按模型 ID 去重 */
+function quickModelOptions(
+  preset: ProviderPreset,
+  remote: ProviderModelListResult,
+  configured: Set<string>,
+): ProviderQuickModelOption[] {
+  const out: ProviderQuickModelOption[] = []
+  const seen = new Set<string>()
+  const remoteModels = remote.supported ? remote.models : []
+  for (const model of remoteModels) {
+    if (!model.modelId || seen.has(model.modelId)) continue
+    seen.add(model.modelId)
+    const known = knownModelOf(preset, model.modelId)
+    out.push({
+      modelId: model.modelId,
+      displayName: model.displayName || known?.displayName || model.modelId,
+      // 远端没有给出类型时，只有预设登记过的模型才认类型；不按名称猜
+      kind: model.kind ?? known?.kind ?? null,
+      source: 'remote',
+      configured: model.configured || configured.has(model.modelId),
+    })
+  }
+  for (const model of preset.knownModels) {
+    if (!model.modelId || seen.has(model.modelId)) continue
+    seen.add(model.modelId)
+    out.push({
+      modelId: model.modelId,
+      displayName: model.displayName || model.modelId,
+      kind: model.kind,
+      source: 'preset',
+      configured: configured.has(model.modelId),
+    })
+  }
+  return out
+}
+
 export const providersApi = {
   // ------------------------- 旧入口（兼容） -------------------------
 
@@ -574,13 +705,53 @@ export const providersApi = {
   },
 
   /**
-   * 快速配置：预设 → 保存服务商 → 测试连接 → 拉模型列表（空则预设兜底）
-   * → 添加一张图片模型并自检 → 没有全局默认图片模型时设为默认。
-   *
-   * **失败不改默认**：全局默认只在最后一步、且原本为空时才写入。
-   * 连接失败保留已保存的服务商（Key 已进凭据库），重试时带 `providerId` 更新同一条记录。
+   * 完整版快速配置第一步：保存服务商 → 测试连接 → 拉取模型列表（预设兜底）。
+   * 只返回图片 / 视频可选模型，**不自动添加任何模型**；由用户在下一步显式选择。
    */
-  async quickConnect(input: ProviderQuickConnectInput): Promise<ProviderQuickConnectResult> {
+  async quickPrepare(input: ProviderQuickPrepareInput): Promise<ProviderQuickPrepareResult> {
+    const { preset, providerId, connection, remote } = await saveAndProbeProvider(input)
+    const provider = await providerSnapshot(providerId)
+    const record = getProviderRecord(providerId)
+    const supportedKinds = record ? supportedQuickKinds(record) : (['image'] as ModelKindView[])
+    if (!connection.ok) {
+      const reason = quickFailureReason(connection)
+      return {
+        ok: false,
+        status: 'connection_failed',
+        presetId: preset.id,
+        provider,
+        connection,
+        models: [],
+        supportedKinds,
+        message: reason,
+        reason,
+      }
+    }
+    const store = readProviderStore()
+    const configured = new Set(
+      store.models.filter((m) => m.providerId === providerId).map((m) => m.modelId),
+    )
+    const models = quickModelOptions(preset, remote, configured)
+    return {
+      ok: true,
+      status: 'connected',
+      presetId: preset.id,
+      provider,
+      connection,
+      models,
+      supportedKinds,
+      message: mainI18n.t('mainProviders.providersApi.quickPrepared', { count: models.length }),
+      reason: null,
+    }
+  },
+
+  /**
+   * 完整版快速配置第二步：按用户显式选择的模型 ID 与类型添加模型。
+   *   · 已存在的同类型模型直接复用，不覆盖用户改过的能力；
+   *   · 预设登记过的模型用登记能力，未知模型用基础能力并提示之后核对；
+   *   · 图片和视频各自设置全局默认模型，只在对应类型为空时写入，互不覆盖。
+   */
+  async quickAddModel(input: ProviderQuickAddModelInput): Promise<ProviderQuickAddModelResult> {
     const preset = getProviderPreset(input.presetId)
     if (!preset) {
       throw new Error(mainI18n.t('mainProviders.providersApi.unknownPreset', {
@@ -592,41 +763,134 @@ export const providersApi = {
       ;(err as Error & { code?: string }).code = 'providerPresetAdvancedOnly'
       throw err
     }
-
-    const type = input.type ?? preset.providerType
-    const authType = input.authType ?? preset.authType
-    const name = String(input.name ?? '').trim() || preset.defaultName
-    const baseUrl = String(input.baseUrl ?? '').trim() || preset.baseUrl
-    if (!baseUrl) throw new Error(mainI18n.t('mainProviders.providersApi.baseUrlRequired'))
-    if (authType === 'bearer' && !String(input.apiKey ?? '').trim() && !input.providerId) {
-      throw new Error(mainI18n.t('mainProviders.providersApi.apiKeyRequired'))
+    const providerId = String(input.providerId ?? '').trim()
+    const record = getProviderRecord(providerId)
+    if (!record) {
+      throw new Error(mainI18n.t('mainProviders.common.providerNotFound', { id: providerId }))
     }
-    const apiKey = authType === 'bearer' ? String(input.apiKey ?? '').trim() : ''
-
-    const patch: ProviderSaveInput = {
-      name,
-      type,
-      baseUrl,
-      authType,
-      ...(apiKey ? { apiKey } : {}),
-      ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}),
-      ...(input.extraHeaders !== undefined ? { extraHeaders: input.extraHeaders } : {}),
+    const modelId = String(input.modelId ?? '').trim()
+    if (!modelId) throw new Error(mainI18n.t('mainProviders.providersApi.quickModelIdRequired'))
+    const kind: ModelKindView = input.kind === 'video' ? 'video' : 'image'
+    if (kind === 'video' && !videoProviderKind({ name: record.name, baseUrl: record.baseUrl })) {
+      const err = new Error(mainI18n.t('mainProviders.providersApi.quickVideoUnsupported'))
+      ;(err as Error & { code?: string }).code = 'providerVideoUnsupported'
+      throw err
     }
 
-    // ① 保存服务商（重试时更新同一条，不重复新增）
-    const providerId = input.providerId
-      ? (await providersApi.update({ providerId: input.providerId, patch })).id
-      : (await providersApi.create(patch)).id
-
-    const snapshot = async (): Promise<ProviderView> => {
-      const store = readProviderStore()
-      const record = store.providers.find((p) => p.id === providerId)
-      if (!record) throw new Error(mainI18n.t('mainProviders.providersApi.quickReadBack'))
-      return providerView(store, record)
+    const defaultsBefore = getDefaults()
+    const storeBefore = readProviderStore()
+    const existing = storeBefore.models.find(
+      (m) => m.providerId === providerId && m.modelId === modelId,
+    )
+    let model: ModelView
+    let added = false
+    if (existing) {
+      if (existing.kind !== kind) {
+        const existingKind = mainI18n.t(
+          existing.kind === 'video' ? 'mainProviders.modelKind.video' : 'mainProviders.modelKind.image',
+        )
+        const err = new Error(mainI18n.t('mainProviders.providersApi.quickModelKindConflict', {
+          model: existing.displayName || modelId,
+          kind: existingKind,
+        }))
+        ;(err as Error & { code?: string }).code = 'providerModelKindConflict'
+        throw err
+      }
+      model = modelView(storeBefore, existing)
+    } else {
+      const known = preset.knownModels.find((m) => m.modelId === modelId && m.kind === kind)
+      model = await providersApi.createModel({
+        providerId,
+        modelId,
+        displayName: String(input.displayName ?? '').trim() || known?.displayName || modelId,
+        kind,
+        capabilities: quickModelCapabilities(preset, modelId, kind),
+      })
+      added = true
     }
 
-    // ② 测试连接（真实请求，只取元数据）
-    const connection = await providersApi.testConnectionById({ providerId })
+    const verified = await providersApi.verifyModel({ providerId, modelId })
+    const source = input.source === 'remote' || input.source === 'preset' || input.source === 'manual'
+      ? input.source
+      : (preset.knownModels.some((m) => m.modelId === modelId && m.kind === kind) ? 'preset' : 'manual')
+    const kindLabel = mainI18n.t(
+      kind === 'video' ? 'mainProviders.modelKind.video' : 'mainProviders.modelKind.image',
+    )
+    const needsCapabilityReview = !preset.knownModels.some(
+      (m) => m.modelId === modelId && m.kind === kind,
+    )
+    if (!verified.ok) {
+      const reason = mainI18n.t('mainProviders.providersApi.modelCapabilityCheckFailed', {
+        kind: kindLabel,
+        errors: verified.errors.join(mainI18n.t('mainProviders.separators.error')),
+      })
+      return {
+        ok: false,
+        status: 'verification_failed',
+        provider: await providerSnapshot(providerId),
+        model: verified.model,
+        added,
+        modelSource: source,
+        defaults: defaultsBefore,
+        defaultChanged: false,
+        needsCapabilityReview,
+        message: reason,
+        reason,
+      }
+    }
+    model = verified.model
+
+    // 服务商内部默认模型只指向图片模型（视频适配器使用全部视频模型的能力清单）
+    if (kind === 'image') {
+      const current = getProviderRecord(providerId)
+      if (current && current.defaultModelId !== modelId) {
+        updateProvider(providerId, { defaultModelId: modelId })
+        refreshConfiguredProviders()
+      }
+    }
+
+    // 只在该类型还没有全局默认模型时设为默认；图片 / 视频互不覆盖
+    let defaultChanged = false
+    if (!defaultsBefore[kind]) {
+      await providersApi.setDefaultModel({
+        kind,
+        ref: { providerId, modelId },
+      })
+      defaultChanged = true
+    }
+
+    const message = mainI18n.t('mainProviders.providersApi.quickModelAdded', {
+      kind: kindLabel,
+      model: model.displayName,
+    }) + (defaultChanged
+      ? mainI18n.t('mainProviders.providersApi.quickModelDefaultSuffix', { kind: kindLabel })
+      : '')
+
+    return {
+      ok: true,
+      status: 'ready',
+      provider: await providerSnapshot(providerId),
+      model,
+      added,
+      modelSource: source,
+      defaults: getDefaults(),
+      defaultChanged,
+      needsCapabilityReview,
+      message,
+      reason: null,
+    }
+  },
+
+  /**
+   * 兼容入口：预设 → 自动挑一张图片模型 → 自检 → 设默认图片模型。
+   * 完整版界面走 quickPrepare + quickAddModel（用户显式选择图片 / 视频模型）。
+   *
+   * **失败不改默认**：全局默认只在最后一步、且原本为空时才写入。
+   * 连接失败保留已保存的服务商（Key 已进凭据库），重试时带 `providerId` 更新同一条记录。
+   */
+  async quickConnect(input: ProviderQuickConnectInput): Promise<ProviderQuickConnectResult> {
+    const { preset, providerId, connection, remote } = await saveAndProbeProvider(input)
+    const snapshot = (): Promise<ProviderView> => providerSnapshot(providerId)
     const defaultsBefore = getDefaults()
     const baseResult = {
       presetId: preset.id,
@@ -647,24 +911,6 @@ export const providersApi = {
         provider: await snapshot(),
         message: reason,
         reason,
-      }
-    }
-
-    // ③ 拉模型列表；失败 / 为空都当空，交给预设兜底
-    let remote: ProviderModelListResult = {
-      supported: false,
-      models: [],
-      message: mainI18n.t('mainProviders.providersApi.quickListUnsupported'),
-    }
-    try {
-      remote = await providersApi.listModels({ providerId })
-    } catch (e) {
-      remote = {
-        supported: true,
-        models: [],
-        message: mainI18n.t('mainProviders.providersApi.modelListFailed', {
-          error: (e as Error).message,
-        }),
       }
     }
 

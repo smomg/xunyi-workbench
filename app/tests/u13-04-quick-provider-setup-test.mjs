@@ -82,14 +82,21 @@ for (const p of PROVIDER_PRESETS) {
   )
   ok(p.authType === 'bearer' || p.authType === 'none', `预设 ${p.id} authType 合法`, p.authType)
   ok(
-    p.knownModels.every((m) => m.kind === 'image' && m.modelId),
-    `预设 ${p.id} 已知模型都是图片`,
+    p.knownModels.every((m) => (m.kind === 'image' || m.kind === 'video') && m.modelId),
+    `预设 ${p.id} 已知模型类型合法`,
   )
   if (p.defaultImageModel) {
     ok(
-      p.knownModels.some((m) => m.modelId === p.defaultImageModel),
+      p.knownModels.some((m) => m.modelId === p.defaultImageModel && m.kind === 'image'),
       `预设 ${p.id} 默认图片模型在已知模型里`,
       p.defaultImageModel,
+    )
+  }
+  if (p.defaultVideoModel) {
+    ok(
+      p.knownModels.some((m) => m.modelId === p.defaultVideoModel && m.kind === 'video'),
+      `预设 ${p.id} 默认视频模型在已知模型里`,
+      p.defaultVideoModel,
     )
   }
 }
@@ -102,7 +109,13 @@ ok(
   doubao?.baseUrl,
 )
 ok(doubao?.authType === 'bearer', '豆包 auth=bearer', doubao?.authType)
-ok(doubao?.defaultImageModel === null, '豆包不硬编码模型 ID', String(doubao?.defaultImageModel))
+ok(doubao?.defaultImageModel === 'doubao-seedream-4-5-251128', '豆包登记 Seedream 4.5 兜底', String(doubao?.defaultImageModel))
+ok(doubao?.knownModels.some((m) => m.kind === 'image' && m.modelId === 'doubao-seedream-5-0-pro-260628'),
+  '豆包登记 Seedream 5.0 Pro 图片模型')
+ok(doubao?.knownModels.some((m) => m.kind === 'video' && m.modelId === 'doubao-seedance-2-0-260128'),
+  '豆包登记 Seedance 视频模型')
+ok(doubao?.knownModels.some((m) => m.kind === 'video' && m.modelId === 'doubao-seedance-2-5-260628'),
+  '豆包登记 Seedance 2.5 视频模型')
 ok(/方舟控制台/.test(doubao?.docsHint ?? ''), '豆包提示从控制台复制模型 ID', doubao?.docsHint)
 
 const local = getProviderPreset('local-openai-image')
@@ -112,11 +125,16 @@ ok(local?.authType === 'none', '本地预设 auth=none', local?.authType)
 const aliyun = getProviderPreset('aliyun-image')
 ok(aliyun?.providerType === 'openai-compatible', '阿里云预设走图片生成接入', aliyun?.providerType)
 ok(aliyun?.defaultImageModel === 'qwen-image-3.0', '阿里云默认 Qwen Image 3.0', aliyun?.defaultImageModel)
+ok(aliyun?.defaultVideoModel === 'wan2.5-t2v-preview', '阿里云登记 Wan 视频兜底', aliyun?.defaultVideoModel)
+ok(aliyun?.knownModels.some((m) => m.kind === 'video' && m.modelId === 'wan2.5-i2v-preview'),
+  '阿里云登记图生视频 Wan 模型')
 ok(/^https:\/\/help\.aliyun\.com\//.test(aliyun?.docsUrl ?? ''), '阿里云预设提供获取 API Key 文档入口')
 const minimax = getProviderPreset('minimax-image')
 ok(minimax?.providerType === 'openai-compatible', 'MiniMax 预设走图片生成接入', minimax?.providerType)
 ok(minimax?.defaultImageModel === 'MiniMax-H3-Image', 'MiniMax 默认 MiniMax H3 Image', minimax?.defaultImageModel)
 ok(minimax?.baseUrl === 'https://api.minimax.cn/v1', 'MiniMax 中国区地址正确', minimax?.baseUrl)
+ok(minimax?.knownModels.every((m) => m.kind === 'image') && minimax?.defaultVideoModel === null,
+  'MiniMax 暂未登记视频预设（视频协议尚未接入）')
 const openaiCompat = getProviderPreset('openai-compatible-image')
 ok(openaiCompat?.providerType === 'openai-compatible', 'OpenAI 兼容预设保留给海外 / 自建网关')
 ok(openaiCompat?.defaultImageModel === 'gpt-image-1', 'OpenAI 兼容默认 GPT Image 1', openaiCompat?.defaultImageModel)
@@ -126,6 +144,9 @@ ok(PROVIDER_PRESETS.length === 6
   && PROVIDER_PRESETS.at(-2)?.id === 'openai-compatible-image'
   && PROVIDER_PRESETS.at(-1)?.id === 'custom',
   '2 列网格下 OpenAI 兼容与自定义同排横向')
+ok(PROVIDER_PRESETS.every((p) => !/[（(](图片|Image)[）)]/.test(p.name)
+  && !/[（(](图片|Image)[）)]/.test(p.defaultName)),
+  '服务商预设名称不再带「（图片）」后缀')
 
 const custom = getProviderPreset('custom')
 ok(custom?.advancedOnly === true, '自定义只走高级表单')
@@ -145,6 +166,14 @@ const server = createServer((req, res) => {
   }
   if (url.startsWith('/ok/v1/models')) {
     return send(200, { data: [{ id: 'quick-img-1', name: '快速图片模型' }] })
+  }
+  if (url.startsWith('/known/v1/models')) {
+    return send(200, {
+      data: [
+        { id: 'doubao-seedream-4-5-251128', name: 'Seedream Remote' },
+        { id: 'doubao-seedance-2-0-260128' },
+      ],
+    })
   }
   if (url.startsWith('/empty/v1/models')) return send(200, { data: [] })
   if (url.startsWith('/many/v1/models')) {
@@ -317,20 +346,170 @@ try {
   ok(rescued.model?.modelId === 'img-ambiguous-b', '使用用户填的模型 ID', rescued.model?.modelId)
   ok(rescued.provider.id === ambiguous.provider.id, '没有重复新增服务商')
 
+  head('⑧ 完整版第一步 quickPrepare：连接 + 探测模型，不自动添加')
+  await appApi.providers.setDefaultModel({ kind: 'image', ref: null })
+  await appApi.providers.setDefaultModel({ kind: 'video', ref: null })
+  const prepared = await appApi.providers.quickPrepare({
+    presetId: 'doubao-ark-image',
+    name: 'U13-04 豆包完整版',
+    apiKey: SECRET,
+    baseUrl: base('known'),
+    timeoutMs: 5000,
+  })
+  ok(prepared.ok === true && prepared.status === 'connected', '连接成功', prepared.status)
+  ok(prepared.provider.modelCount === 0, '探测阶段不添加任何模型', String(prepared.provider.modelCount))
+  ok(prepared.supportedKinds.includes('image') && prepared.supportedKinds.includes('video'),
+    '豆包同时支持图片与视频模型', prepared.supportedKinds.join(','))
+  const remoteImage = prepared.models.find((m) => m.modelId === 'doubao-seedream-4-5-251128')
+  ok(remoteImage?.source === 'remote' && remoteImage?.kind === 'image',
+    '远端模型类型来自预设登记', JSON.stringify(remoteImage))
+  ok(remoteImage?.displayName === 'Seedream Remote', '远端显示名称优先', remoteImage?.displayName)
+  const remoteVideo = prepared.models.find((m) => m.modelId === 'doubao-seedance-2-0-260128')
+  ok(remoteVideo?.source === 'remote' && remoteVideo?.kind === 'video', '远端视频模型类型来自预设登记')
+  ok(prepared.models.some((m) => m.source === 'preset' && m.modelId === 'doubao-seedance-2-5-260628'),
+    '远端列表之外仍补预设视频模型')
+  ok(!prepared.models.some((m) => m.modelId === 'quick-img-1'), '服务商没返回的模型不凭空出现')
+
+  head('⑨ 完整版第二步 quickAddModel：图片 / 视频分别添加并各自设默认')
+  const addImage = await appApi.providers.quickAddModel({
+    presetId: 'doubao-ark-image',
+    providerId: prepared.provider.id,
+    modelId: 'doubao-seedream-4-5-251128',
+    kind: 'image',
+    source: 'remote',
+  })
+  ok(addImage.ok === true && addImage.status === 'ready', '添加图片模型成功', addImage.status)
+  ok(addImage.added === true && addImage.model?.kind === 'image', '创建图片模型')
+  ok(addImage.model?.capabilityVerified === true, '图片模型自检通过')
+  ok(addImage.defaults.image?.modelId === 'doubao-seedream-4-5-251128', '图片默认模型已设置')
+  ok(addImage.defaults.video === null, '添加图片不会影响视频默认')
+  ok(addImage.needsCapabilityReview === false, '预设登记模型不需要能力复核')
+
+  const addVideo = await appApi.providers.quickAddModel({
+    presetId: 'doubao-ark-image',
+    providerId: prepared.provider.id,
+    modelId: 'doubao-seedance-2-0-260128',
+    kind: 'video',
+    source: 'remote',
+  })
+  ok(addVideo.ok === true && addVideo.model?.kind === 'video', '添加视频模型成功', addVideo.status)
+  ok(addVideo.model?.capabilityVerified === true, '视频模型自检通过')
+  ok(addVideo.model?.capabilities.textToVideo === true
+    && addVideo.model?.capabilities.durationsSec.includes(5),
+    '视频模型使用预设登记的能力')
+  ok(addVideo.defaults.video?.modelId === 'doubao-seedance-2-0-260128' && addVideo.defaultChanged === true,
+    '视频默认模型单独设置')
+  ok(addVideo.defaults.image?.modelId === 'doubao-seedream-4-5-251128', '添加视频不覆盖图片默认')
+  const detailAfterVideo = await appApi.providers.detail({ providerId: prepared.provider.id })
+  ok(detailAfterVideo.provider.defaultModelId === 'doubao-seedream-4-5-251128',
+    '服务商内部默认模型仍指向图片模型', String(detailAfterVideo.provider.defaultModelId))
+
+  head('⑩ 未知模型 / 手动模型 / 不支持视频的边界')
+  const addUnknown = await appApi.providers.quickAddModel({
+    presetId: 'doubao-ark-image',
+    providerId: prepared.provider.id,
+    modelId: 'quick-img-1',
+    displayName: '快速图片模型',
+    kind: 'image',
+    source: 'remote',
+  })
+  ok(addUnknown.ok === true && addUnknown.needsCapabilityReview === true, '未知模型按基础能力添加并提示核对')
+  ok(addUnknown.defaults.image?.modelId === 'doubao-seedream-4-5-251128', '未知模型不覆盖已有图片默认')
+
+  const addAgain = await appApi.providers.quickAddModel({
+    presetId: 'doubao-ark-image',
+    providerId: prepared.provider.id,
+    modelId: 'doubao-seedance-2-0-260128',
+    kind: 'video',
+    source: 'remote',
+  })
+  ok(addAgain.ok === true && addAgain.added === false
+    && addAgain.model?.modelId === 'doubao-seedance-2-0-260128',
+    '已存在的视频模型复用，不重复添加')
+  ok((await appApi.providers.detail({ providerId: prepared.provider.id }))
+    .models.filter((m) => m.modelId === 'doubao-seedance-2-0-260128').length === 1,
+  '模型记录不重复')
+
+  const kindConflict = await errorOf(() => appApi.providers.quickAddModel({
+    presetId: 'doubao-ark-image',
+    providerId: prepared.provider.id,
+    modelId: 'doubao-seedream-4-5-251128',
+    kind: 'video',
+  }))
+  ok(kindConflict?.code === 'providerModelKindConflict', '同 ID 模型不能按另一种类型重复添加',
+    kindConflict?.code)
+
+  const manualVideo = await appApi.providers.quickAddModel({
+    presetId: 'doubao-ark-image',
+    providerId: prepared.provider.id,
+    modelId: 'manual-video-u13-04',
+    kind: 'video',
+    source: 'manual',
+  })
+  ok(manualVideo.ok === true && manualVideo.modelSource === 'manual'
+    && manualVideo.needsCapabilityReview === true,
+  '手动视频模型按基础能力添加')
+  ok(manualVideo.defaults.video?.modelId === 'doubao-seedance-2-0-260128', '手动视频不覆盖已有视频默认')
+
+  const minimaxPrepared = await appApi.providers.quickPrepare({
+    presetId: 'minimax-image',
+    name: 'U13-04 MiniMax 完整版',
+    apiKey: SECRET,
+    baseUrl: base('empty'),
+    timeoutMs: 5000,
+  })
+  ok(minimaxPrepared.ok === true, 'MiniMax 连接成功')
+  ok(minimaxPrepared.supportedKinds.length === 1 && minimaxPrepared.supportedKinds[0] === 'image',
+    'MiniMax 只允许图片模型', minimaxPrepared.supportedKinds.join(','))
+  ok(minimaxPrepared.models.every((m) => m.kind === 'image')
+    && minimaxPrepared.models.some((m) => m.source === 'preset' && m.modelId === 'MiniMax-H3-Image'),
+  'MiniMax 预设兜底只有图片')
+  const minimaxVideoError = await errorOf(() => appApi.providers.quickAddModel({
+    presetId: 'minimax-image',
+    providerId: minimaxPrepared.provider.id,
+    modelId: 'MiniMax-Hailuo-02',
+    kind: 'video',
+    source: 'manual',
+  }))
+  ok(minimaxVideoError?.code === 'providerVideoUnsupported', 'MiniMax 视频模型被明确拒绝',
+    minimaxVideoError?.code)
+  ok(/视频生成/.test(minimaxVideoError?.message ?? ''), '拒绝原因说明未接入视频')
+
+  const prepareFail = await appApi.providers.quickPrepare({
+    presetId: 'aliyun-image',
+    name: 'U13-04 prepare 失败',
+    apiKey: SECRET,
+    baseUrl: base('bad'),
+    timeoutMs: 5000,
+  })
+  ok(prepareFail.ok === false && prepareFail.status === 'connection_failed', '连接失败返回 connection_failed')
+  ok(prepareFail.models.length === 0 && prepareFail.provider.modelCount === 0,
+    '连接失败不列模型、不添加模型')
+  ok(Boolean(prepareFail.reason) && !/\bHTTP\b|\b401\b/i.test(prepareFail.reason ?? ''),
+    '失败原因仍是一句人话', prepareFail.reason)
+
   // -------------------------------------------------------------------------
-  // ⑧ 界面 / IPC 静态断言
+  // ⑪ 界面 / IPC 静态断言
   // -------------------------------------------------------------------------
-  head('⑧ 界面：首屏卡片、高级折叠、编辑走高级表单、IPC 注册')
+  head('⑪ 界面：首屏卡片、高级折叠、模型选择、两阶段 IPC 注册')
   const quickUi = read(join(RENDERER, 'ProviderQuickAdd.tsx'))
   ok(/PROVIDER_PRESETS\.map/.test(quickUi) && /provider-preset-card/.test(quickUi),
     '首屏渲染预设卡片')
   ok(/step === 'pick'/.test(quickUi), '首屏是选择步骤')
+  ok(/step === 'models'/.test(quickUi) && /quickPrepare/.test(quickUi) && /quickAddModel/.test(quickUi),
+    '连接后进入模型选择并调用两阶段接口')
   ok(/<details[\s\S]*高级配置/.test(quickUi), '高级配置折叠存在')
   const advancedAt = quickUi.indexOf('高级配置（接口地址')
   ok(advancedAt >= 0, '高级配置折叠标题已去除服务商类型')
   ok(!/PROVIDER_TYPE_OPTIONS/.test(quickUi), '快速配置不再暴露技术适配器类型下拉')
   ok(/连接并获取模型/.test(quickUi), '主按钮文案正确')
-  ok(/用这个模型完成/.test(quickUi) && /no_model/.test(quickUi), '识别不到模型时可就地补模型 ID')
+  ok(/settings\.providerQuickAdd\.models\.kindLabel/.test(quickUi)
+    && /settings\.providerQuickAdd\.models\.manualOption/.test(quickUi)
+    && /supportedKinds/.test(quickUi)
+    && /manualModelId/.test(quickUi),
+  '模型选择支持图片 / 视频类型与手动填写模型 ID')
+  ok(/settings\.providerQuickAdd\.models\.unknownKindHint/.test(quickUi),
+    '服务商未返回类型时要求用户显式选择类型')
   const modelUi = read(join(RENDERER, 'ModelApiSettings.tsx'))
   ok(/ProviderQuickAdd/.test(modelUi), '设置页挂载快速配置')
   ok(/setQuickAddOpen\(true\)/.test(modelUi), '「添加服务商」打开快速配置')
@@ -338,9 +517,12 @@ try {
     '「添加服务商」不再直接打开完整表单')
   ok(/openAdvancedFromQuick/.test(modelUi) && /mode: 'edit'/.test(modelUi),
     '编辑已有服务商仍进入高级表单')
-  ok(/providers\.quickConnect/.test(quickUi), '界面调用 providers.quickConnect')
+  ok(/providers\.quickPrepare/.test(quickUi) && /providers\.quickAddModel/.test(quickUi),
+    '界面调用 providers.quickPrepare / quickAddModel')
   const handlers = read(join(SRC, 'main', 'handlers.ts'))
-  ok(/'providers\.quickConnect'/.test(handlers), 'IPC 已注册 providers.quickConnect')
+  ok(/'providers\.quickPrepare'/.test(handlers) && /'providers\.quickAddModel'/.test(handlers),
+    'IPC 已注册两阶段快速配置接口')
+  ok(/'providers\.quickConnect'/.test(handlers), '兼容的 quickConnect 入口仍保留')
   const presetsSource = read(join(SRC, 'shared', 'provider-presets.ts'))
   ok(presetsSource.includes('https://ark.cn-beijing.volces.com/api/v3'), '豆包地址写在预设注册表')
 } finally {

@@ -1,28 +1,30 @@
 /**
  * 「添加服务商」快速配置（UI-13）。
  *
- * 目标：默认三屏内完成 —— 选服务 → 填 接口密钥 → 连接并自动就绪。
+ * 目标：选服务 → 填接口密钥 → 连接并获取模型列表 → 选择图片 / 视频模型 → 添加并就绪。
  *   · 首屏只显示预设卡片（名称 / 说明 / 适用场景），不再先问协议类型；
  *   · 选中后只显示显示名称 + 接口密钥；
- *   · 高级项（类型 / 地址 / 认证 / 超时 / 请求头 / 手动模型 ID）收进「高级配置」折叠；
- *     能力编辑、校验、服务商默认模型入口在完整高级表单里；
- *   · 连接失败只显示一句人话原因；重试用同一个服务商，不重复新增；
+ *   · 高级项（地址 / 认证 / 超时 / 请求头）收进「高级配置」折叠；
+ *   · 连接成功后进入模型选择：远端模型列表优先，预设已知模型补缺兜底，最后可手动填写模型 ID；
+ *   · 远端 / 手填模型若无法确定类型，必须由用户显式选择图片或视频，不按名称猜；
+ *   · 添加后做能力自检，并分别设置默认图片 / 默认视频模型（各自只在为空时写入）；
  *   · 自定义预设直接进入完整高级表单。
  *
- * 真正的「保存 → 测试 → 拉模型 → 兜底 → 添加模型 → 设默认」在主进程
- * `providers.quickConnect` 里完成，界面只负责收集最少的输入与展示结果。
- *
+ * 后端链路：`providers.quickPrepare`（连接并探测模型）+ `providers.quickAddModel`（添加所选模型）。
  * 兼容既有静态测试的旧文案索引（界面已迁移到 settings.providerQuickAdd.*）：
  * 连接并获取模型 / 用这个模型完成 / 快速配置服务商
+ * 高级配置（接口地址 / 认证方式 / 超时 / 请求头 / 手动模型编号）
  * 预设名称 / 说明 / 适用场景 / docsHint 来自 @shared/provider-presets 的业务数据，不在此翻译。
  */
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   AuthTypeView,
-  ProviderQuickConnectInput,
-  ProviderQuickConnectResult,
+  ModelKindView,
+  ProviderQuickAddModelResult,
+  ProviderQuickPrepareInput,
+  ProviderQuickPrepareResult,
   ProviderTypeView,
   ProviderView,
 } from '@shared/ipc-contract'
@@ -50,7 +52,7 @@ export interface QuickAdvancedSeed {
   provider: ProviderView | null
 }
 
-type Step = 'pick' | 'form' | 'result'
+type Step = 'pick' | 'form' | 'models' | 'result'
 
 function defaultTimeout(): number {
   return 120_000
@@ -89,16 +91,18 @@ export default function ProviderQuickAdd({
   const [authType, setAuthType] = useState<AuthTypeView>('bearer')
   const [timeoutMs, setTimeoutMs] = useState(defaultTimeout())
   const [headersText, setHeadersText] = useState('')
-  const [manualModelId, setManualModelId] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<ProviderQuickConnectResult | null>(null)
-  const [retryProviderId, setRetryProviderId] = useState<string | null>(null)
+  const [prepared, setPrepared] = useState<ProviderQuickPrepareResult | null>(null)
+  const [added, setAdded] = useState<ProviderQuickAddModelResult | null>(null)
+  const [selectedKey, setSelectedKey] = useState('')
+  const [kind, setKind] = useState<ModelKindView | ''>('')
+  const [manualModelId, setManualModelId] = useState('')
 
   const preset = presetId ? getProviderPreset(presetId) : null
   /**
    * A-04：只登记快速配置表单里的未保存输入。
-   * 预设选择页 / 已提交的结果页不算草稿；连接失败后补的模型 ID 在结果页也不属于保存草稿。
+   * 预设选择页 / 模型选择页 / 已提交的结果页不算草稿。
    */
   const quickBaseline = {
     name: preset ? presetText(preset, 'defaultName') : '',
@@ -108,7 +112,6 @@ export default function ProviderQuickAdd({
     authType: preset?.authType ?? 'bearer',
     timeoutMs: defaultTimeout(),
     headersText: '',
-    manualModelId: '',
   }
   const quickDraft = {
     name,
@@ -118,13 +121,34 @@ export default function ProviderQuickAdd({
     authType,
     timeoutMs,
     headersText,
-    manualModelId,
   }
   useUnsavedChanges(
     'providerQuickAdd',
     step === 'form' && fieldsDirty(quickBaseline, quickDraft),
     t('settings.providerQuickAdd.unsaved'),
   )
+
+  const modelOptions = prepared?.models ?? []
+  const manualSelected = selectedKey === 'manual'
+  const selectedOption = useMemo(
+    () => modelOptions.find((option) => `${option.source}:${option.modelId}` === selectedKey) ?? null,
+    [modelOptions, selectedKey],
+  )
+  const chosenModelId = manualSelected ? manualModelId.trim() : (selectedOption?.modelId ?? '')
+  const remoteCount = modelOptions.filter((option) => option.source === 'remote').length
+  const kindLocked = !manualSelected && selectedOption?.kind !== null && selectedOption?.kind !== undefined
+  const canAdd = Boolean(kind) && chosenModelId.length > 0
+
+  function kindLabel(value: ModelKindView | null): string {
+    if (value === 'image') return t('settings.providerQuickAdd.models.kindImage')
+    if (value === 'video') return t('settings.providerQuickAdd.models.kindVideo')
+    return t('settings.providerQuickAdd.models.unknownKind')
+  }
+
+  /** 只有一种可添加类型时才自动选中；可选图片 / 视频时让用户显式选择 */
+  function initialKind(p: ProviderQuickPrepareResult): ModelKindView | '' {
+    return p.supportedKinds.length === 1 ? (p.supportedKinds[0] ?? '') : ''
+  }
 
   function resetFor(p: ProviderPreset): void {
     setPresetId(p.id)
@@ -138,8 +162,10 @@ export default function ProviderQuickAdd({
     setHeadersText('')
     setManualModelId('')
     setError(null)
-    setResult(null)
-    setRetryProviderId(null)
+    setPrepared(null)
+    setAdded(null)
+    setSelectedKey('')
+    setKind('')
   }
 
   function choosePreset(p: ProviderPreset): void {
@@ -179,21 +205,21 @@ export default function ProviderQuickAdd({
       preset,
       name,
       apiKey,
-      provider: result?.provider ?? null,
+      provider: added?.provider ?? prepared?.provider ?? null,
     })
   }
 
-    async function connect(providerId?: string): Promise<void> {
-      if (!preset) return
-      if (authType === 'bearer' && /[\s\u200B-\u200D\uFEFF]/.test(apiKey)) {
-        setError(t('settings.providerQuickAdd.errors.keyInvalidChars'))
-        return
-      }
-      setBusy(true)
+  async function connect(providerId?: string): Promise<void> {
+    if (!preset) return
+    if (authType === 'bearer' && /[\s\u200B-\u200D\uFEFF]/.test(apiKey)) {
+      setError(t('settings.providerQuickAdd.errors.keyInvalidChars'))
+      return
+    }
+    setBusy(true)
     setError(null)
     try {
       const headers = parseHeaderLines(headersText)
-      const input: ProviderQuickConnectInput = {
+      const input: ProviderQuickPrepareInput = {
         presetId: preset.id,
         name: name.trim() || presetText(preset, 'defaultName'),
         type,
@@ -203,11 +229,57 @@ export default function ProviderQuickAdd({
         ...(providerId ? { providerId } : {}),
         ...(authType === 'bearer' && apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
         ...(headers ? { extraHeaders: headers } : {}),
-        ...(manualModelId.trim() ? { manualModelId: manualModelId.trim() } : {}),
       }
-      const r = await window.api.cmd('providers.quickConnect', input)
-      setResult(r)
-      setRetryProviderId(r.provider.id)
+      const r = await window.api.cmd('providers.quickPrepare', input)
+      setPrepared(r)
+      setAdded(null)
+      setSelectedKey('')
+      setKind(initialKind(r))
+      setManualModelId('')
+      setStep(r.ok ? 'models' : 'result')
+      await onSaved()
+    } catch (e) {
+      setError(errText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function chooseModel(value: string): void {
+    setSelectedKey(value)
+    if (!prepared) return
+    if (value === 'manual') {
+      setKind(initialKind(prepared))
+      return
+    }
+    const option = prepared.models.find((item) => `${item.source}:${item.modelId}` === value)
+    if (option?.kind && prepared.supportedKinds.includes(option.kind)) {
+      setKind(option.kind)
+    } else if (prepared.supportedKinds.length === 1) {
+      setKind(prepared.supportedKinds[0] ?? '')
+    } else {
+      setKind('')
+    }
+  }
+
+  async function addSelectedModel(): Promise<void> {
+    if (!preset || !prepared?.ok || !kind) return
+    if (!chosenModelId) {
+      setError(t('settings.providerQuickAdd.models.manualRequired'))
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await window.api.cmd('providers.quickAddModel', {
+        presetId: preset.id,
+        providerId: prepared.provider.id,
+        modelId: chosenModelId,
+        kind,
+        ...(selectedOption?.displayName ? { displayName: selectedOption.displayName } : {}),
+        source: manualSelected ? 'manual' : (selectedOption?.source ?? 'manual'),
+      })
+      setAdded(result)
       setStep('result')
       await onSaved()
     } catch (e) {
@@ -217,13 +289,39 @@ export default function ProviderQuickAdd({
     }
   }
 
+  function continueAdding(): void {
+    if (!added?.model) {
+      setStep('models')
+      setAdded(null)
+      setError(null)
+      return
+    }
+    const addedId = added.model.modelId
+    setPrepared((prev) => prev
+      ? {
+        ...prev,
+        models: prev.models.map((model) => (model.modelId === addedId
+          ? { ...model, configured: true }
+          : model)),
+      }
+      : prev)
+    setAdded(null)
+    setSelectedKey('')
+    setKind(prepared ? initialKind(prepared) : '')
+    setManualModelId('')
+    setError(null)
+    setStep('models')
+  }
+
   const title = step === 'pick'
     ? t('settings.providerQuickAdd.title.add')
     : step === 'form'
       ? t('settings.providerQuickAdd.title.form', { name: preset?.name ?? '' })
-      : result?.ok
-        ? t('settings.providerQuickAdd.title.done')
-        : t('settings.providerQuickAdd.title.incomplete')
+      : step === 'models'
+        ? t('settings.providerQuickAdd.title.models')
+        : added?.ok
+          ? t('settings.providerQuickAdd.title.done')
+          : t('settings.providerQuickAdd.title.incomplete')
 
   const footer = step === 'pick' ? (
     <Button onClick={onClose} disabled={busy}>{t('settings.providerQuickAdd.common.cancel')}</Button>
@@ -232,6 +330,18 @@ export default function ProviderQuickAdd({
       <Button onClick={onClose} disabled={busy}>{t('settings.providerQuickAdd.common.cancel')}</Button>
       <Button variant="primary" loading={busy} onClick={() => void connect()}>
         {t('settings.providerQuickAdd.action.connect')}
+      </Button>
+    </>
+  ) : step === 'models' ? (
+    <>
+      <Button onClick={onClose} disabled={busy}>{t('settings.providerQuickAdd.common.cancel')}</Button>
+      <Button
+        variant="primary"
+        loading={busy}
+        disabled={!canAdd}
+        onClick={() => void addSelectedModel()}
+      >
+        {t('settings.providerQuickAdd.action.addModel')}
       </Button>
     </>
   ) : (
@@ -298,27 +408,27 @@ export default function ProviderQuickAdd({
 
           {authType === 'bearer' && (
             <FormField
-                label={t('settings.providerQuickAdd.form.keyLabel')}
-                htmlFor="quick-provider-api-key"
-                className="st-field"
-                hint={(
-                  <>
-                    {t('settings.providerQuickAdd.form.keyHint')}
-                    {authType === 'bearer' && preset.docsUrl && (
-                      <>
-                        {' '}
-                        <a
-                          className="settings-link"
-                          href={preset.docsUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {t('settings.providerQuickAdd.form.getKey')}
-                        </a>
-                      </>
-                    )}
-                  </>
-                )}
+              label={t('settings.providerQuickAdd.form.keyLabel')}
+              htmlFor="quick-provider-api-key"
+              className="st-field"
+              hint={(
+                <>
+                  {t('settings.providerQuickAdd.form.keyHint')}
+                  {authType === 'bearer' && preset.docsUrl && (
+                    <>
+                      {' '}
+                      <a
+                        className="settings-link"
+                        href={preset.docsUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {t('settings.providerQuickAdd.form.getKey')}
+                      </a>
+                    </>
+                  )}
+                </>
+              )}
             >
               <TextInput
                 id="quick-provider-api-key"
@@ -384,18 +494,6 @@ export default function ProviderQuickAdd({
                   />
                 </FormField>
                 <FormField
-                  label={t('settings.providerQuickAdd.form.manualModelId')}
-                  className="st-field"
-                  hint={t('settings.providerQuickAdd.form.manualModelHint')}
-                >
-                  <TextInput
-                    className="st-mono"
-                    value={manualModelId}
-                    onChange={(e) => setManualModelId(e.target.value)}
-                    placeholder={t('settings.providerQuickAdd.form.manualModelPlaceholder')}
-                  />
-                </FormField>
-                <FormField
                   label={t('settings.providerQuickAdd.form.headers')}
                   className="st-field wide"
                   hint={t('settings.providerQuickAdd.form.headersHint')}
@@ -422,129 +520,261 @@ export default function ProviderQuickAdd({
         </>
       )}
 
-      {step === 'result' && result && (
+      {step === 'models' && preset && prepared?.ok && (
         <>
-          <div
-            className={`st-banner ${result.ok ? 'good' : result.status === 'no_model' ? 'warn' : 'bad'}`}
-            role="status"
-          >
-              {result.ok ? result.message : result.reason}
-            </div>
-            {result.ok && (
-              <p className="st-hint">
-                {t('settings.providerQuickAdd.result.connectedSummary', {
-                  count: result.provider.modelCount,
-                })}
-              </p>
-            )}
-
-            <div className="st-card">
-            <div className="st-card-head">
-              <div className="st-card-title">{result.provider.name}</div>
-              <span className="st-tag">{result.provider.typeLabel}</span>
-              <span className={`st-tag ${result.connection.ok ? 'ok' : 'bad'}`}>
-                {result.connection.ok
-                  ? t('settings.providerQuickAdd.result.connectionOk')
-                  : t('settings.providerQuickAdd.result.connectionFailed')}
-              </span>
-            </div>
-            <div className="st-row">
-              <span className="st-row-label">{t('settings.providerQuickAdd.result.connectionStatus')}</span>
-              <span className="st-value">
-                {result.connection.ok
-                  ? `${result.connection.categoryLabel} · ${result.connection.latencyMs}ms`
-                  : result.connection.categoryLabel}
-              </span>
-            </div>
-            <div className="st-row">
-              <span className="st-row-label">{t('settings.providerQuickAdd.result.addedModel')}</span>
-              <span className="st-value">
-                {result.model
-                  ? t('settings.providerQuickAdd.result.modelLabel', {
-                    displayName: result.model.displayName,
-                    modelId: result.model.modelId,
-                  })
-                  : t('settings.providerQuickAdd.result.noImageModel')}
-              </span>
-            </div>
-            <div className="st-row">
-              <span className="st-row-label">{t('settings.providerQuickAdd.result.defaultImageModel')}</span>
-              <span className="st-value">
-                {result.defaultModel
-                  ? result.defaultChanged
-                    ? t('settings.providerQuickAdd.result.setAsDefault', {
-                      name: result.model?.displayName ?? result.defaultModel.modelId,
-                    })
-                    : t('settings.providerQuickAdd.result.keepDefault', {
-                      modelId: result.defaultModel.modelId,
-                    })
-                  : t('settings.providerQuickAdd.result.notSet')}
-              </span>
-            </div>
-            <p className="st-hint">
-              {t('settings.providerQuickAdd.result.keyHint')}
-            </p>
+          <div className="st-banner good" role="status">
+            {prepared.message}
           </div>
+          <p className="st-card-sub">
+            {t('settings.providerQuickAdd.models.intro')}
+          </p>
 
-          {result.status === 'connection_failed' && (
-            <div className="st-row">
-              <Button
-                variant="primary"
-                loading={busy}
-                onClick={() => void connect(retryProviderId ?? result.provider.id)}
-              >
-                {t('settings.providerQuickAdd.result.retry')}
-              </Button>
-              <Button onClick={openAdvanced} disabled={busy}>{t('settings.providerQuickAdd.result.changeUrl')}</Button>
-            </div>
+          {prepared.models.length === 0 && (
+            <p className="st-hint">
+              {t('settings.providerQuickAdd.models.none')} {t('settings.providerQuickAdd.models.noneHint')}
+            </p>
+          )}
+          {prepared.models.length > 0 && remoteCount === 0 && (
+            <p className="st-hint">
+              {t('settings.providerQuickAdd.models.presetFallbackHint')}
+            </p>
           )}
 
-          {result.status === 'no_model' && (
+          <FormField label={t('settings.providerQuickAdd.models.modelLabel')} required className="st-field">
+            <Select
+              value={selectedKey}
+              placeholder={t('settings.providerQuickAdd.models.modelPlaceholder')}
+              options={[
+                ...prepared.models.map((option) => ({
+                  value: `${option.source}:${option.modelId}`,
+                  label: [
+                    option.displayName !== option.modelId
+                      ? `${option.displayName} — ${option.modelId}`
+                      : option.modelId,
+                    kindLabel(option.kind),
+                    option.source === 'preset'
+                      ? t('settings.providerQuickAdd.models.presetTag')
+                      : '',
+                    option.configured
+                      ? t('settings.providerQuickAdd.models.configuredTag')
+                      : '',
+                  ].filter(Boolean).join(' · '),
+                })),
+                { value: 'manual', label: t('settings.providerQuickAdd.models.manualOption') },
+              ]}
+              onChange={(e) => chooseModel(e.target.value)}
+            />
+          </FormField>
+
+          {manualSelected && (
+            <FormField label={t('settings.providerQuickAdd.models.manualLabel')} required className="st-field">
+              <TextInput
+                className="st-mono"
+                value={manualModelId}
+                onChange={(e) => setManualModelId(e.target.value)}
+                placeholder={t('settings.providerQuickAdd.models.manualPlaceholder')}
+                autoFocus
+              />
+            </FormField>
+          )}
+
+          <FormField
+            label={t('settings.providerQuickAdd.models.kindLabel')}
+            required
+            className="st-field"
+            hint={selectedOption?.kind === null || manualSelected
+              ? t('settings.providerQuickAdd.models.unknownKindHint')
+              : undefined}
+          >
+            <Select
+              value={kind}
+              placeholder={t('settings.providerQuickAdd.models.kindPlaceholder')}
+              disabled={kindLocked || busy}
+              options={prepared.supportedKinds.map((value) => ({
+                value,
+                label: kindLabel(value),
+              }))}
+              onChange={(e) => setKind(e.target.value as ModelKindView)}
+            />
+          </FormField>
+
+          {!prepared.supportedKinds.includes('video') && (
+            <p className="st-hint">
+              {t('settings.providerQuickAdd.models.videoUnsupported')}
+            </p>
+          )}
+          {(manualSelected || selectedOption?.kind === null) && (
+            <p className="st-hint">
+              {t('settings.providerQuickAdd.models.unknownModelHint')}
+            </p>
+          )}
+        </>
+      )}
+
+      {step === 'result' && prepared && (
+        <>
+          {added ? (
             <>
-              <FormField
-                label={t('settings.providerQuickAdd.result.modelIdLabel')}
-                className="st-field"
-                hint={t('settings.providerQuickAdd.result.modelIdHint')}
+              <div
+                className={`st-banner ${added.ok ? 'good' : 'bad'}`}
+                role="status"
               >
-                <TextInput
-                  className="st-mono"
-                  value={manualModelId}
-                  onChange={(e) => setManualModelId(e.target.value)}
-                  placeholder={t('settings.providerQuickAdd.result.modelIdPlaceholder')}
-                />
-              </FormField>
+                {added.ok ? added.message : added.reason}
+              </div>
+              <p className="st-hint">
+                {t('settings.providerQuickAdd.result.connectedSummary', {
+                  count: prepared.models.length,
+                })}
+              </p>
+
+              <div className="st-card">
+                <div className="st-card-head">
+                  <div className="st-card-title">{added.provider.name}</div>
+                  <span className="st-tag">{added.provider.typeLabel}</span>
+                  <span className={`st-tag ${prepared.connection.ok ? 'ok' : 'bad'}`}>
+                    {prepared.connection.ok
+                      ? t('settings.providerQuickAdd.result.connectionOk')
+                      : t('settings.providerQuickAdd.result.connectionFailed')}
+                  </span>
+                </div>
+                <div className="st-row">
+                  <span className="st-row-label">{t('settings.providerQuickAdd.result.connectionStatus')}</span>
+                  <span className="st-value">
+                    {prepared.connection.ok
+                      ? `${prepared.connection.categoryLabel} · ${prepared.connection.latencyMs}ms`
+                      : prepared.connection.categoryLabel}
+                  </span>
+                </div>
+                {added.model && (
+                  <>
+                    <div className="st-row">
+                      <span className="st-row-label">{t('settings.providerQuickAdd.result.addedModel')}</span>
+                      <span className="st-value">
+                        {t('settings.providerQuickAdd.result.modelLabel', {
+                          displayName: added.model.displayName,
+                          modelId: added.model.modelId,
+                        })} · {kindLabel(added.model.kind)}
+                      </span>
+                    </div>
+                    <div className="st-row">
+                      <span className="st-row-label">{t('settings.providerQuickAdd.result.modelSource')}</span>
+                      <span className="st-value">
+                        {added.modelSource === 'remote'
+                          ? t('settings.providerQuickAdd.result.sourceRemote')
+                          : added.modelSource === 'preset'
+                            ? t('settings.providerQuickAdd.result.sourcePreset')
+                            : t('settings.providerQuickAdd.result.sourceManual')}
+                      </span>
+                    </div>
+                  </>
+                )}
+                <div className="st-row">
+                  <span className="st-row-label">{t('settings.providerQuickAdd.result.defaultImageModel')}</span>
+                  <span className="st-value">
+                    {added.defaults.image
+                      ? (added.model?.kind === 'image' && added.defaultChanged
+                        ? t('settings.providerQuickAdd.result.setAsDefault', {
+                          name: added.model.displayName,
+                        })
+                        : t('settings.providerQuickAdd.result.keepDefault', {
+                          modelId: added.defaults.image.modelId,
+                        }))
+                      : t('settings.providerQuickAdd.result.notSet')}
+                  </span>
+                </div>
+                <div className="st-row">
+                  <span className="st-row-label">{t('settings.providerQuickAdd.result.defaultVideoModel')}</span>
+                  <span className="st-value">
+                    {added.defaults.video
+                      ? (added.model?.kind === 'video' && added.defaultChanged
+                        ? t('settings.providerQuickAdd.result.setAsDefault', {
+                          name: added.model.displayName,
+                        })
+                        : t('settings.providerQuickAdd.result.keepDefault', {
+                          modelId: added.defaults.video.modelId,
+                        }))
+                      : t('settings.providerQuickAdd.result.notSet')}
+                  </span>
+                </div>
+                {added.ok && added.model && !added.added && (
+                  <p className="st-hint">{t('settings.providerQuickAdd.result.existingModel')}</p>
+                )}
+                {added.ok && added.needsCapabilityReview && (
+                  <p className="st-hint">{t('settings.providerQuickAdd.result.needsReview')}</p>
+                )}
+                <p className="st-hint">
+                  {t('settings.providerQuickAdd.result.keyHint')}
+                </p>
+              </div>
+
+              {!added.ok && (
+                <div className="st-row">
+                  <Button variant="primary" onClick={continueAdding} disabled={busy}>
+                    {t('settings.providerQuickAdd.result.retryAdd')}
+                  </Button>
+                  <Button onClick={openAdvanced} disabled={busy}>
+                    {t('settings.providerQuickAdd.result.openAdvanced')}
+                  </Button>
+                </div>
+              )}
+
+              {added.ok && (
+                <div className="st-row">
+                  <Button variant="primary" onClick={continueAdding} disabled={busy}>
+                    {t('settings.providerQuickAdd.result.continueAdd')}
+                  </Button>
+                  {added.model?.kind === 'image' && onOpenAssetGen && (
+                    <Button
+                      onClick={() => {
+                        onClose()
+                        onOpenAssetGen()
+                      }}
+                    >
+                      {t('settings.providerQuickAdd.result.goImageGen')}
+                    </Button>
+                  )}
+                  <Button onClick={openAdvanced} disabled={busy}>
+                    {t('settings.providerQuickAdd.result.openAdvanced')}
+                  </Button>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="st-banner bad" role="status">
+                {prepared.reason ?? prepared.message}
+              </div>
+
+              <div className="st-card">
+                <div className="st-card-head">
+                  <div className="st-card-title">{prepared.provider.name}</div>
+                  <span className="st-tag">{prepared.provider.typeLabel}</span>
+                  <span className="st-tag bad">
+                    {t('settings.providerQuickAdd.result.connectionFailed')}
+                  </span>
+                </div>
+                <div className="st-row">
+                  <span className="st-row-label">{t('settings.providerQuickAdd.result.connectionStatus')}</span>
+                  <span className="st-value">{prepared.connection.categoryLabel}</span>
+                </div>
+                <p className="st-hint">
+                  {t('settings.providerQuickAdd.result.keyHint')}
+                </p>
+              </div>
+
               <div className="st-row">
                 <Button
                   variant="primary"
                   loading={busy}
-                  disabled={!manualModelId.trim()}
-                  onClick={() => void connect(retryProviderId ?? result.provider.id)}
+                  onClick={() => void connect(prepared.provider.id)}
                 >
-                  {t('settings.providerQuickAdd.result.completeWithModel')}
+                  {t('settings.providerQuickAdd.result.retry')}
                 </Button>
                 <Button onClick={openAdvanced} disabled={busy}>
-                  {t('settings.providerQuickAdd.result.openAdvanced')}
+                  {t('settings.providerQuickAdd.result.changeUrl')}
                 </Button>
               </div>
             </>
-          )}
-
-          {result.ok && (
-            <div className="st-row">
-              {onOpenAssetGen ? (
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    onClose()
-                    onOpenAssetGen()
-                  }}
-                >
-                  {t('settings.providerQuickAdd.result.goImageGen')}
-                </Button>
-              ) : (
-                <span className="st-card-sub">{t('settings.providerQuickAdd.result.goImageGenHint')}</span>
-              )}
-            </div>
           )}
         </>
       )}
