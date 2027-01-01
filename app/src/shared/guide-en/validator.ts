@@ -6,23 +6,30 @@ Usage: python3 validate.py baseline.md episode01.md episode02.md ...
 File roles are detected from content: a file with a Project section is the baseline; shared sections without a Project section are treated as an asset supplement pack or as an episode cross-boundary violation; files without shared sections are treated as episodes (the episode number is read from TMP_EP_00N).
 Output: errors E (fail; must fix) / warnings W (recommended fixes), plus a summary count.
 """
-import os, re, sys, collections, math
+import os, re, sys, collections, math, unicodedata
+
+def normalize_punctuation(text):
+    """Accept common typographic / full-width input variants without changing the English contract."""
+    text = unicodedata.normalize("NFKC", text or "")
+    text = text.replace("\ufeff", "").replace("\u200b", "").replace("\u200c", "").replace("\u200d", "")
+    return (text.replace("\u2018", "'").replace("\u2019", "'")
+                .replace("\u201c", '"').replace("\u201d", '"'))
 
 def read_text(path):
     try:
         with open(path, encoding="utf-8-sig") as f:
-            return f.read()
+            return normalize_punctuation(f.read())
     except UnicodeDecodeError:
         pass
     try:
         with open(path, encoding="gbk") as f:
-            return f.read()
+            return normalize_punctuation(f.read())
     except UnicodeDecodeError:
         raise ValueError("not decodable as UTF-8 / GBK text") from None
 
-FIELD = re.compile(r"^([a-z][a-z_0-9]*): ?(.*)$")
-HEAD = re.compile(r"^### (TMP_[A-Z0-9_]+)$")
-SECTION = re.compile(r"^## (.+)$")
+FIELD = re.compile(r"^([a-z][a-z_0-9]*)\s*:\s*(.*)$")
+HEAD = re.compile(r"^###\s+(TMP_[A-Z0-9_]+)$")
+SECTION = re.compile(r"^##\s+(.+)$")
 CAMS = {"Empty shot","Camera 1 Front","Camera 2 Front-left","Camera 3 Front-right","Camera 4 Left","Camera 5 Right",
         "Camera 6 Rear-left","Camera 7 Rear-right","Camera 8 High angle","Camera 9 Low angle"}
 CAM_ANGLE_WORDS = {"Eye-level","Slightly high angle","High angle","Slightly low angle","Low angle","Rear three-quarter view","Over-the-shoulder","Point of view (POV)"}

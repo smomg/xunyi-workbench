@@ -34,7 +34,8 @@ const TS = new Date().toISOString().replace(/[:.]/g, '-')
 const ROOT = join(process.cwd(), '.cache', `guide-en-import-${TS}`)
 const ROOT_WB = join(process.cwd(), '.cache', `guide-en-storyboard-${TS}`)
 const ROOT_TEMPLATES = join(process.cwd(), '.cache', `guide-en-templates-${TS}`)
-const roots = [ROOT, ROOT_WB, ROOT_TEMPLATES]
+const ROOT_PUNCT = join(process.cwd(), '.cache', `guide-en-punctuation-${TS}`)
+const roots = [ROOT, ROOT_WB, ROOT_TEMPLATES, ROOT_PUNCT]
 
 const ENGLISH_MD = `# English Guide baseline
 
@@ -466,6 +467,45 @@ try {
   `created=${templateEpisodeCommit.created} total=${templateEpisodePreview.summary.total}`)
   ok(!templateEpisodeCommit.details.some((d) => d.objectType === 'Episode'),
     '模板中的 Pattern B 附录不会被当作分集导入')
+
+  head('⑧ 中英文标点 / 全角符号 / 编码边界')
+  const punctuatedMd = '\uFEFF' + ENGLISH_MD
+    .replace(
+      'appearance: Short black hair, grey coat.',
+      [
+        'appearance: Short black hair, grey coat.',
+        'clothing: grey coat',
+        'visual_prompt: Hair: short black hair',
+        'Face: narrow face',
+        'Clothing: grey coat',
+      ].join('\n'),
+    )
+    .replace(/^([A-Za-z_][\w-]*):/gm, '$1 :')
+    .replace(/ :/g, ' :\t')
+    .replace(/:/g, '：')
+    .replace(/\r?\n/g, '\r\n')
+  const punctuatedDoc = parseMarkdown(punctuatedMd)
+  const punctuationCharacter = objOf(punctuatedDoc, 'Character', 'TMP_CHARACTER_001')
+  const punctuationPrompt = String(punctuationCharacter?.fields.visual_prompt ?? '')
+  ok(punctuationCharacter && punctuationPrompt.includes('Hair') && punctuationPrompt.includes('Face')
+    && punctuationPrompt.includes('Clothing') && punctuationCharacter.fields.clothing === 'grey coat',
+  '全角冒号、字段前后空白和 visual_prompt 标签均能被解析',
+  punctuationPrompt.split('\n').length + ' lines')
+  const punctuationShot = objOf(punctuatedDoc, 'Shot', 'TMP_SHOT_001')
+  ok(punctuationShot?.fields.shot_size === '全景'
+    && punctuationShot?.fields.camera_angle === '略俯'
+    && punctuationShot?.fields.camera_movement === '推进',
+  'CRLF / BOM / 全角冒号 / 制表符下的英文枚举仍正确归一')
+  await appApi.project.create({ root: ROOT_PUNCT, name: 'English Guide 标点边界自检' })
+  const punctuatedPath = join(ROOT_PUNCT, 'punctuated.md')
+  writeFileSync(punctuatedPath, punctuatedMd, 'utf8')
+  const punctuationPreview = await appApi.docImport.preview({
+    root: ROOT_PUNCT,
+    filePath: punctuatedPath,
+  })
+  ok(punctuationPreview.summary.error === 0,
+    '带 BOM / CRLF / 全角标点的英文 Markdown 可预览',
+    JSON.stringify(punctuationPreview.summary))
 } catch (err) {
   fail++
   fails.push('未捕获异常')

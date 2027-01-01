@@ -144,6 +144,31 @@ try {
   })
   ok(merged.status === 1 && String(merged.stdout).includes('no scene-merge registration'),
     'Merged 地点缺少合并登记会报 R-57 错误', `exit ${merged.status}`)
+
+  head('⑥ 标点 / 全角符号 / 编码兼容')
+  const typographic = (text) => '\uFEFF' + text
+    .replace(/^([a-z_][a-z_0-9]*):/gm, '$1 :')
+    .replace(/ :/g, ' :\t')
+    .replace(/:/g, '：')
+    .replace(/'/g, '’')
+    .replace(/\|/g, '｜')
+    .replace(/\r?\n/g, '\r\n')
+  const punctuationBasePath = join(tmp, 'punctuation-baseline.md')
+  const punctuationEpisodePath = join(tmp, 'punctuation-episode.md')
+  writeFileSync(punctuationBasePath, typographic(String(en[3].data)))
+  writeFileSync(punctuationEpisodePath, typographic(String(en[4].data)))
+  const punctuationRun = spawnSync('python', [
+    join(tmp, 'validate.py'),
+    punctuationBasePath,
+    punctuationEpisodePath,
+  ], {
+    encoding: 'utf8',
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+  })
+  const punctuationOut = String(punctuationRun.stdout ?? '')
+  ok(punctuationRun.status === 0 && punctuationOut.includes('0 error(s), 0 warning(s)'),
+    'BOM / CRLF / 全角冒号 / 全角竖线 / 弯引号 / 制表符下仍可校验',
+    `exit ${punctuationRun.status}`)
 } catch (e) {
   fails.push('未捕获异常')
   console.log(`\n  ❌ 未捕获异常：${e?.stack ?? e}`)
