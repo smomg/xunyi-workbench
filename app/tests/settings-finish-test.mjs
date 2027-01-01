@@ -258,6 +258,16 @@ try {
   const aboutUi = read('AboutSettings.tsx')
   ok(/<details className="st-advanced">[\s\S]{0,200}settings\.about\.thirdParty\.components/.test(aboutUi),
     '关于页第三方组件列表默认折叠')
+  ok(/<details className="st-advanced">[\s\S]{0,160}settings\.about\.advanced/.test(aboutUi)
+    && /settings\.about\.updateUrl\.label/.test(aboutUi),
+  '关于页更新服务地址收进高级设置折叠区')
+  const diagnosticsUi = read('LogDiagnosticsSettings.tsx')
+  ok(/<details className="st-advanced">[\s\S]{0,200}settings\.diagnostics\.viewer\.title/.test(diagnosticsUi),
+    '日志与诊断页日志查看器默认折叠，概览和操作用途优先')
+  const shellStyles = read('shell.css')
+  ok(/@media \(max-width: 900px\)[\s\S]{0,260}\.settings-layout[\s\S]{0,160}grid-template-columns:\s*minmax\(0,\s*1fr\)/
+    .test(shellStyles),
+  '窄窗口下设置页导航和内容改为单列布局')
 } catch (err) {
   fails.push('未捕获异常')
   console.error('\n❌ 未捕获异常：', err)

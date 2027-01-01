@@ -268,11 +268,10 @@ export default function LogDiagnosticsSettings(): React.JSX.Element {
         </Card>
       </section>
 
-      <section className="settings-section">
-        <div className="settings-section-head">
-          <h2 className="settings-section-title">{t('settings.diagnostics.viewer.title')}</h2>
-          <span className="st-card-sub">{t('settings.diagnostics.viewer.subtitle')}</span>
-        </div>
+      <details className="st-advanced">
+        <summary>{t('settings.diagnostics.viewer.title')}</summary>
+        <div className="st-advanced-body">
+        <p className="st-hint" style={{ marginTop: 0 }}>{t('settings.diagnostics.viewer.subtitle')}</p>
         <Card>
           <div className="st-row">
             <span className="st-row-label">{t('settings.diagnostics.viewer.level')}</span>
@@ -352,7 +351,8 @@ export default function LogDiagnosticsSettings(): React.JSX.Element {
             </div>
           )}
         </Card>
-      </section>
+        </div>
+      </details>
 
       {exportAsk && (
         <Dialog

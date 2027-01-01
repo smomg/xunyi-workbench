@@ -903,7 +903,8 @@
         "components": "Third-party components",
         "license": "License",
         "source": "Text source"
-      }
+      },
+      "advanced": "Advanced settings"
     },
     "backupPicker": {
       "title": "Choose backup project",

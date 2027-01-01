@@ -903,7 +903,8 @@
         "components": "第三方组件",
         "license": "许可",
         "source": "文本来源"
-      }
+      },
+      "advanced": "高级设置"
     },
     "backupPicker": {
       "title": "选择备份项目",

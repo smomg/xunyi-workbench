@@ -175,28 +175,33 @@ export default function AboutSettings(): React.JSX.Element {
             </p>
           )}
           {/* U14-07：未配置更新服务时给出配置入口，而不是只能手改 JSON */}
-          <div className="st-sep" />
-          <FormField
-            label={t('settings.about.updateUrl.label')}
-            htmlFor="about-update-url"
-            hint={t('settings.about.updateUrl.hint')}
-          >
-            <div className="st-row" style={{ justifyContent: 'center' }}>
-              <TextInput
-                id="about-update-url"
-                className="st-mono"
-                style={{ maxWidth: 420 }}
-                value={updateUrl}
-                disabled={savingUrl}
-                placeholder={t('settings.about.updateUrl.placeholder')}
-                onChange={(e) => setUpdateUrl(e.target.value)}
-              />
-              <Button size="sm" loading={savingUrl} onClick={() => void saveUpdateUrl()}>
-                {t('settings.about.updateUrl.save')}
-              </Button>
-            </div>
-          </FormField>
           <p className="st-hint">{t('settings.about.updatePolicy')}</p>
+          <div className="st-sep" />
+          <details className="st-advanced">
+            <summary>{t('settings.about.advanced')}</summary>
+            <div className="st-advanced-body">
+              <FormField
+                label={t('settings.about.updateUrl.label')}
+                htmlFor="about-update-url"
+                hint={t('settings.about.updateUrl.hint')}
+              >
+                <div className="st-row" style={{ justifyContent: 'center' }}>
+                  <TextInput
+                    id="about-update-url"
+                    className="st-mono"
+                    style={{ maxWidth: 420 }}
+                    value={updateUrl}
+                    disabled={savingUrl}
+                    placeholder={t('settings.about.updateUrl.placeholder')}
+                    onChange={(e) => setUpdateUrl(e.target.value)}
+                  />
+                  <Button size="sm" loading={savingUrl} onClick={() => void saveUpdateUrl()}>
+                    {t('settings.about.updateUrl.save')}
+                  </Button>
+                </div>
+              </FormField>
+            </div>
+          </details>
           <div className="st-sep" />
           <p className="st-hint" style={{ margin: 0 }}>
             {t('settings.about.licensesPrefix', { note: about.licensesNote })}
