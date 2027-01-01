@@ -38,7 +38,9 @@ The interface supports **Simplified Chinese** and **English**. By default it fol
 
 The **Organize creative documents** action in Docs Management exports a downloadable Guide Package. It is neither a runtime file nor the final material to import. It is a set of instructions and conventions for an **external AI** (for example, a free chat model): it tells the AI how to turn a raw script into Markdown that the workbench can import reliably, using consistent fields, IDs, and section rules.
 
-The package follows the interface language: Simplified Chinese produces the Chinese package, while English produces the English filenames and English content listed below. Schema field names, enum values, and Chinese literals required by the validator remain unchanged so results generated from the English instructions can still be imported directly.
+The package follows the interface language: Simplified Chinese produces the Chinese package, while English produces a fully English package with the filenames `README.md`, `01_organizing_instructions.md`, `02_field_contract.md`, `03_shared_baseline_template.md`, `04_episode_template.md`, and `validate.py`. The English package uses English instructions, templates, examples, field enums, record markers, validator rules, and validator messages throughout; it contains no mixed Chinese data contract.
+
+When an English Markdown file is imported, the workbench normalizes English shot sizes, camera angles, camera movements, times of day, and interior/exterior values to the internal canonical values, and recognizes English photo-prop and no-person markers. Results generated from the English Guide Package can therefore be imported directly. The Chinese Guide Package, legacy Chinese Markdown, and existing Chinese data remain compatible.
 
 ### Why a Guide Package?
 
@@ -145,7 +147,7 @@ For source development, run `pnpm run prepare:ffmpeg` to prepare `app/vendor/ffm
 cd app
 pnpm typecheck
 pnpm test:api
-pnpm test:acceptance     # 105 test scripts, about 1–2 minutes
+pnpm test:acceptance     # 106 test scripts, about 1–2 minutes
 pnpm run check           # full run: typecheck + smoke tests + build + acceptance + smoke + web:smoke
 ```
 
@@ -164,7 +166,7 @@ app/
   src/preload/      Preload script
   src/renderer/     React interface
   src/shared/       Shared contracts and the Guide Package (README / 01 / 02 / templates / validate.py), plus English guide package sources
-  tests/            105 Node acceptance and edge-case tests
+  tests/            106 Node acceptance and edge-case tests
   scripts/          Smoke tests, build helpers, prepare-ffmpeg, etc.
 examples/           Example project (E14-D “雨夜来信” / Letters on a Rainy Night: Markdown / JSON / Excel versions)
 design/logo/        Brand logo (SVG source + 1024 PNG)

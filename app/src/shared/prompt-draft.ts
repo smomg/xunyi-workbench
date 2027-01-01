@@ -275,18 +275,28 @@ const SHOT_SIZE_EN: Record<string, string> = {
 
 const CAMERA_ANGLE_EN: Record<string, string> = {
   平视: 'Eye-level',
+  略俯: 'Slightly high angle',
   俯视: 'High angle',
+  略仰: 'Slightly low angle',
   仰视: 'Low angle',
+  侧后方: 'Rear three-quarter view',
+  越肩: 'Over-the-shoulder',
+  主观视角: 'Point of view (POV)',
   斜视: 'Dutch angle',
 }
 
 const CAMERA_MOVEMENT_EN: Record<string, string> = {
   固定: 'Static',
-  推进: 'Push in',
-  拉远: 'Pull out',
   横移: 'Lateral track',
+  推进: 'Push in',
+  后拉: 'Pull out',
+  拉远: 'Pull out',
+  手持: 'Handheld',
+  摇: 'Pan',
+  升降: 'Crane up/down',
   跟拍: 'Tracking shot',
   摇镜: 'Pan',
+  变焦: 'Zoom',
   环绕: 'Orbit',
 }
 

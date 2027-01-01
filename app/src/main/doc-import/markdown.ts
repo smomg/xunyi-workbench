@@ -34,6 +34,16 @@ import mainI18n from '../i18n.ts'
 
 const DEFAULT_PROJECT_ID = 'PROJECT_001'
 
+/**
+ * 英文规范包在 visual_prompt 内用 `Hair:` / `Lighting:` 这类独立行列出细项。
+ * 这些行在 Markdown 字段语法里看起来像新字段，实际必须继续属于 visual_prompt；
+ * 否则会截断视觉提示词，甚至覆盖对象本身的 clothing / lighting 字段。
+ */
+const VISUAL_PROMPT_LABELS = new Set([
+  'hair', 'face', 'gaze', 'temperament', 'build', 'clothing', 'accessories',
+  'materials', 'furnishings', 'lighting', 'atmosphere', 'scale', 'viewpoint', 'consistency',
+])
+
 const TYPE_NAMES: Record<string, DocObjectType> = {
   project: 'Project',
   episode: 'Episode',
@@ -54,6 +64,8 @@ const TYPE_NAMES: Record<string, DocObjectType> = {
   shots: 'Shot',
   prompt: 'Prompt',
   prompts: 'Prompt',
+  shotprompt: 'Prompt',
+  shotprompts: 'Prompt',
   relationship: 'Relationship',
   relationships: 'Relationship',
   issue: 'Issue',
@@ -309,6 +321,12 @@ export function parseMarkdown(text: string): ExchangeDoc {
     const field = /^([A-Za-z_][\w-]*)\s*[:：]\s*(.*)$/.exec(trimmed)
     if (field && current) {
       const key = field[1]
+      // 英文 visual_prompt 的细项标签：留在 visual_prompt 内，不当作新字段。
+      if (lastKey === 'visual_prompt' && VISUAL_PROMPT_LABELS.has(key.toLowerCase())) {
+        const cur = String(current.fields[lastKey] ?? '')
+        current.fields[lastKey] = cur ? `${cur}\n${trimmed}` : trimmed
+        continue
+      }
       lastKey = key
       current.fields[key] = field[2].trim()
       continue

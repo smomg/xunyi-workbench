@@ -8,6 +8,7 @@
 
 import type { DocCategory } from '@shared/ipc-contract'
 import mainI18n from '../i18n.ts'
+import { guideEnumDisplayValue } from '../doc-import/guide-en-values.ts'
 
 function tr(key: string): string {
   return mainI18n.t(key as never) as string
@@ -271,6 +272,15 @@ export function importModeLabel(value: string): string {
 export function summaryLabel(key: string): string {
   const path = `docLabels.summary.${key}`
   return mainI18n.exists(path) ? tr(path) : key
+}
+
+/**
+ * 枚举显示：英文界面把已入库的中文规范枚举（景别 / 机位 / 运镜 / 时间 / 内外景）
+ * 显示成英文；中文默认与未知值原样返回。
+ */
+export function guideEnumLabel(field: string, value: string | null | undefined): string {
+  const raw = value ?? ''
+  return guideEnumDisplayValue(field, raw, mainI18n.language)
 }
 
 /** 对象类型列表行的「类型」列：能更具体就具体，否则用对象名 */

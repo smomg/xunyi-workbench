@@ -15,6 +15,7 @@ import {
   RELATION_KIND_LABEL,
   cut,
   formatLabel,
+  guideEnumLabel,
   importStatusLabel,
   issueStatusLabel,
   objectTypeLabel,
@@ -177,7 +178,7 @@ function shotRows(db: DatabaseSync): DocListRow[] {
     const desc = cut(text(r.shot_description), 30)
     return {
       id: text(r.biz_id),
-      type: text(r.shot_size) || OBJECT_TYPE_LABEL.Shot,
+      type: guideEnumLabel('shot_size', text(r.shot_size)) || OBJECT_TYPE_LABEL.Shot,
       name: desc ? `${code} ${desc}` : code,
       sub: joinParts([
         nameIn(maps, 'episode', text(r.episode_biz_id)),

@@ -67,11 +67,25 @@ const ASSET_VARIANT_TYPES: readonly DocObjectType[] = ['Character', 'Scene', 'Pr
 /** asset_variant 链上对象最多 3 个（本体 + 最多 2 个变体）= 最多 2 条边 */
 const ASSET_VARIANT_MAX_EDGES = 2
 
-/** v6：照片类道具必须声明依赖角色，或明确画面内无人物 */
-const PHOTO_PROP_WORDS = ['照片', '相册', '海报', '奖状', '屏幕', '画像', '合影'] as const
-const NON_PHYSICAL_WORDS = ['文件', '账号', '记录', '录音', '密码', '聊天'] as const
+/**
+ * v6：照片类道具必须声明依赖角色，或明确画面内无人物。
+ * 英文 Guide Package 用英文类别 / 名称词与英文人物标记；匹配统一大小写不敏感。
+ */
+const PHOTO_PROP_WORDS = [
+  '照片', '相册', '海报', '奖状', '屏幕', '画像', '合影',
+  'Photo', 'Album', 'Poster', 'Certificate', 'Screen', 'Portrait', 'Group photo',
+] as const
+const NON_PHYSICAL_WORDS = [
+  '文件', '账号', '记录', '录音', '密码', '聊天',
+  'File', 'Account', 'Record', 'Recording', 'Password', 'Chat', 'Document',
+] as const
 const NO_PERSON_MARK = '画面内无人物'
 const UNKNOWN_PERSON_MARK = '画面内人物为无名者，无角色锚点'
+const NO_PERSON_MARK_EN = 'No people in the image'
+const UNKNOWN_PERSON_MARK_EN = 'Unnamed person in the image; no character anchor'
+/** 道具 visual_prompt 的「尺寸 / 比例」标签（中 / 英）：有它则不算非实物道具 */
+const PROP_SIZE_LABEL = '尺寸 / 比例'
+const PROP_SIZE_LABEL_EN = 'Size / proportions'
 /** B1：道具画面人物显式声明（doc_prop.contains_person）的合法值；空串 = 旧数据 */
 const CONTAINS_PERSON_VALUES = ['none', 'unnamed', 'character'] as const
 /** C4：角色主体类型（doc_character.subject_type）的合法值；空值兼容为 human */
@@ -79,6 +93,13 @@ const SUBJECT_TYPE_VALUES = ['human', 'animal', 'object'] as const
 
 function typeLabel(type: DocObjectType): string {
   return mainI18n.t(`mainDocs.validate.typeLabels.${type}` as never) as string
+}
+
+/** 文本是否包含任一关键词（英文大小写不敏感；中文按原样）。 */
+function includesAnyWord(text: string, words: readonly string[]): boolean {
+  if (!text) return false
+  const haystack = text.toLowerCase()
+  return words.some((word) => haystack.includes(word.toLowerCase()))
 }
 
 /**
@@ -811,7 +832,12 @@ export function validate(
   for (const prop of doc.props) {
     const containsPerson = strField(prop, 'contains_person') ?? ''
     const propLabel = `${strField(prop, 'name') ?? ''} ${strField(prop, 'category') ?? ''}`
-    if (NON_PHYSICAL_WORDS.some((word) => propLabel.includes(word)) && !(strField(prop, 'visual_prompt') ?? '').includes('尺寸 / 比例')) {
+    const visualPrompt = strField(prop, 'visual_prompt') ?? ''
+    if (
+      includesAnyWord(propLabel, NON_PHYSICAL_WORDS)
+      && !visualPrompt.includes(PROP_SIZE_LABEL)
+      && !visualPrompt.includes(PROP_SIZE_LABEL_EN)
+    ) {
       warn(
         'Prop',
         prop.id,
@@ -858,13 +884,17 @@ export function validate(
     }
     if (containsPerson !== '') continue
     const label = `${strField(prop, 'name') ?? ''} ${strField(prop, 'category') ?? ''}`
-    const isPhoto = PHOTO_PROP_WORDS.some((word) => label.includes(word))
+    const isPhoto = includesAnyWord(label, PHOTO_PROP_WORDS)
     if (!isPhoto) continue
     const notes = strField(prop, 'notes') ?? ''
     if (
       referencedPropIds.has(prop.id)
-      || notes.includes(NO_PERSON_MARK)
-      || notes.includes(UNKNOWN_PERSON_MARK)
+      || includesAnyWord(notes, [
+        NO_PERSON_MARK,
+        UNKNOWN_PERSON_MARK,
+        NO_PERSON_MARK_EN,
+        UNKNOWN_PERSON_MARK_EN,
+      ])
     ) continue
     if (isExisting('Prop', prop.id)) continue
     err(

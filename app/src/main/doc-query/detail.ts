@@ -19,6 +19,7 @@ import {
   docTypeLabel,
   fieldLabel,
   formatLabel,
+  guideEnumLabel,
   importModeLabel,
   listSeparator,
   objectTypeLabel,
@@ -106,6 +107,15 @@ function enumValue(category: DocCategory, key: string, row: Record<string, unkno
   }
   if (key === 'status' && category === 'import') {
     return IMPORT_STATUS_LABEL[String(row.status ?? '')] ?? String(row.status ?? '')
+  }
+  if (
+    key === 'shot_size'
+    || key === 'camera_angle'
+    || key === 'camera_movement'
+    || key === 'time_of_day'
+    || key === 'interior_exterior'
+  ) {
+    return guideEnumLabel(key, String(row[key] ?? ''))
   }
   return null
 }

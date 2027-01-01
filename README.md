@@ -38,7 +38,9 @@
 
 「资料管理」里的 **「整理创作资料」** 可以导出一个 `规范包.zip`。它不是软件运行所需的文件，也不是最终要导入的资料，而是一套交给**外部 AI**（例如免费的对话模型）的资料整理规范：让 AI 按统一字段、ID 和章节规则，把原始剧本整理成工作台能够稳定导入的 Markdown。
 
-规范包内容跟随当前界面语言：简体中文界面导出中文规范包；English 界面导出英文文件名和英文内容。英文文件名是 `README.md`、`01_organizing_instructions.md`、`02_field_contract.md`、`03_shared_baseline_template.md`、`04_episode_template.md`、`validate.py`。数据契约中的字段名、枚举值与校验器依赖的中文标记保持不变，以保证英文说明生成的结果仍可直接导入。
+规范包内容跟随当前界面语言：简体中文界面导出中文规范包；English 界面导出完全英文的规范包，文件名是 `README.md`、`01_organizing_instructions.md`、`02_field_contract.md`、`03_shared_baseline_template.md`、`04_episode_template.md`、`validate.py`。英文包内的说明、模板、示例、字段枚举、记录标记与校验器规则和提示均为英文，不再夹带中文数据契约。
+
+工作台导入英文 Markdown 时，会把英文的景别、机位角度、镜头运动、时间、内外景等约定值归一化为内部规范值，并识别英文的照片类道具和无人物标记；因此英文规范包生成的结果可以直接导入。中文规范包、旧中文 Markdown 与已有中文数据继续兼容。
 
 ### 为什么需要规范包
 
@@ -138,7 +140,7 @@ pnpm run dist     # 产物：app/dist/Xunyi-<版本>-setup.exe
 cd app
 pnpm typecheck
 pnpm test:api
-pnpm test:acceptance     # 105 个测试脚本，约 1–2 分钟
+pnpm test:acceptance     # 106 个测试脚本，约 1–2 分钟
 pnpm run check           # 全量：typecheck + 各冒烟 + 构建 + acceptance + smoke + web:smoke
 ```
 
@@ -157,7 +159,7 @@ app/
   src/preload/      预加载脚本
   src/renderer/     React 界面
   src/shared/       共享契约与规范包（README / 01 / 02 / 模板 / validate.py）
-  tests/            105 个 Node 验收与边界测试
+  tests/            106 个 Node 验收与边界测试
   scripts/          冒烟测试、构建辅助、prepare-ffmpeg 等
 examples/           示例项目（E14-D《雨夜来信》：Markdown / JSON / Excel 三种表达）
 design/logo/        品牌 Logo（SVG 源文件 + 1024 PNG）

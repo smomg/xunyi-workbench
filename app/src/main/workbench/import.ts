@@ -27,6 +27,7 @@ import { addRef } from './refs.ts'
 import { isShotDurationMissing } from '../../shared/shot-rules.ts'
 import { parseMarkdown } from '../doc-import/markdown.ts'
 import { parseJson } from '../doc-import/json.ts'
+import { normalizeGuideEnumValue } from '../doc-import/guide-en-values.ts'
 import type { ExchangeDoc, ExchangeObject } from '../doc-import/types.ts'
 import mainI18n from '../i18n.ts'
 
@@ -753,8 +754,13 @@ function resolveRow(
       }),
     shotNumber: validNumber ? shotNumber : 0,
     description,
-    shotSize: values.shotSize || null,
-    cameraMovement: values.cameraMovement || null,
+    // English Guide Package 的景别 / 运镜枚举 → 现有中文规范值；中文与未知值原样。
+    shotSize: values.shotSize
+      ? normalizeGuideEnumValue('shot_size', values.shotSize)
+      : null,
+    cameraMovement: values.cameraMovement
+      ? normalizeGuideEnumValue('camera_movement', values.cameraMovement)
+      : null,
     duration: invalidDuration ? null : duration,
     dialogue: values.dialogue || null,
     characters,

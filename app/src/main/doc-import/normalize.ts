@@ -19,6 +19,7 @@ import type {
   ParseIssue,
 } from './types.ts'
 import { objectsOf } from './types.ts'
+import { normalizeGuideEnumValue } from './guide-en-values.ts'
 import mainI18n from '../i18n.ts'
 
 /**
@@ -258,7 +259,9 @@ function normalizeValue(
   if (typeof raw === 'string') {
     const s = raw.trim()
     if (!s) return { ok: false }
-    return { ok: true, value: ID_FIELDS.has(field) ? (canonicalId(s) ?? s) : s }
+    // English Guide Package 枚举 → 现有中文规范值；其它字段 / 中文值 / 未知值原样。
+    const value = normalizeGuideEnumValue(field, s)
+    return { ok: true, value: ID_FIELDS.has(field) ? (canonicalId(value) ?? value) : value }
   }
   if (typeof raw === 'number' || typeof raw === 'boolean') {
     return { ok: true, value: String(raw) }

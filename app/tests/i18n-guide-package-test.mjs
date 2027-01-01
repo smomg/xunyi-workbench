@@ -68,6 +68,11 @@ try {
   ok(String(en[3].data).includes('TMP_PROJECT_001') && String(en[4].data).includes('TMP_EP_001'),
     '03/04 英文模板保留 TMP 结构')
   ok(String(en[5].data).startsWith('#!/usr/bin/env python3'), '英文校验器保留 Python shebang')
+  for (const entry of en) {
+    const text = String(entry.data)
+    ok(/^[\x00-\x7F]*$/.test(text),
+      `${entry.name} 为纯英文内容（无中文、CJK 标点或全角字符）`)
+  }
 
   head('③ guide.packageContents 按语言返回')
   const zhInfo = guidePackageContents()
@@ -95,6 +100,50 @@ try {
   const stdout = String(run.stdout ?? '')
   ok(run.status === 0 && stdout.includes('0 error(s), 0 warning(s)'),
     '英文校验器接受英文模板（0 错误 / 0 警告）', `exit ${run.status}`)
+
+  head('⑤ 英文校验器关键规则回归')
+  const liveBase = String(en[3].data).replace(
+    'visual_style: 2D animation; Japanese cel;',
+    'visual_style: Live action; Realistic cinematic;',
+  )
+  const riskNoAckPath = join(tmp, 'risk-no-ack.md')
+  writeFileSync(riskNoAckPath, liveBase)
+  const riskNoAck = spawnSync('python', [join(tmp, 'validate.py'), riskNoAckPath], {
+    encoding: 'utf8',
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+  })
+  ok(riskNoAck.status === 0 && String(riskNoAck.stdout).includes('(R-56)'),
+    '缺少知情确认的 Live action 项目会触发 R-56 提醒', `exit ${riskNoAck.status}`)
+  const riskAckLines = []
+  for (const line of liveBase.split('\n')) {
+    riskAckLines.push(line)
+    if (line.startsWith('notes: Visual direction summary')) {
+      riskAckLines.push('Realistic-person risk notice (2026-01-01, User\'s exact words: "Acknowledged.")')
+    }
+  }
+  const riskAckPath = join(tmp, 'risk-acked.md')
+  writeFileSync(riskAckPath, riskAckLines.join('\n'))
+  const riskAck = spawnSync('python', [join(tmp, 'validate.py'), riskAckPath], {
+    encoding: 'utf8',
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+  })
+  ok(riskAck.status === 0 && String(riskAck.stdout).includes('0 error(s), 0 warning(s)'),
+    'Acknowledged 的原话可满足 R-56 确认记录', `exit ${riskAck.status}`)
+  const mergedEpisodePath = join(tmp, 'merged-episode.md')
+  writeFileSync(mergedEpisodePath, String(en[4].data).replace(
+    'location_description: Office open-plan bay',
+    'location_description: Merged',
+  ))
+  const merged = spawnSync('python', [
+    join(tmp, 'validate.py'),
+    join(tmp, '03_shared_baseline_template.md'),
+    mergedEpisodePath,
+  ], {
+    encoding: 'utf8',
+    env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+  })
+  ok(merged.status === 1 && String(merged.stdout).includes('no scene-merge registration'),
+    'Merged 地点缺少合并登记会报 R-57 错误', `exit ${merged.status}`)
 } catch (e) {
   fails.push('未捕获异常')
   console.log(`\n  ❌ 未捕获异常：${e?.stack ?? e}`)
