@@ -34,8 +34,8 @@ import type {
 } from '@shared/ipc-contract'
 import {
   getProviderPreset,
+  matchModelCapabilities,
   presetImageModels,
-  quickModelCapabilities,
   type ProviderPreset,
   type ProviderPresetModel,
 } from '../../shared/provider-presets.ts'
@@ -314,7 +314,7 @@ function pickQuickModel(
     return {
       modelId: manual,
       displayName: known?.displayName ?? manual,
-      capabilities: known?.capabilities ?? preset.imageCapabilities,
+      capabilities: matchModelCapabilities(preset, manual, 'image').capabilities,
       source: 'manual',
     }
   }
@@ -332,7 +332,7 @@ function pickQuickModel(
       return {
         modelId: picked.modelId,
         displayName: picked.displayName || known?.displayName || picked.modelId,
-        capabilities: known?.capabilities ?? preset.imageCapabilities,
+        capabilities: matchModelCapabilities(preset, picked.modelId, 'image').capabilities,
         source: 'remote',
       }
     }
@@ -348,7 +348,7 @@ function pickQuickModel(
   return {
     modelId: fallback.modelId,
     displayName: fallback.displayName || fallback.modelId,
-    capabilities: fallback.capabilities ?? preset.imageCapabilities,
+    capabilities: matchModelCapabilities(preset, fallback.modelId, 'image').capabilities,
     source: 'preset',
   }
 }
@@ -782,6 +782,7 @@ export const providersApi = {
     const existing = storeBefore.models.find(
       (m) => m.providerId === providerId && m.modelId === modelId,
     )
+    const capabilityMatch = matchModelCapabilities(preset, modelId, kind)
     let model: ModelView
     let added = false
     if (existing) {
@@ -804,7 +805,7 @@ export const providersApi = {
         modelId,
         displayName: String(input.displayName ?? '').trim() || known?.displayName || modelId,
         kind,
-        capabilities: quickModelCapabilities(preset, modelId, kind),
+        capabilities: capabilityMatch.capabilities,
       })
       added = true
     }
@@ -816,9 +817,10 @@ export const providersApi = {
     const kindLabel = mainI18n.t(
       kind === 'video' ? 'mainProviders.modelKind.video' : 'mainProviders.modelKind.image',
     )
-    const needsCapabilityReview = !preset.knownModels.some(
-      (m) => m.modelId === modelId && m.kind === kind,
-    )
+    // 复用已有模型时保留用户原有能力配置，不重新套模板
+    const needsCapabilityReview = added && capabilityMatch.source !== 'preset'
+    const capabilitySource = added ? capabilityMatch.source : null
+    const capabilityFamily = added ? capabilityMatch.familyLabel : null
     if (!verified.ok) {
       const reason = mainI18n.t('mainProviders.providersApi.modelCapabilityCheckFailed', {
         kind: kindLabel,
@@ -834,6 +836,8 @@ export const providersApi = {
         defaults: defaultsBefore,
         defaultChanged: false,
         needsCapabilityReview,
+        capabilitySource,
+        capabilityFamily,
         message: reason,
         reason,
       }
@@ -876,6 +880,8 @@ export const providersApi = {
       defaults: getDefaults(),
       defaultChanged,
       needsCapabilityReview,
+      capabilitySource,
+      capabilityFamily,
       message,
       reason: null,
     }

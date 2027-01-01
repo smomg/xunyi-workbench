@@ -16,6 +16,7 @@
 
 import type {
   AuthTypeView,
+  ModelCapabilityMatchSource,
   ModelCapabilitiesView,
   ModelKindView,
   ProviderTypeView,
@@ -163,6 +164,151 @@ const WAN_I2V_CAPABILITIES: Partial<ModelCapabilitiesView> = {
   imageToVideo: true,
 }
 
+const GPT_IMAGE_CAPABILITIES: Partial<ModelCapabilitiesView> = {
+  ...BASE_IMAGE_CAPABILITIES,
+  sizes: ['1024x1024', '1536x1024', '1024x1536'],
+  aspectRatios: ['1:1', '3:2', '2:3'],
+}
+
+const DALLE3_CAPABILITIES: Partial<ModelCapabilitiesView> = {
+  ...BASE_IMAGE_CAPABILITIES,
+  sizes: ['1024x1024', '1792x1024', '1024x1792'],
+  aspectRatios: ['1:1', '16:9', '9:16'],
+}
+
+/**
+ * 系列模板规则：当模型 ID 不在预设的精确清单里时，按官方模型系列命名规则套用能力。
+ *
+ * 规则只使用「公开的模型系列命名」做匹配，不从返回结果里猜类型；用户选择的模型类型
+ * （图片 / 视频）会再过滤一次规则，所以图片系列模板绝不会套到视频模型上。
+ * 顺序很重要：更具体的版本规则在前，通用系列在后。
+ */
+interface ModelCapabilityFamilyRule {
+  id: string
+  /** 系列名称（产品名，不翻译） */
+  label: string
+  kind: ModelKindView
+  pattern: RegExp
+  capabilities: Partial<ModelCapabilitiesView>
+  /** 可选：只在这些预设下生效；不填表示通用规则 */
+  presetIds?: readonly ProviderPresetId[]
+}
+
+const MODEL_CAPABILITY_FAMILIES: readonly ModelCapabilityFamilyRule[] = [
+  // ---------- 图片：Seedream 系列 ----------
+  {
+    id: 'seedream-5-0',
+    label: 'Seedream 5.0',
+    kind: 'image',
+    pattern: /\bseedream[-_. ]?5[-_. ]?0/i,
+    capabilities: DOUBAO_IMAGE_CAPABILITIES,
+  },
+  {
+    id: 'seedream-4-5',
+    label: 'Seedream 4.5',
+    kind: 'image',
+    pattern: /\bseedream[-_. ]?4[-_. ]?5/i,
+    capabilities: DOUBAO_IMAGE_CAPABILITIES,
+  },
+  {
+    id: 'seedream-4-0',
+    label: 'Seedream 4.0',
+    kind: 'image',
+    pattern: /\bseedream[-_. ]?4[-_. ]?0/i,
+    capabilities: DOUBAO_IMAGE_CAPABILITIES,
+  },
+  {
+    id: 'seedream',
+    label: 'Seedream',
+    kind: 'image',
+    pattern: /\bseedream/i,
+    capabilities: DOUBAO_IMAGE_CAPABILITIES,
+  },
+  // ---------- 视频：Seedance 系列 ----------
+  {
+    id: 'seedance-2-5',
+    label: 'Seedance 2.5',
+    kind: 'video',
+    pattern: /\bseedance[-_. ]?2[-_. ]?5/i,
+    capabilities: SEEDANCE_25_CAPABILITIES,
+  },
+  {
+    id: 'seedance-2-0',
+    label: 'Seedance 2.0',
+    kind: 'video',
+    pattern: /\bseedance[-_. ]?2[-_. ]?0/i,
+    capabilities: SEEDANCE_20_CAPABILITIES,
+  },
+  {
+    id: 'seedance',
+    label: 'Seedance',
+    kind: 'video',
+    pattern: /\bseedance/i,
+    capabilities: SEEDANCE_20_CAPABILITIES,
+  },
+  // ---------- 视频：Wan 系列（按 t2v / i2v 区分） ----------
+  {
+    id: 'wan-t2v',
+    label: 'Wan T2V',
+    kind: 'video',
+    pattern: /\bwan[a-z0-9._-]*[-_. ]?t2v/i,
+    capabilities: WAN_T2V_CAPABILITIES,
+  },
+  {
+    id: 'wan-i2v',
+    label: 'Wan I2V',
+    kind: 'video',
+    pattern: /\bwan[a-z0-9._-]*[-_. ]?i2v/i,
+    capabilities: WAN_I2V_CAPABILITIES,
+  },
+  // ---------- 图片：Qwen-Image 系列 ----------
+  {
+    id: 'qwen-image',
+    label: 'Qwen-Image',
+    kind: 'image',
+    pattern: /\bqwen[-_. ]?image/i,
+    capabilities: BASE_IMAGE_CAPABILITIES,
+  },
+  // ---------- 图片：MiniMax Image 系列 ----------
+  {
+    id: 'minimax-image',
+    label: 'MiniMax Image',
+    kind: 'image',
+    pattern: /\bminimax\b.*image/i,
+    capabilities: BASE_IMAGE_CAPABILITIES,
+  },
+  // ---------- 图片：OpenAI 系列 ----------
+  {
+    id: 'gpt-image',
+    label: 'GPT Image',
+    kind: 'image',
+    pattern: /\bgpt[-_. ]?image/i,
+    capabilities: GPT_IMAGE_CAPABILITIES,
+  },
+  {
+    id: 'dall-e-3',
+    label: 'DALL·E 3',
+    kind: 'image',
+    pattern: /\bdall[-_. ]?e[-_. ]?3/i,
+    capabilities: DALLE3_CAPABILITIES,
+  },
+  // ---------- 本地 / 开源图片系列 ----------
+  {
+    id: 'flux',
+    label: 'FLUX',
+    kind: 'image',
+    pattern: /\bflux/i,
+    capabilities: BASE_IMAGE_CAPABILITIES,
+  },
+  {
+    id: 'stable-diffusion',
+    label: 'Stable Diffusion',
+    kind: 'image',
+    pattern: /\b(?:stable[-_. ]?diffusion|sdxl|sd[-_. ]?xl|sd[-_. ]?3)/i,
+    capabilities: BASE_IMAGE_CAPABILITIES,
+  },
+]
+
 /** 预设清单（顺序即卡片顺序） */
 export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
@@ -186,6 +332,12 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
       {
         modelId: 'doubao-seedream-5-0-flash-260915',
         displayName: 'Seedream 5.0 Flash',
+        kind: 'image',
+        capabilities: DOUBAO_IMAGE_CAPABILITIES,
+      },
+      {
+        modelId: 'doubao-seedream-5-0-260128',
+        displayName: 'Seedream 5.0 Lite',
         kind: 'image',
         capabilities: DOUBAO_IMAGE_CAPABILITIES,
       },
@@ -339,21 +491,13 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
         modelId: 'gpt-image-1',
         displayName: 'GPT Image 1',
         kind: 'image',
-        capabilities: {
-          ...BASE_IMAGE_CAPABILITIES,
-          sizes: ['1024x1024', '1536x1024', '1024x1536'],
-          aspectRatios: ['1:1', '3:2', '2:3'],
-        },
+        capabilities: GPT_IMAGE_CAPABILITIES,
       },
       {
         modelId: 'dall-e-3',
         displayName: 'DALL·E 3',
         kind: 'image',
-        capabilities: {
-          ...BASE_IMAGE_CAPABILITIES,
-          sizes: ['1024x1024', '1792x1024', '1024x1792'],
-          aspectRatios: ['1:1', '16:9', '9:16'],
-        },
+        capabilities: DALLE3_CAPABILITIES,
       },
     ],
     docsHint: '兼容网关通常以 /v1 结尾；模型 ID 以服务商文档为准，可在高级配置修改地址和请求头。',
@@ -412,19 +556,73 @@ export function defaultCapabilitiesForKind(
   return kind === 'video' ? BASE_VIDEO_CAPABILITIES : BASE_IMAGE_CAPABILITIES
 }
 
+export interface ModelCapabilityMatch {
+  capabilities: Partial<ModelCapabilitiesView>
+  source: ModelCapabilityMatchSource
+  /** 命中的系列模板 id；预设 / 基础来源为 null */
+  familyId: string | null
+  /** 命中的系列名称；预设 / 基础来源为 null */
+  familyLabel: string | null
+}
+
 /**
- * 预设 / 手填模型的能力声明：
- *   · 预设里登记过的模型 → 用它登记的能力；
- *   · 未登记的模型 → 图片用预设的图片能力，视频用基础视频能力（用户之后再手动核对）。
+ * 自动匹配模型能力：精确登记 → 系列模板 → 基础能力。
+ *   · 预设里精确登记过的模型 → 用它登记的能力（preset）；
+ *   · 未精确登记、但模型 ID 命中官方命名的系列 → 套用系列模板（family）；
+ *   · 都不命中 → 图片用预设的图片能力，视频用基础视频能力（base，之后由用户核对）。
+ * 规则会按用户选择的模型类型过滤，图片系列模板不会套到视频类型上。
  */
+export function matchModelCapabilities(
+  preset: ProviderPreset,
+  modelId: string,
+  kind: ModelKindView,
+): ModelCapabilityMatch {
+  const id = String(modelId ?? '').trim()
+  const known = preset.knownModels.find(
+    (model) => model.modelId === id && model.kind === kind,
+  )
+  if (known) {
+    return {
+      capabilities: known.capabilities
+        ?? (kind === 'video' ? BASE_VIDEO_CAPABILITIES : preset.imageCapabilities),
+      source: 'preset',
+      familyId: null,
+      familyLabel: null,
+    }
+  }
+
+  const scoped = MODEL_CAPABILITY_FAMILIES.find((rule) => (
+    rule.kind === kind
+    && rule.presetIds?.includes(preset.id) === true
+    && rule.pattern.test(id)
+  ))
+  const general = scoped ?? MODEL_CAPABILITY_FAMILIES.find((rule) => (
+    rule.kind === kind
+    && rule.presetIds === undefined
+    && rule.pattern.test(id)
+  ))
+  if (general) {
+    return {
+      capabilities: general.capabilities,
+      source: 'family',
+      familyId: general.id,
+      familyLabel: general.label,
+    }
+  }
+
+  return {
+    capabilities: kind === 'video' ? BASE_VIDEO_CAPABILITIES : preset.imageCapabilities,
+    source: 'base',
+    familyId: null,
+    familyLabel: null,
+  }
+}
+
+/** 兼容旧调用：只取匹配到的能力对象 */
 export function quickModelCapabilities(
   preset: ProviderPreset,
   modelId: string,
   kind: ModelKindView,
 ): Partial<ModelCapabilitiesView> {
-  const known = preset.knownModels.find(
-    (model) => model.modelId === modelId && model.kind === kind,
-  )
-  if (known?.capabilities) return known.capabilities
-  return kind === 'video' ? BASE_VIDEO_CAPABILITIES : preset.imageCapabilities
+  return matchModelCapabilities(preset, modelId, kind).capabilities
 }

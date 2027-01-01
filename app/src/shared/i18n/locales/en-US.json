@@ -1395,7 +1395,8 @@
         "needsReview": "This model is not in the preset, so it was added with base capabilities. Review them under Model Management.",
         "continueAdd": "Add another model",
         "retryAdd": "Choose another model",
-        "verificationFailed": "Model capability check failed"
+        "verificationFailed": "Model capability check failed",
+        "familyReview": "Capabilities were filled from the {{family}} series template. Check what the provider actually supports under Model Management."
       },
       "presets": {
         "doubao-ark-image": {
@@ -1462,11 +1463,18 @@
         "manualPlaceholder": "e.g. doubao-seedream-4-5-251128 / doubao-seedance-2-0-260128",
         "unknownKindHint": "The provider did not return the model type. Choose whether it is an image or video model.",
         "videoUnsupported": "This provider does not support video generation yet. Only image models can be selected.",
-        "unknownModelHint": "Models not in the preset are added with base capabilities. Review them under Model Management.",
+        "unknownModelHint": "Models not in the preset are filled from a series template or base capabilities. Review them under Model Management.",
         "none": "No models available",
         "noneHint": "The provider returned no models. You can enter a model ID manually.",
         "manualRequired": "Enter a model ID first.",
-        "presetFallbackHint": "The provider did not return a model list, so preset models are shown. You can also enter a model ID manually."
+        "presetFallbackHint": "The provider did not return a model list, so preset models are shown. You can also enter a model ID manually.",
+        "capabilityPreview": "Capabilities will be matched automatically: {{source}}"
+      },
+      "capabilities": {
+        "label": "Capability source",
+        "fromPreset": "From the preset registry",
+        "fromFamily": "From the series template ({{family}})",
+        "fromBase": "Base capabilities (review needed)"
       }
     },
     "storage": {

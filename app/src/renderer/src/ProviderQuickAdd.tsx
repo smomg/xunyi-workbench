@@ -21,6 +21,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   AuthTypeView,
+  ModelCapabilityMatchSource,
   ModelKindView,
   ProviderQuickAddModelResult,
   ProviderQuickPrepareInput,
@@ -30,6 +31,7 @@ import type {
 } from '@shared/ipc-contract'
 import {
   getProviderPreset,
+  matchModelCapabilities,
   PROVIDER_PRESETS,
   type ProviderPreset,
 } from '@shared/provider-presets'
@@ -138,11 +140,25 @@ export default function ProviderQuickAdd({
   const remoteCount = modelOptions.filter((option) => option.source === 'remote').length
   const kindLocked = !manualSelected && selectedOption?.kind !== null && selectedOption?.kind !== undefined
   const canAdd = Boolean(kind) && chosenModelId.length > 0
+  const capabilityPreview = preset && kind && chosenModelId
+    ? matchModelCapabilities(preset, chosenModelId, kind)
+    : null
 
   function kindLabel(value: ModelKindView | null): string {
     if (value === 'image') return t('settings.providerQuickAdd.models.kindImage')
     if (value === 'video') return t('settings.providerQuickAdd.models.kindVideo')
     return t('settings.providerQuickAdd.models.unknownKind')
+  }
+
+  function capabilitySourceText(
+    source: ModelCapabilityMatchSource,
+    family: string | null,
+  ): string {
+    if (source === 'preset') return t('settings.providerQuickAdd.capabilities.fromPreset')
+    if (source === 'family') {
+      return t('settings.providerQuickAdd.capabilities.fromFamily', { family: family ?? '' })
+    }
+    return t('settings.providerQuickAdd.capabilities.fromBase')
   }
 
   /** 只有一种可添加类型时才自动选中；可选图片 / 视频时让用户显式选择 */
@@ -598,6 +614,14 @@ export default function ProviderQuickAdd({
             />
           </FormField>
 
+          {capabilityPreview && (
+            <p className="st-hint">
+              {t('settings.providerQuickAdd.models.capabilityPreview', {
+                source: capabilitySourceText(capabilityPreview.source, capabilityPreview.familyLabel),
+              })}
+            </p>
+          )}
+
           {!prepared.supportedKinds.includes('video') && (
             <p className="st-hint">
               {t('settings.providerQuickAdd.models.videoUnsupported')}
@@ -656,18 +680,26 @@ export default function ProviderQuickAdd({
                         })} · {kindLabel(added.model.kind)}
                       </span>
                     </div>
-                    <div className="st-row">
-                      <span className="st-row-label">{t('settings.providerQuickAdd.result.modelSource')}</span>
-                      <span className="st-value">
-                        {added.modelSource === 'remote'
-                          ? t('settings.providerQuickAdd.result.sourceRemote')
-                          : added.modelSource === 'preset'
-                            ? t('settings.providerQuickAdd.result.sourcePreset')
-                            : t('settings.providerQuickAdd.result.sourceManual')}
-                      </span>
-                    </div>
-                  </>
-                )}
+                      <div className="st-row">
+                        <span className="st-row-label">{t('settings.providerQuickAdd.result.modelSource')}</span>
+                        <span className="st-value">
+                          {added.modelSource === 'remote'
+                            ? t('settings.providerQuickAdd.result.sourceRemote')
+                            : added.modelSource === 'preset'
+                              ? t('settings.providerQuickAdd.result.sourcePreset')
+                              : t('settings.providerQuickAdd.result.sourceManual')}
+                        </span>
+                      </div>
+                      {added.capabilitySource && (
+                        <div className="st-row">
+                          <span className="st-row-label">{t('settings.providerQuickAdd.capabilities.label')}</span>
+                          <span className="st-value">
+                            {capabilitySourceText(added.capabilitySource, added.capabilityFamily)}
+                          </span>
+                        </div>
+                      )}
+                    </>
+                  )}
                 <div className="st-row">
                   <span className="st-row-label">{t('settings.providerQuickAdd.result.defaultImageModel')}</span>
                   <span className="st-value">
@@ -699,9 +731,15 @@ export default function ProviderQuickAdd({
                 {added.ok && added.model && !added.added && (
                   <p className="st-hint">{t('settings.providerQuickAdd.result.existingModel')}</p>
                 )}
-                {added.ok && added.needsCapabilityReview && (
-                  <p className="st-hint">{t('settings.providerQuickAdd.result.needsReview')}</p>
-                )}
+                  {added.ok && added.needsCapabilityReview && (
+                    <p className="st-hint">
+                      {added.capabilitySource === 'family'
+                        ? t('settings.providerQuickAdd.result.familyReview', {
+                          family: added.capabilityFamily ?? '',
+                        })
+                        : t('settings.providerQuickAdd.result.needsReview')}
+                    </p>
+                  )}
                 <p className="st-hint">
                   {t('settings.providerQuickAdd.result.keyHint')}
                 </p>

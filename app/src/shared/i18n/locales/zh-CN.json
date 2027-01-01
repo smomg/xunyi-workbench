@@ -1395,7 +1395,8 @@
         "needsReview": "未登记的模型已按基础能力添加，请到「模型管理」里核对能力。",
         "continueAdd": "继续添加模型",
         "retryAdd": "重新选择模型",
-        "verificationFailed": "模型能力自检未通过"
+        "verificationFailed": "模型能力自检未通过",
+        "familyReview": "已按 {{family}} 系列模板自动填入能力，请到「模型管理」核对服务商实际支持情况。"
       },
       "presets": {
         "doubao-ark-image": {
@@ -1462,11 +1463,18 @@
         "manualPlaceholder": "例如：doubao-seedream-4-5-251128 / doubao-seedance-2-0-260128",
         "unknownKindHint": "服务商没有返回模型类型，请确认它是图片模型还是视频模型。",
         "videoUnsupported": "当前服务商尚未接入视频生成，只能选择图片模型。",
-        "unknownModelHint": "未登记的模型会按基础能力添加，之后可在「模型管理」里核对能力。",
+        "unknownModelHint": "未登记的模型会按系列模板或基础能力添加，之后可在「模型管理」里核对能力。",
         "none": "没有可选模型",
         "noneHint": "服务商没有返回模型；可以手动填写模型 ID。",
         "manualRequired": "请先填写模型 ID",
-        "presetFallbackHint": "没有从服务商获取到模型列表，已显示预设模型；也可以手动填写模型 ID。"
+        "presetFallbackHint": "没有从服务商获取到模型列表，已显示预设模型；也可以手动填写模型 ID。",
+        "capabilityPreview": "能力将自动匹配：{{source}}"
+      },
+      "capabilities": {
+        "label": "能力来源",
+        "fromPreset": "来自预设登记",
+        "fromFamily": "来自系列模板（{{family}}）",
+        "fromBase": "基础能力（待核对）"
       }
     },
     "storage": {

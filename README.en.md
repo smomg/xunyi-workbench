@@ -30,7 +30,7 @@ The interface supports **Simplified Chinese** and **English**. By default it fol
 | Media Library | View generated results and imported media |
 | Task Center | AI generation task queue, status tracking, and retry of failed tasks |
 | Delivery Center | Export asset delivery packages by project / episode / shot (with README, CSV manifest, and delivery records) |
-| Settings | Model Management (providers, API keys, models, and default image/video models; provider setup can select image or video models, with presets for Doubao / Volcengine Ark, Alibaba Cloud Model Studio, MiniMax, OpenAI-compatible endpoints, local models, and custom endpoints), storage backup, log diagnostics, and interface preferences |
+| Settings | Model Management (providers, API keys, models, and default image/video models; provider setup can select image or video models and automatically matches capabilities from preset registrations, series templates, or base defaults, with presets for Doubao / Volcengine Ark, Alibaba Cloud Model Studio, MiniMax, OpenAI-compatible endpoints, local models, and custom endpoints), storage backup, log diagnostics, and interface preferences |
 
 > AI generation requires your own API keys and account quota from the corresponding providers. Fees are charged by the providers; this tool does not provide model services.
 

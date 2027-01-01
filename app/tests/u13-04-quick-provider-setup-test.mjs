@@ -64,6 +64,7 @@ const {
   PROVIDER_PRESETS,
   getProviderPreset,
   isQuickConnectPreset,
+  matchModelCapabilities,
 } = await import('../src/shared/provider-presets.ts')
 
 ok(PROVIDER_PRESETS.length >= 5, '至少 5 个预设', String(PROVIDER_PRESETS.length))
@@ -147,6 +148,63 @@ ok(PROVIDER_PRESETS.length === 6
 ok(PROVIDER_PRESETS.every((p) => !/[（(](图片|Image)[）)]/.test(p.name)
   && !/[（(](图片|Image)[）)]/.test(p.defaultName)),
   '服务商预设名称不再带「（图片）」后缀')
+
+head('①b 自动能力匹配：精确模型 → 系列模板 → 基础能力')
+const match = (preset, modelId, kind) => matchModelCapabilities(preset, modelId, kind)
+const knownImageMatch = match(doubao, 'doubao-seedream-4-5-251128', 'image')
+ok(knownImageMatch.source === 'preset' && knownImageMatch.familyLabel === null,
+  '精确登记的图片模型来自预设')
+const knownVideoMatch = match(doubao, 'doubao-seedance-2-5-260628', 'video')
+ok(knownVideoMatch.source === 'preset', '精确登记的视频模型来自预设')
+
+const seedreamLite = match(doubao, 'doubao-seedream-5-0-lite-269999', 'image')
+ok(seedreamLite.source === 'family' && seedreamLite.familyLabel === 'Seedream 5.0'
+  && seedreamLite.capabilities.sizes?.includes('1424x800'),
+  'Seedream 5.0 新版本自动套用系列模板', seedreamLite.familyLabel)
+const seedanceFlash = match(doubao, 'doubao-seedance-2-5-flash-269999', 'video')
+ok(seedanceFlash.source === 'family' && seedanceFlash.familyLabel === 'Seedance 2.5'
+  && seedanceFlash.capabilities.durationsSec?.includes(30),
+  'Seedance 2.5 新版本自动匹配视频能力', seedanceFlash.familyLabel)
+const seedanceOld = match(doubao, 'doubao-seedance-2-0-lite-269999', 'video')
+ok(seedanceOld.source === 'family' && seedanceOld.familyLabel === 'Seedance 2.0',
+  'Seedance 2.0 新版本自动匹配视频能力', seedanceOld.familyLabel)
+
+const wanT2v = match(aliyun, 'wan2.6-t2v-xyz', 'video')
+ok(wanT2v.source === 'family' && wanT2v.capabilities.textToVideo === true
+  && wanT2v.capabilities.imageToVideo === false,
+  'Wan 文生视频系列自动匹配')
+const wanI2v = match(aliyun, 'wan2.6-i2v-xyz', 'video')
+ok(wanI2v.source === 'family' && wanI2v.capabilities.imageToVideo === true
+  && wanI2v.capabilities.textToVideo === false,
+  'Wan 图生视频系列自动匹配')
+const qwenImage = match(aliyun, 'qwen-image-edit-xyz', 'image')
+ok(qwenImage.source === 'family' && qwenImage.capabilities.textToImage === true,
+  'Qwen-Image 系列自动匹配图片能力')
+const miniImage = match(minimax, 'MiniMax-H3-Image-Pro', 'image')
+ok(miniImage.source === 'family' && miniImage.capabilities.textToImage === true,
+  'MiniMax 图片系列自动匹配')
+const gptImage = match(openaiCompat, 'gpt-image-1.5', 'image')
+ok(gptImage.source === 'family' && gptImage.capabilities.sizes?.includes('1536x1024'),
+  'GPT Image 系列自动匹配')
+const dalle = match(openaiCompat, 'dall-e-3-hd', 'image')
+ok(dalle.source === 'family' && dalle.capabilities.sizes?.includes('1792x1024'),
+  'DALL·E 3 系列自动匹配')
+const flux = match(local, 'black-forest-labs/flux.1-dev', 'image')
+ok(flux.source === 'family' && flux.familyLabel === 'FLUX', '本地 FLUX 系列自动匹配')
+const sdxl = match(local, 'sdxl-turbo', 'image')
+ok(sdxl.source === 'family' && sdxl.familyLabel === 'Stable Diffusion',
+  '本地 SDXL 系列自动匹配')
+
+const unknownImage = match(openaiCompat, 'my-company-model', 'image')
+ok(unknownImage.source === 'base' && unknownImage.familyLabel === null
+  && unknownImage.capabilities.textToImage === true,
+  '无法识别的模型使用基础图片能力')
+const unknownVideo = match(openaiCompat, 'my-company-video', 'video')
+ok(unknownVideo.source === 'base' && unknownVideo.capabilities.textToVideo === true,
+  '无法识别的模型使用基础视频能力')
+const kindFiltered = match(doubao, 'doubao-seedream-5-0-pro-269999', 'video')
+ok(kindFiltered.source === 'base' && kindFiltered.capabilities.textToVideo === true,
+  '图片系列模板不会套到视频类型上')
 
 const custom = getProviderPreset('custom')
 ok(custom?.advancedOnly === true, '自定义只走高级表单')
@@ -384,6 +442,8 @@ try {
   ok(addImage.defaults.image?.modelId === 'doubao-seedream-4-5-251128', '图片默认模型已设置')
   ok(addImage.defaults.video === null, '添加图片不会影响视频默认')
   ok(addImage.needsCapabilityReview === false, '预设登记模型不需要能力复核')
+  ok(addImage.capabilitySource === 'preset' && addImage.capabilityFamily === null,
+    '图片模型能力来源为预设登记')
 
   const addVideo = await appApi.providers.quickAddModel({
     presetId: 'doubao-ark-image',
@@ -400,6 +460,8 @@ try {
   ok(addVideo.defaults.video?.modelId === 'doubao-seedance-2-0-260128' && addVideo.defaultChanged === true,
     '视频默认模型单独设置')
   ok(addVideo.defaults.image?.modelId === 'doubao-seedream-4-5-251128', '添加视频不覆盖图片默认')
+  ok(addVideo.capabilitySource === 'preset' && addVideo.capabilityFamily === null,
+    '视频模型能力来源为预设登记')
   const detailAfterVideo = await appApi.providers.detail({ providerId: prepared.provider.id })
   ok(detailAfterVideo.provider.defaultModelId === 'doubao-seedream-4-5-251128',
     '服务商内部默认模型仍指向图片模型', String(detailAfterVideo.provider.defaultModelId))
@@ -426,6 +488,8 @@ try {
   ok(addAgain.ok === true && addAgain.added === false
     && addAgain.model?.modelId === 'doubao-seedance-2-0-260128',
     '已存在的视频模型复用，不重复添加')
+  ok(addAgain.capabilitySource === null && addAgain.capabilityFamily === null,
+    '复用已有模型不报告自动能力来源')
   ok((await appApi.providers.detail({ providerId: prepared.provider.id }))
     .models.filter((m) => m.modelId === 'doubao-seedance-2-0-260128').length === 1,
   '模型记录不重复')
@@ -449,7 +513,37 @@ try {
   ok(manualVideo.ok === true && manualVideo.modelSource === 'manual'
     && manualVideo.needsCapabilityReview === true,
   '手动视频模型按基础能力添加')
+  ok(manualVideo.capabilitySource === 'base' && manualVideo.capabilityFamily === null,
+    '无法识别的模型能力来源为基础能力')
   ok(manualVideo.defaults.video?.modelId === 'doubao-seedance-2-0-260128', '手动视频不覆盖已有视频默认')
+
+  const familyVideo = await appApi.providers.quickAddModel({
+    presetId: 'doubao-ark-image',
+    providerId: prepared.provider.id,
+    modelId: 'doubao-seedance-2-5-flash-269999',
+    kind: 'video',
+    source: 'manual',
+  })
+  ok(familyVideo.ok === true && familyVideo.capabilitySource === 'family'
+    && familyVideo.capabilityFamily === 'Seedance 2.5',
+  '未登记的 Seedance 新版本自动套用系列模板', familyVideo.capabilityFamily)
+  ok(familyVideo.model?.capabilities.durationsSec.includes(30), '系列模板能力已写入模型')
+  ok(familyVideo.needsCapabilityReview === true, '系列模板能力仍提示核对')
+  ok(familyVideo.defaults.video?.modelId === 'doubao-seedance-2-0-260128', '系列模板不覆盖已有视频默认')
+
+  const familyImage = await appApi.providers.quickAddModel({
+    presetId: 'doubao-ark-image',
+    providerId: prepared.provider.id,
+    modelId: 'doubao-seedream-5-0-lite-269999',
+    kind: 'image',
+    source: 'manual',
+  })
+  ok(familyImage.ok === true && familyImage.capabilitySource === 'family'
+    && familyImage.capabilityFamily === 'Seedream 5.0',
+  '未登记的 Seedream 新版本自动套用系列模板', familyImage.capabilityFamily)
+  ok(familyImage.model?.capabilities.sizes.includes('1424x800'), '图片系列模板能力已写入模型')
+  ok(familyImage.defaults.image?.modelId === 'doubao-seedream-4-5-251128',
+    '图片系列模板不覆盖已有图片默认')
 
   const minimaxPrepared = await appApi.providers.quickPrepare({
     presetId: 'minimax-image',
@@ -510,6 +604,11 @@ try {
   '模型选择支持图片 / 视频类型与手动填写模型 ID')
   ok(/settings\.providerQuickAdd\.models\.unknownKindHint/.test(quickUi),
     '服务商未返回类型时要求用户显式选择类型')
+  ok(/matchModelCapabilities/.test(quickUi)
+    && /settings\.providerQuickAdd\.capabilities\.fromFamily/.test(quickUi)
+    && /capabilitySource/.test(quickUi)
+    && /settings\.providerQuickAdd\.result\.familyReview/.test(quickUi),
+  '快速配置显示自动能力来源与系列模板核对提示')
   const modelUi = read(join(RENDERER, 'ModelApiSettings.tsx'))
   ok(/ProviderQuickAdd/.test(modelUi), '设置页挂载快速配置')
   ok(/setQuickAddOpen\(true\)/.test(modelUi), '「添加服务商」打开快速配置')

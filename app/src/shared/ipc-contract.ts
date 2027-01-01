@@ -1439,6 +1439,8 @@ export type ProviderStatusView =
   | 'incomplete'
   | 'unavailable'
 export type ModelKindView = 'image' | 'video'
+/** 快速配置自动匹配模型能力的来源：预设精确登记 / 系列模板 / 基础能力 */
+export type ModelCapabilityMatchSource = 'preset' | 'family' | 'base'
 export type ModelStatusView =
   | 'unverified'
   | 'available'
@@ -1714,6 +1716,10 @@ export interface ProviderQuickAddModelResult {
   defaultChanged: boolean
   /** 未知模型按基础能力添加，需要用户之后核对能力 */
   needsCapabilityReview: boolean
+  /** 本次新建模型的能力匹配来源；复用已有模型时为 null（保留原有配置） */
+  capabilitySource: ModelCapabilityMatchSource | null
+  /** 命中的模型系列名称（family 时有值，例如 Seedream 5.0 / Seedance 2.5） */
+  capabilityFamily: string | null
   /** 一句人话结果说明 */
   message: string
   reason: string | null
