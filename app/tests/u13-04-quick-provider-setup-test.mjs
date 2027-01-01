@@ -109,9 +109,16 @@ const local = getProviderPreset('local-openai-image')
 ok(local?.baseUrl === 'http://127.0.0.1:11434/v1', '本地预设地址正确', local?.baseUrl)
 ok(local?.authType === 'none', '本地预设 auth=none', local?.authType)
 
-const vylai = getProviderPreset('vylai-image')
-ok(vylai?.providerType === 'vylai-queue', 'Vylai 预设走 vylai-queue 适配器', vylai?.providerType)
-ok(vylai?.recommended === false, 'Vylai 保留但不推荐')
+const aliyun = getProviderPreset('aliyun-image')
+ok(aliyun?.providerType === 'openai-compatible', '阿里云预设走图片生成接入', aliyun?.providerType)
+ok(aliyun?.defaultImageModel === 'qwen-image-3.0', '阿里云默认 Qwen Image 3.0', aliyun?.defaultImageModel)
+ok(/^https:\/\/help\.aliyun\.com\//.test(aliyun?.docsUrl ?? ''), '阿里云预设提供获取 API Key 文档入口')
+const minimax = getProviderPreset('minimax-image')
+ok(minimax?.providerType === 'openai-compatible', 'MiniMax 预设走图片生成接入', minimax?.providerType)
+ok(minimax?.defaultImageModel === 'MiniMax-H3-Image', 'MiniMax 默认 MiniMax H3 Image', minimax?.defaultImageModel)
+ok(minimax?.baseUrl === 'https://api.minimax.cn/v1', 'MiniMax 中国区地址正确', minimax?.baseUrl)
+ok(getProviderPreset('openai-compatible-image') === null && getProviderPreset('vylai-image') === null,
+  'OpenAI 兼容图片与 Vylai 预设已从新增入口移除')
 
 const custom = getProviderPreset('custom')
 ok(custom?.advancedOnly === true, '自定义只走高级表单')
@@ -165,7 +172,7 @@ if (!REAL_DPAPI) {
 try {
   head('② 快速连接成功：保存 → 测试 → 拉模型 → 添加 → 自检 → 设默认')
   const first = await appApi.providers.quickConnect({
-    presetId: 'openai-compatible-image',
+    presetId: 'aliyun-image',
     name: 'U13-04 快速服务商',
     apiKey: SECRET,
     baseUrl: base('ok'),
@@ -192,7 +199,7 @@ try {
   head('③ 连接失败：一句人话原因，不改默认，不加模型')
   const beforeFail = await appApi.providers.defaults()
   const failed = await appApi.providers.quickConnect({
-    presetId: 'openai-compatible-image',
+    presetId: 'aliyun-image',
     name: 'U13-04 失败服务商',
     apiKey: SECRET,
     baseUrl: base('bad'),
@@ -215,7 +222,7 @@ try {
   head('④ 失败后重试：更新同一个服务商，不重复新增')
   const countBeforeRetry = (await appApi.providers.list()).length
   const retry = await appApi.providers.quickConnect({
-    presetId: 'openai-compatible-image',
+    presetId: 'aliyun-image',
     providerId: failed.provider.id,
     baseUrl: base('ok'),
     timeoutMs: 5000,
@@ -230,7 +237,7 @@ try {
   head('⑤ 列表为空：用预设已知模型兜底')
   await appApi.providers.setDefaultModel({ kind: 'image', ref: null })
   const fallback = await appApi.providers.quickConnect({
-    presetId: 'openai-compatible-image',
+    presetId: 'aliyun-image',
     name: 'U13-04 兜底服务商',
     apiKey: SECRET,
     baseUrl: base('empty'),
@@ -238,10 +245,22 @@ try {
   })
   ok(fallback.ok === true && fallback.status === 'ready', '列表为空也能就绪', fallback.status)
   ok(fallback.modelSource === 'preset', '模型来自预设兜底', fallback.modelSource)
-  ok(fallback.model?.modelId === 'gpt-image-1', '使用预设默认图片模型', fallback.model?.modelId)
+  ok(fallback.model?.modelId === 'qwen-image-3.0', '使用预设默认图片模型', fallback.model?.modelId)
   ok(fallback.defaultChanged === true, '兜底模型设为默认')
   const defaults2 = await appApi.providers.defaults()
-  ok(defaults2.image?.modelId === 'gpt-image-1', '全局默认指向兜底模型', defaults2.image?.modelId)
+  ok(defaults2.image?.modelId === 'qwen-image-3.0', '全局默认指向兜底模型', defaults2.image?.modelId)
+
+  head('⑤b MiniMax 预设：相同快速流程可用')
+  const minimaxRun = await appApi.providers.quickConnect({
+    presetId: 'minimax-image',
+    name: 'U13-04 MiniMax 服务商',
+    apiKey: SECRET,
+    baseUrl: base('empty'),
+    timeoutMs: 5000,
+  })
+  ok(minimaxRun.ok === true && minimaxRun.status === 'ready', 'MiniMax 预设可快速配置', minimaxRun.status)
+  ok(minimaxRun.modelSource === 'preset', 'MiniMax 列表为空时使用预设模型', minimaxRun.modelSource)
+  ok(minimaxRun.model?.modelId === 'MiniMax-H3-Image', 'MiniMax 默认 MiniMax H3 Image', minimaxRun.model?.modelId)
 
   head('⑥ 自定义预设：拒绝快速流程，进入高级')
   const customError = await errorOf(() => appApi.providers.quickConnect({
@@ -268,11 +287,11 @@ try {
   ok(doubaoRun.model?.modelId === 'ep-u13-04-manual', '手动模型 ID 已添加', doubaoRun.model?.modelId)
   ok(doubaoRun.provider.type === 'openai-compatible', '豆包服务商类型正确', doubaoRun.provider.type)
   ok(doubaoRun.provider.baseUrl.startsWith(base('ok')), '测试覆盖地址生效', doubaoRun.provider.baseUrl)
-  ok(doubaoRun.defaultModel?.modelId === 'gpt-image-1', '已有默认时不覆盖', doubaoRun.defaultModel?.modelId)
+  ok(doubaoRun.defaultModel?.modelId === 'qwen-image-3.0', '已有默认时不覆盖', doubaoRun.defaultModel?.modelId)
 
   head('⑦b 服务商返回多个无法确认类型的模型：不猜，允许补一个模型 ID')
   const ambiguous = await appApi.providers.quickConnect({
-    presetId: 'openai-compatible-image',
+    presetId: 'aliyun-image',
     name: 'U13-04 多模型服务商',
     apiKey: SECRET,
     baseUrl: base('many'),
@@ -281,7 +300,7 @@ try {
   ok(ambiguous.ok === false && ambiguous.status === 'no_model', '多个未知类型模型 → 不自动挑', ambiguous.status)
   ok(ambiguous.provider.modelCount === 0, '没有按名称猜一个模型')
   const rescued = await appApi.providers.quickConnect({
-    presetId: 'openai-compatible-image',
+    presetId: 'aliyun-image',
     providerId: ambiguous.provider.id,
     baseUrl: base('many'),
     manualModelId: 'img-ambiguous-b',
@@ -300,11 +319,9 @@ try {
     '首屏渲染预设卡片')
   ok(/step === 'pick'/.test(quickUi), '首屏是选择步骤')
   ok(/<details[\s\S]*高级配置/.test(quickUi), '高级配置折叠存在')
-  const advancedAt = quickUi.indexOf('高级配置（类型 / 接口地址')
-  const typeSelectAt = quickUi.indexOf('options={PROVIDER_TYPE_OPTIONS}')
-  ok(advancedAt >= 0 && typeSelectAt > advancedAt, '类型下拉只在高级折叠内', `${advancedAt}/${typeSelectAt}`)
-  ok(!/服务商类型/.test(quickUi.slice(0, advancedAt)), '首屏 / 快速主区没有类型下拉')
-  ok(!/options=\{PROVIDER_TYPE_OPTIONS\}/.test(quickUi.slice(0, advancedAt)), '首屏不渲染类型选项')
+  const advancedAt = quickUi.indexOf('高级配置（接口地址')
+  ok(advancedAt >= 0, '高级配置折叠标题已去除服务商类型')
+  ok(!/PROVIDER_TYPE_OPTIONS/.test(quickUi), '快速配置不再暴露技术适配器类型下拉')
   ok(/连接并获取模型/.test(quickUi), '主按钮文案正确')
   ok(/用这个模型完成/.test(quickUi) && /no_model/.test(quickUi), '识别不到模型时可就地补模型 ID')
   const modelUi = read(join(RENDERER, 'ModelApiSettings.tsx'))

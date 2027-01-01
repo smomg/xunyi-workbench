@@ -38,7 +38,6 @@ import { Button, Dialog, FormField, Select, TextArea, TextInput } from './ui'
 import {
   AUTH_TYPE_OPTIONS,
   parseHeaderLines,
-  PROVIDER_TYPE_OPTIONS,
 } from './provider-form-options'
 import { pasteText } from './clipboard'
 import i18n from './i18n'
@@ -355,17 +354,10 @@ export default function ProviderQuickAdd({
           )}
 
           <details className="st-advanced" key={preset.id}>
-            {/* 兼容旧文案索引：高级配置（类型 / 接口地址 / 认证方式 / 超时 / 请求头 / 手动模型编号） */}
+            {/* 兼容旧文案索引：高级配置（接口地址 / 认证方式 / 超时 / 请求头 / 手动模型编号） */}
             <summary>{t('settings.providerQuickAdd.form.advancedSummary')}</summary>
             <div className="st-advanced-body">
               <div className="st-grid2">
-                <FormField label={t('settings.providerQuickAdd.form.providerType')} className="st-field">
-                  <Select
-                    value={type}
-                    options={PROVIDER_TYPE_OPTIONS}
-                    onChange={(e) => setType(e.target.value as ProviderTypeView)}
-                  />
-                </FormField>
                 <FormField label={t('settings.providerQuickAdd.form.authType')} className="st-field">
                   <Select
                     value={authType}

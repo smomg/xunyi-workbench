@@ -1124,7 +1124,7 @@ function ProviderEditor({
 }): React.JSX.Element {
   const { t } = useTranslation()
   const [name, setName] = useState(provider?.name ?? initial?.name ?? '')
-  const [type, setType] = useState<ProviderSaveInput['type']>(
+    const [type] = useState<ProviderSaveInput['type']>(
     provider?.type ?? initial?.type ?? 'openai-compatible',
   )
   const [baseUrl, setBaseUrl] = useState(provider?.baseUrl ?? initial?.baseUrl ?? '')
@@ -1219,15 +1219,6 @@ function ProviderEditor({
   }
 
   /** U13-09：切换类型时为已声明固定地址的适配器预填（用户已手填的不覆盖） */
-  function changeType(next: ProviderSaveInput['type']): void {
-    setType(next)
-    const nextDefault = PROVIDER_DEFAULT_BASE_URL[next]
-    const knownDefaults = Object.values(PROVIDER_DEFAULT_BASE_URL)
-    if (nextDefault && (!baseUrl.trim() || knownDefaults.includes(baseUrl.trim()))) {
-      setBaseUrl(nextDefault)
-    }
-  }
-
   function input(): ProviderSaveInput {
     const extraHeaders = parseHeaderLines(headersText)
     return {
@@ -1284,13 +1275,6 @@ function ProviderEditor({
       >
         {error && <div className="st-banner bad">{error}</div>}
         <div className="st-grid2">
-            <FormField label={t('settings.modelApi.editor.providerType')} required className="st-field">
-              <Select
-                value={type}
-                options={PROVIDER_TYPE_OPTIONS}
-                onChange={(e) => changeType(e.target.value as ProviderSaveInput['type'])}
-              />
-            </FormField>
             <FormField label={t('settings.modelApi.editor.displayName')} required className="st-field">
               <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder={t('settings.modelApi.editor.namePlaceholder')} />
             </FormField>

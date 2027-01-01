@@ -1133,7 +1133,7 @@
         "sectionE": "E · Actions",
         "field": {
           "displayName": "Display name",
-          "providerType": "Provider type",
+          "providerType": "Connection",
           "note": "Note",
           "baseUrl": "API URL",
           "authType": "Authentication",
@@ -1301,9 +1301,9 @@
     },
     "providerOptions": {
       "providerType": {
-        "openaiImage": "Built-in OpenAI-compatible image adapter",
-        "openaiCompatible": "OpenAI-compatible adapter",
-        "vylaiQueue": "Vylai image queue (GPT-Image)"
+        "openaiImage": "Built-in image adapter",
+        "openaiCompatible": "Image generation",
+        "vylaiQueue": "Legacy image queue (compatibility)"
       },
       "authType": {
         "bearer": "API key (Bearer)",
@@ -1345,7 +1345,7 @@
         "keyPlaceholder": "Paste API key",
         "paste": "Paste from clipboard",
         "keyStatus": "Not configured; after saving, only \"Configured\" is shown",
-        "advancedSummary": "Advanced settings (type / API URL / authentication / timeout / headers / manual model ID)",
+        "advancedSummary": "Advanced settings (API URL / authentication / timeout / headers / manual model ID)",
         "providerType": "Provider type",
         "authType": "Authentication",
         "baseUrl": "API URL",
@@ -1387,38 +1387,38 @@
       "presets": {
         "doubao-ark-image": {
           "name": "Doubao / Volcengine Ark (Image)",
-          "description": "Volcengine Ark's OpenAI-compatible image API, directly accessible from mainland China.",
+          "description": "Volcengine Ark's image generation API, directly accessible from mainland China.",
           "scenario": "Generate images with Doubao; requires a Volcengine account and API key.",
           "defaultName": "Doubao / Volcengine Ark (Image)",
           "docsHint": "Copy the model ID from the Ark console (usually starts with ep-; IDs differ by region). If the model list cannot be fetched, enter the model ID in Advanced Settings."
         },
-        "openai-compatible-image": {
-          "name": "OpenAI-compatible Image",
-          "description": "OpenAI's official image API or a self-hosted / third-party OpenAI-compatible image endpoint.",
-          "scenario": "Use gpt-image-1 / DALL·E 3, or a company-hosted compatible gateway.",
-          "defaultName": "OpenAI-compatible Image",
-          "docsHint": "Compatible gateways usually end with /v1. Model IDs follow the provider's documentation; you can edit the URL and request headers in Advanced Settings."
-        },
         "local-openai-image": {
           "name": "Local Model (Ollama / LM Studio)",
-          "description": "Local OpenAI-compatible service; no API key required.",
+          "description": "Local model service (Ollama / LM Studio); no API key required.",
           "scenario": "The model runs on this machine and you do not want to send the key over the internet.",
           "defaultName": "Local Model",
           "docsHint": "Ollama defaults to 127.0.0.1:11434/v1; LM Studio defaults to 127.0.0.1:1234/v1. You can change the URL in Advanced Settings. If the model list is empty, enter the model ID manually."
-        },
-        "vylai-image": {
-          "name": "Vylai Image (Legacy, not recommended)",
-          "description": "Vylai queue image protocol (GPT-Image template).",
-          "scenario": "Use when you already have a Vylai key and need compatibility with an existing configuration.",
-          "defaultName": "Vylai Image",
-          "docsHint": "Vylai uses X-Auth-Token (handled inside the adapter); obtain template IDs from the provider's workflow list. New users should choose Doubao or an OpenAI-compatible provider."
         },
         "custom": {
           "name": "Custom",
           "description": "Enter the protocol, endpoint, and authentication yourself.",
           "scenario": "None of the presets above fit, or you need to configure a non-image provider.",
           "defaultName": "Custom Provider",
-          "docsHint": "Custom providers open the full advanced form directly: type, API URL, authentication, timeout, headers, model ID, and capabilities must all be entered manually."
+          "docsHint": "Custom providers open the full advanced form directly: API URL, authentication, timeout, headers, model ID, and capabilities must all be entered manually."
+        },
+        "aliyun-image": {
+          "name": "Alibaba Cloud Model Studio (Image)",
+          "description": "Qwen-Image generation and editing through Alibaba Cloud Model Studio.",
+          "scenario": "Use Qwen-Image with an Alibaba Cloud Model Studio API key.",
+          "defaultName": "Alibaba Cloud Model Studio (Image)",
+          "docsHint": "View the model ID in the Model Studio console. If the console gives a workspace-specific endpoint, replace the API URL in Advanced Settings. If the model list cannot be fetched, enter the model ID manually."
+        },
+        "minimax-image": {
+          "name": "MiniMax (Image)",
+          "description": "MiniMax H3 Image image generation API.",
+          "scenario": "Use MiniMax-H3-Image with a MiniMax API key.",
+          "defaultName": "MiniMax (Image)",
+          "docsHint": "Model IDs include MiniMax-H3-Image. China uses api.minimax.cn; for the international region, change the URL to https://api.minimax.io/v1 in Advanced Settings. If the model list cannot be fetched, enter the model ID manually."
         }
       },
       "presetModels": {
@@ -6255,9 +6255,9 @@
       "disabled": "Disabled"
     },
     "providerType": {
-      "openai-image": "Built-in adapter",
-      "openai-compatible": "OpenAI-compatible adapter",
-      "vylai-queue": "Vylai image queue (GPT-Image)"
+      "openai-image": "Built-in image adapter",
+      "openai-compatible": "Image generation",
+      "vylai-queue": "Legacy image queue (compatibility)"
     },
     "modelKind": {
       "image": "Image",

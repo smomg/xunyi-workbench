@@ -23,9 +23,9 @@ import type {
 
 export type ProviderPresetId =
   | 'doubao-ark-image'
-  | 'openai-compatible-image'
+  | 'aliyun-image'
   | 'local-openai-image'
-  | 'vylai-image'
+  | 'minimax-image'
   | 'custom'
 
 export interface ProviderPresetModel {
@@ -85,27 +85,6 @@ const BASE_IMAGE_CAPABILITIES: Partial<ModelCapabilitiesView> = {
   costEstimate: false,
 }
 
-/** Vylai 协议画幅（与 main/providers/vylai-queue.ts 的登记保持一致） */
-const VYLAI_ASPECT_RATIOS = [
-  '1:1', '5:4', '4:5', '16:9', '9:16', '21:9', '4:3', '3:4', '3:2', '2:3',
-]
-
-/** Vylai 协议分辨率（与 main/providers/vylai-queue.ts 的登记保持一致） */
-const VYLAI_RESOLUTIONS = ['1k', '2k', '4k']
-
-const VYLAI_T2I_CAPABILITIES: Partial<ModelCapabilitiesView> = {
-  ...BASE_IMAGE_CAPABILITIES,
-  aspectRatios: VYLAI_ASPECT_RATIOS,
-  sizes: [],
-  resolutions: VYLAI_RESOLUTIONS,
-}
-
-const VYLAI_I2I_CAPABILITIES: Partial<ModelCapabilitiesView> = {
-  ...VYLAI_T2I_CAPABILITIES,
-  imageToImage: true,
-  multiReference: true,
-}
-
 /**
  * 豆包 / 火山方舟图片模型常见画幅与尺寸（预设登记，不是按模型名猜）。
  * 新建模型时有这些默认值，工作区才能直接选 16:9 / 9:16 等；
@@ -131,7 +110,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: 'doubao-ark-image',
     name: '豆包 / 火山方舟（图片）',
-    description: '火山方舟的 OpenAI 兼容图片接口，国内可直连。',
+    description: '火山方舟的图片生成接口，国内可直连。',
     scenario: '用豆包生图；有火山引擎账号和 API Key。',
     providerType: 'openai-compatible',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
@@ -147,39 +126,31 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     imageCapabilities: DOUBAO_IMAGE_CAPABILITIES,
   },
   {
-    id: 'openai-compatible-image',
-    name: 'OpenAI 兼容图片',
-    description: 'OpenAI 官方或自建 / 第三方 OpenAI 兼容图片接口。',
-    scenario: '用 gpt-image-1 / DALL·E 3，或公司自建的兼容网关。',
+    id: 'aliyun-image',
+    name: '阿里云百炼（图片）',
+    description: '阿里云百炼的通义千问图像生成与编辑接口。',
+    scenario: '使用 Qwen-Image；有阿里云百炼 API Key。',
     providerType: 'openai-compatible',
-    baseUrl: 'https://api.openai.com/v1',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     authType: 'bearer',
-    defaultName: 'OpenAI 兼容图片',
-    defaultImageModel: 'gpt-image-1',
+    defaultName: '阿里云百炼（图片）',
+    defaultImageModel: 'qwen-image-3.0',
     knownModels: [
       {
-        modelId: 'gpt-image-1',
-        displayName: 'GPT Image 1',
+        modelId: 'qwen-image-3.0',
+        displayName: 'Qwen Image 3.0',
         kind: 'image',
-        capabilities: {
-          ...BASE_IMAGE_CAPABILITIES,
-          sizes: ['1024x1024', '1536x1024', '1024x1536'],
-          aspectRatios: ['1:1', '3:2', '2:3'],
-        },
+        capabilities: BASE_IMAGE_CAPABILITIES,
       },
       {
-        modelId: 'dall-e-3',
-        displayName: 'DALL·E 3',
+        modelId: 'qwen-image-3.0-pro',
+        displayName: 'Qwen Image 3.0 Pro',
         kind: 'image',
-        capabilities: {
-          ...BASE_IMAGE_CAPABILITIES,
-          sizes: ['1024x1024', '1792x1024', '1024x1792'],
-          aspectRatios: ['1:1', '16:9', '9:16'],
-        },
+        capabilities: BASE_IMAGE_CAPABILITIES,
       },
     ],
-    docsHint: '兼容网关通常以 /v1 结尾；模型 ID 以服务商文档为准，可在高级配置修改地址和请求头。',
-    docsUrl: 'https://platform.openai.com/api-keys',
+    docsHint: '模型 ID 可在百炼控制台查看；如控制台给出专属 Workspace 地址，请在高级配置替换接口地址。拉不到模型列表时手动填写模型 ID。',
+    docsUrl: 'https://help.aliyun.com/zh/model-studio/get-api-key',
     recommended: true,
     advancedOnly: false,
     imageCapabilities: BASE_IMAGE_CAPABILITIES,
@@ -187,7 +158,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: 'local-openai-image',
     name: '本地模型（Ollama / LM Studio）',
-    description: '本机 OpenAI 兼容服务，不需要 API Key。',
+    description: '本机模型服务（Ollama / LM Studio），不需要 API Key。',
     scenario: '模型跑在本机，不想把 Key 发到外网。',
     providerType: 'openai-compatible',
     baseUrl: 'http://127.0.0.1:11434/v1',
@@ -201,34 +172,34 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     imageCapabilities: BASE_IMAGE_CAPABILITIES,
   },
   {
-    id: 'vylai-image',
-    name: 'Vylai 图片（保留，不推荐）',
-    description: 'Vylai 队列图片协议（GPT-Image 模板）。',
-    scenario: '已有 Vylai Key、需要兼容旧配置时使用。',
-    providerType: 'vylai-queue',
-    baseUrl: 'https://queueapi.vylai.com',
+    id: 'minimax-image',
+    name: 'MiniMax（图片）',
+    description: 'MiniMax H3 Image 图片生成接口。',
+    scenario: '使用 MiniMax-H3-Image；有 MiniMax API Key。',
+    providerType: 'openai-compatible',
+    baseUrl: 'https://api.minimax.cn/v1',
     authType: 'bearer',
-    defaultName: 'Vylai 图片',
-    defaultImageModel: 'gpt-image2-t2i',
+    defaultName: 'MiniMax（图片）',
+    defaultImageModel: 'MiniMax-H3-Image',
     knownModels: [
       {
-        modelId: 'gpt-image2-t2i',
-        displayName: 'GPT-Image 文生图模板',
+        modelId: 'MiniMax-H3-Image',
+        displayName: 'MiniMax H3 Image',
         kind: 'image',
-        capabilities: VYLAI_T2I_CAPABILITIES,
+        capabilities: BASE_IMAGE_CAPABILITIES,
       },
       {
-        modelId: 'gpt-image2-i2i',
-        displayName: 'GPT-Image 图生图模板',
+        modelId: 'MiniMax-H3-Image-Highspeed',
+        displayName: 'MiniMax H3 Image Highspeed',
         kind: 'image',
-        capabilities: VYLAI_I2I_CAPABILITIES,
+        capabilities: BASE_IMAGE_CAPABILITIES,
       },
     ],
-    docsHint: 'Vylai 用 X-Auth-Token（适配器内部处理）；模板 ID 从服务商 workflow 列表获取。新用户建议选豆包或 OpenAI 兼容。',
-    docsUrl: 'https://vylai.com/console/api',
-    recommended: false,
+    docsHint: '模型 ID 如 MiniMax-H3-Image；中国区使用 api.minimax.cn，海外区可在高级配置改为 https://api.minimax.io/v1。拉不到模型列表时手动填写模型 ID。',
+    docsUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key',
+    recommended: true,
     advancedOnly: false,
-    imageCapabilities: VYLAI_T2I_CAPABILITIES,
+    imageCapabilities: BASE_IMAGE_CAPABILITIES,
   },
   {
     id: 'custom',
@@ -241,7 +212,7 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     defaultName: '自定义服务商',
     defaultImageModel: null,
     knownModels: [],
-    docsHint: '自定义服务商直接打开完整高级表单：类型、API 地址、认证方式、超时、请求头、模型 ID 与能力都要手动填写。',
+    docsHint: '自定义服务商直接打开完整高级表单：API 地址、认证方式、超时、请求头、模型 ID 与能力都要手动填写。',
     recommended: false,
     advancedOnly: true,
     imageCapabilities: BASE_IMAGE_CAPABILITIES,

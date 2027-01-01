@@ -225,8 +225,9 @@ try {
   'API Key 拒绝空格、换行和不可见字符')
   const presets = readFileSync(join(APP, 'src', 'shared', 'provider-presets.ts'), 'utf8')
   ok(presets.includes("docsUrl: 'https://console.volcengine.com/ark'")
-    && presets.includes("docsUrl: 'https://platform.openai.com/api-keys'"),
-  '豆包与 OpenAI 兼容预设登记了官方 Key / 控制台入口')
+    && presets.includes("docsUrl: 'https://help.aliyun.com/zh/model-studio/get-api-key'")
+    && presets.includes("docsUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key'"),
+  '豆包、阿里云与 MiniMax 预设登记了官方 Key / 控制台入口')
   const zh = JSON.parse(readFileSync(join(APP, 'src', 'shared', 'i18n', 'locales', 'zh-CN.json'), 'utf8'))
   const en = JSON.parse(readFileSync(join(APP, 'src', 'shared', 'i18n', 'locales', 'en-US.json'), 'utf8'))
   ok(zh.settings.nav['model-api'] === '模型管理' && en.settings.nav['model-api'] === 'Model Management',
