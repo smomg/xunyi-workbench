@@ -164,6 +164,11 @@ export function createAdapterForProvider(
     legacyConfigOf(store, provider) ? imageAdapter : null,
     videoAdapter,
     provider.name,
+    // 只有视频模型时也要保留图片适配器的 GET /models 能力：
+    // 「刷新模型列表」「添加模型 → 获取模型列表」不依赖是否已配置图片模型。
+    typeof imageAdapter.listModels === 'function'
+      ? () => imageAdapter.listModels()
+      : undefined,
   )
 }
 

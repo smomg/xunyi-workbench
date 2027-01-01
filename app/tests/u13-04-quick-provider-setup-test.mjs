@@ -582,6 +582,36 @@ try {
   ok(Boolean(prepareFail.reason) && !/\bHTTP\b|\b401\b/i.test(prepareFail.reason ?? ''),
     '失败原因仍是一句人话', prepareFail.reason)
 
+  head('⑩b 只有视频模型时仍可刷新模型列表（详情刷新 / 添加模型获取列表）')
+  const videoOnly = await appApi.providers.quickPrepare({
+    presetId: 'doubao-ark-image',
+    name: 'U13-04 豆包纯视频服务商',
+    apiKey: SECRET,
+    baseUrl: base('known'),
+    timeoutMs: 5000,
+  })
+  ok(videoOnly.ok === true && videoOnly.supportedKinds.includes('video'), '纯视频服务商连接成功')
+  const videoOnlyAdd = await appApi.providers.quickAddModel({
+    presetId: 'doubao-ark-image',
+    providerId: videoOnly.provider.id,
+    modelId: 'doubao-seedance-2-0-260128',
+    kind: 'video',
+    source: 'remote',
+  })
+  ok(videoOnlyAdd.ok === true && videoOnlyAdd.model?.kind === 'video', '该服务商只添加视频模型')
+  const videoOnlyList = await appApi.providers.listModels({ providerId: videoOnly.provider.id })
+  ok(videoOnlyList.supported === true && videoOnlyList.models.length > 0,
+    '只有视频模型时仍能刷新模型列表',
+    `${videoOnlyList.supported}/${videoOnlyList.models.length}/${videoOnlyList.message}`)
+  ok(videoOnlyList.models.some((m) => m.modelId === 'doubao-seedance-2-0-260128' && m.configured === true),
+    '刷新列表能标出已配置的视频模型')
+  const videoOnlyDetail = await appApi.providers.detail({ providerId: videoOnly.provider.id })
+  ok(videoOnlyDetail.models.length === 1 && videoOnlyDetail.models[0].kind === 'video',
+    '纯视频服务商详情可读')
+  const mixedList = await appApi.providers.listModels({ providerId: prepared.provider.id })
+  ok(mixedList.supported === true && mixedList.models.length > 0,
+    '图片与视频混合服务商也能拉取模型列表')
+
   // -------------------------------------------------------------------------
   // ⑪ 界面 / IPC 静态断言
   // -------------------------------------------------------------------------

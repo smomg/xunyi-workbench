@@ -367,18 +367,27 @@ export class CompositeProviderAdapter implements ProviderAdapter {
   private readonly video: ProviderAdapter
   private readonly displayName: string | null
 
-  constructor(image: ProviderAdapter | null, video: ProviderAdapter, displayName: string | null = null) {
+  constructor(
+    image: ProviderAdapter | null,
+    video: ProviderAdapter,
+    displayName: string | null = null,
+    modelLister?: (() => Promise<RemoteModelInfo[]>) | null,
+  ) {
     this.image = image
     this.video = video
     this.displayName = displayName
     this.providerId = video.providerId
-    const lister = [image, video].find(
-      (adapter): adapter is ProviderAdapter =>
-        adapter !== null && typeof adapter.listModels === 'function',
-    )
-    if (lister?.listModels) {
-      const list = lister.listModels.bind(lister)
-      this.listModels = () => list()
+    if (modelLister) {
+      this.listModels = modelLister
+    } else {
+      const lister = [image, video].find(
+        (adapter): adapter is ProviderAdapter =>
+          adapter !== null && typeof adapter.listModels === 'function',
+      )
+      if (lister?.listModels) {
+        const list = lister.listModels.bind(lister)
+        this.listModels = () => list()
+      }
     }
   }
 
