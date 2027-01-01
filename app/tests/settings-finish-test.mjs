@@ -187,9 +187,9 @@ try {
 
   head('④ 设置信息架构与模型管理引导')
   const settingsPage = read('SettingsPage.tsx')
-  ok(/settings\.navGroups\.common/.test(settingsPage) && /settings\.navGroups\.data/.test(settingsPage)
-    && /settings-nav-group/.test(settingsPage),
-  '设置二级导航按「常用 / 数据与支持」分组')
+  ok(/ITEMS\.map/.test(settingsPage) && !/settings-nav-group/.test(settingsPage)
+    && !/settings\.navGroups/.test(settingsPage),
+  '设置二级导航恢复为平级条目，不再渲染分组标题')
   ok(settingsPage.includes("key: 'model-api'") && settingsPage.includes('settings.nav.model-api'),
     '模型入口仍使用稳定的 model-api 视图 key')
   const model = read('ModelApiSettings.tsx')
@@ -236,9 +236,10 @@ try {
   const en = JSON.parse(readFileSync(join(APP, 'src', 'shared', 'i18n', 'locales', 'en-US.json'), 'utf8'))
   ok(zh.settings.nav['model-api'] === '模型管理' && en.settings.nav['model-api'] === 'Model Management',
     '中英文导航统一使用模型管理')
-  ok(Boolean(zh.settings.modelApi.guide.title) && Boolean(en.settings.modelApi.guide.title)
-    && Boolean(zh.settings.navGroups.common) && Boolean(en.settings.navGroups.data),
-  '新增设置分组与模型管理引导文案中英文齐全')
+  ok(Boolean(zh.settings.modelApi.guide.title) && Boolean(en.settings.modelApi.guide.title),
+    '模型管理引导文案中英文齐全')
+  ok(!('navGroups' in zh.settings) && !('navGroups' in en.settings),
+    '设置导航分组标题文案已移除')
   ok(/settings\.storage\.groups\.overview/.test(storage)
     && /settings\.storage\.groups\.backup/.test(storage),
   '存储与备份按位置用量 / 备份恢复分组')

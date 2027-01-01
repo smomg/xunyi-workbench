@@ -16,19 +16,13 @@ import AboutSettings from './AboutSettings'
 import './settings-page.css'
 
 type SettingsView = 'general' | 'model-api' | 'storage' | 'diagnostics' | 'about'
-type SettingsGroup = 'common' | 'data'
 
-const GROUPS: { key: SettingsGroup; labelKey: string }[] = [
-  { key: 'common', labelKey: 'settings.navGroups.common' },
-  { key: 'data', labelKey: 'settings.navGroups.data' },
-]
-
-const ITEMS: { key: SettingsView; group: SettingsGroup; labelKey: string; subtitleKey: string }[] = [
-  { key: 'general', group: 'common', labelKey: 'settings.nav.general', subtitleKey: 'settings.navSubtitle.general' },
-  { key: 'model-api', group: 'common', labelKey: 'settings.nav.model-api', subtitleKey: 'settings.navSubtitle.model-api' },
-  { key: 'storage', group: 'data', labelKey: 'settings.nav.storage', subtitleKey: 'settings.navSubtitle.storage' },
-  { key: 'diagnostics', group: 'data', labelKey: 'settings.nav.diagnostics', subtitleKey: 'settings.navSubtitle.diagnostics' },
-  { key: 'about', group: 'data', labelKey: 'settings.nav.about', subtitleKey: 'settings.navSubtitle.about' },
+const ITEMS: { key: SettingsView; labelKey: string; subtitleKey: string }[] = [
+  { key: 'general', labelKey: 'settings.nav.general', subtitleKey: 'settings.navSubtitle.general' },
+  { key: 'model-api', labelKey: 'settings.nav.model-api', subtitleKey: 'settings.navSubtitle.model-api' },
+  { key: 'storage', labelKey: 'settings.nav.storage', subtitleKey: 'settings.navSubtitle.storage' },
+  { key: 'diagnostics', labelKey: 'settings.nav.diagnostics', subtitleKey: 'settings.navSubtitle.diagnostics' },
+  { key: 'about', labelKey: 'settings.nav.about', subtitleKey: 'settings.navSubtitle.about' },
 ]
 
 export default function SettingsPage({
@@ -48,20 +42,15 @@ export default function SettingsPage({
       <div className="workspace-scroll">
         <div className="settings-layout">
           <nav className="settings-subnav" aria-label={t('settings.navAria')}>
-            {GROUPS.map((group) => (
-              <div className="settings-nav-group" key={group.key}>
-                <div className="settings-nav-group-label">{t(group.labelKey)}</div>
-                {ITEMS.filter((item) => item.group === group.key).map((item) => (
-                  <button
-                    key={item.key}
-                    className={`settings-subitem${view === item.key ? ' on' : ''}`}
-                    aria-current={view === item.key ? 'page' : undefined}
-                    onClick={() => setView(item.key)}
-                  >
-                    {t(item.labelKey)}
-                  </button>
-                ))}
-              </div>
+            {ITEMS.map((item) => (
+              <button
+                key={item.key}
+                className={`settings-subitem${view === item.key ? ' on' : ''}`}
+                aria-current={view === item.key ? 'page' : undefined}
+                onClick={() => setView(item.key)}
+              >
+                {t(item.labelKey)}
+              </button>
             ))}
           </nav>
 

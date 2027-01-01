@@ -602,25 +602,11 @@
 .settings-subnav {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 4px;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel-background);
-}
-
-.settings-nav-group {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.settings-nav-group-label {
-  padding: 2px 12px 4px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--text-secondary);
 }
 
 .settings-subitem {

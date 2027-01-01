@@ -1662,10 +1662,6 @@
         "overview": "位置与用量",
         "backup": "备份与恢复"
       }
-    },
-    "navGroups": {
-      "common": "常用",
-      "data": "数据与支持"
     }
   },
   "mediaLibrary": {
