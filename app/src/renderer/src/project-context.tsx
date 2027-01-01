@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import i18n from './i18n'
 
 /**
  * 当前工程 / 当前集 —— **存在 App 级，不随页面卸载消失**。
@@ -96,16 +97,24 @@ export function ProjectProvider({ children }: { children: React.ReactNode }): Re
             entered = true
           } catch (e) {
             // 决策通过后到真正打开之间失效（被删 / 被占）：按未打开处理并说明原因
-            notice = `未能自动打开「${decision.name ?? decision.path}」：${errText(e)}`
+            notice = i18n.t('projectContext.openFailed', {
+              name: decision.name ?? decision.path,
+              error: errText(e),
+            })
           }
         } else if (decision.action === 'reject') {
-          const which = decision.source === 'explicit' ? '指定的项目' : '上次打开的项目'
-          const name = decision.name ? `「${decision.name}」` : ''
-          notice = `${which}${name}无法打开：${decision.reason ?? '校验未通过'}`
+          const name = decision.name ? i18n.t('projectContext.quotedName', { name: decision.name }) : ''
+          notice = i18n.t(
+            decision.source === 'explicit' ? 'projectContext.explicitReject' : 'projectContext.lastReject',
+            {
+              name,
+              reason: decision.reason ?? i18n.t('projectContext.validationFailed'),
+            },
+          )
         }
       } catch (e) {
         // 注册表读不到 / IPC 不可用：不拖垮启动，停在「我的项目」并说明
-        notice = `未能读取启动项目：${errText(e)}`
+        notice = i18n.t('projectContext.readFailed', { error: errText(e) })
       }
 
       if (!alive) return

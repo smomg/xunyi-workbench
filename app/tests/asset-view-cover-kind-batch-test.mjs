@@ -46,6 +46,9 @@ const { viewsFor, filterByViewKind, viewKindTagLabel, UNLABELED_VIEW } = await i
 )
 
 const read = (rel) => readFileSync(join(APP, rel), 'utf8')
+/** 产品中文文案在语言包里；源码只保留 i18n key，UI 文案值单独核对。 */
+const zhCN = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
+const tr = (key) => key.split('.').reduce((obj, part) => (obj == null ? undefined : obj[part]), zhCN)
 
 /** 本脚本直接开的 sqlite 连接；失败路径也要在 finally 关掉，否则 Windows 删不掉临时目录 */
 const openDbs = []
@@ -301,9 +304,11 @@ try {
     'A：缩略图仍覆盖当前资产待保存结果')
   ok(panel.includes('const registeredViews = useMemo(') && /registeredViews\.map/.test(panel),
     'C：中栏视图标签来自注册表全量（不只已有版本）')
-  ok(panel.includes('UNLABELED_VIEW') && panel.includes('未标注'),
+  ok(panel.includes('UNLABELED_VIEW') && panel.includes("t('assets.viewKinds.unlabeled')")
+    && tr('assets.viewKinds.unlabeled') === '未标注',
     'C：有「未标注」独立标签（空串不冒充默认视图）')
-  ok(panel.includes('viewKindTagLabel(v.viewKind'),
+  ok(panel.includes('viewKindTagText(v.viewKind')
+    && panel.includes("i18n.t('assets.viewKinds.unlabeled')"),
     'C：版本卡片用未标注标签显示 view_kind')
   ok(!panel.includes('if (!presentViewKinds.includes(viewFilter)) setViewFilter'),
     'C：选注册表里的空视图不会被 effect 自动弹回「全部」')
@@ -320,14 +325,16 @@ try {
     'D：选项来自该资产类型的注册表 viewsFor（不是已有版本列表）')
   ok(!/info\?\.views \?\? \[\]/.test(batchSelect),
     'D：不再用「已有版本」当选项集合（空数据也有完整选项）')
-    ok(/默认（\{viewKindLabel\('', batchFocusKind\)\}）/.test(batchSelect),
+    ok(batchSelect.includes("t('assets.batch.defaultWithView', { view: viewKindText('', batchFocusKind) })")
+      && tr('assets.batch.defaultWithView') === '默认（{{view}}）',
       'D：仍有「默认（该类型默认视图）」选项')
     const topStart = panel.indexOf('className="asset-batch-form"')
     const topEnd = panel.indexOf('asset-batch-workspace-body', topStart)
     const topViewSelect = topStart > -1 && topEnd > topStart ? panel.slice(topStart, topEnd) : ''
       ok(topViewSelect.includes('batchViewKinds.map((kind) =>') &&
         topViewSelect.includes('viewsFor(kind)') &&
-        topViewSelect.includes('TYPE_LABEL[kind]') &&
+        topViewSelect.includes("t('assets.batch.kindViewLabel', { type: typeLabel(kind) })") &&
+        topViewSelect.includes("t('assets.batch.defaultByType')") &&
         !topViewSelect.includes('viewsFor(batchViewKind)') &&
         !topViewSelect.includes('disabled={!batchViewKind}') &&
         !topViewSelect.includes("viewsFor('character')"),

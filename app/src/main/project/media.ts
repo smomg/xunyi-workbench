@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { resolveFfmpeg } from '../adapters/ffmpeg.ts'
 import { abs } from './layout.ts'
+import mainI18n from '../i18n.ts'
 
 export class MediaError extends Error {
   readonly code: string
@@ -57,24 +58,35 @@ export function kindOf(relPath: string): MediaKind {
  */
 export function resolveReadable(root: string, relPath: string): { absPath: string; kind: MediaKind } {
   const clean = String(relPath ?? '').replace(/\\/g, '/').trim()
-  if (!clean) throw new MediaError('badPath', '路径不能为空')
-  if (clean.includes('..')) throw new MediaError('escape', `路径不许跳出工程：${relPath}`)
+  if (!clean) throw new MediaError('badPath', mainI18n.t('mainProjectMedia.media.pathEmpty'))
+  if (clean.includes('..')) {
+    throw new MediaError('escape', mainI18n.t('mainProjectMedia.media.escapeWithPath', {
+      path: relPath,
+    }))
+  }
 
   const normalized = normalize(clean).replace(/\\/g, '/')
   if (normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) {
-    throw new MediaError('absolute', `只接受相对工程根的路径：${relPath}`)
+    throw new MediaError('absolute', mainI18n.t('mainProjectMedia.media.absolute', {
+      path: relPath,
+    }))
   }
   if (!READABLE_PREFIXES.some((p) => normalized.startsWith(p))) {
-    throw new MediaError('notAllowed', `只允许读 ${READABLE_PREFIXES.join(' / ')}：${relPath}`)
+    throw new MediaError('notAllowed', mainI18n.t('mainProjectMedia.media.notAllowed', {
+      prefixes: READABLE_PREFIXES.join(' / '),
+      path: relPath,
+    }))
   }
 
   const absPath = abs(root, normalized)
   // 再次确认落点没跑出工程根
   const rootAbs = resolve(root) + sep
   if (!resolve(absPath).startsWith(rootAbs)) {
-    throw new MediaError('escape', `路径跳出工程：${relPath}`)
+    throw new MediaError('escape', mainI18n.t('mainProjectMedia.media.escape', { path: relPath }))
   }
-  if (!existsSync(absPath)) throw new MediaError('missing', `文件不存在：${relPath}`)
+  if (!existsSync(absPath)) {
+    throw new MediaError('missing', mainI18n.t('mainProjectMedia.media.missing', { path: relPath }))
+  }
   return { absPath, kind: kindOf(normalized) }
 }
 
@@ -143,10 +155,15 @@ export function imageSizeFromFile(file: string): { width: number; height: number
 /** 图片 → data URL（有大小上限） */
 export function imageDataUrl(root: string, relPath: string): { dataUrl: string; bytes: number } {
   const { absPath, kind } = resolveReadable(root, relPath)
-  if (kind !== 'image') throw new MediaError('notImage', `不是图片：${relPath}`)
+  if (kind !== 'image') {
+    throw new MediaError('notImage', mainI18n.t('mainProjectMedia.media.notImage', { path: relPath }))
+  }
   const size = statSync(absPath).size
   if (size > MAX_IMAGE_BYTES) {
-    throw new MediaError('tooLarge', `图片太大（${Math.round(size / 1024 / 1024)}MB > 8MB）：${relPath}`)
+    throw new MediaError('tooLarge', mainI18n.t('mainProjectMedia.media.imageTooLarge', {
+      size: Math.round(size / 1024 / 1024),
+      path: relPath,
+    }))
   }
   const buf = readFileSync(absPath)
   return { dataUrl: `data:${mimeOf(extname(absPath))};base64,${buf.toString('base64')}`, bytes: size }
@@ -167,12 +184,18 @@ export const MAX_ORIGINAL_IMAGE_BYTES = 30 * 1024 * 1024
  */
 export function originalImageDataUrl(root: string, relPath: string): { dataUrl: string; bytes: number } {
   const { absPath, kind } = resolveReadable(root, relPath)
-  if (kind !== 'image') throw new MediaError('notImage', `不是图片：${relPath}`)
+  if (kind !== 'image') {
+    throw new MediaError('notImage', mainI18n.t('mainProjectMedia.media.notImage', { path: relPath }))
+  }
   const size = statSync(absPath).size
   if (size > MAX_ORIGINAL_IMAGE_BYTES) {
     throw new MediaError(
       'tooLarge',
-      `原图太大（${(size / 1024 / 1024).toFixed(1)}MB > ${MAX_ORIGINAL_IMAGE_BYTES / 1024 / 1024}MB）：${relPath}`,
+      mainI18n.t('mainProjectMedia.media.originalTooLarge', {
+        size: (size / 1024 / 1024).toFixed(1),
+        max: MAX_ORIGINAL_IMAGE_BYTES / 1024 / 1024,
+        path: relPath,
+      }),
     )
   }
   const buf = readFileSync(absPath)
@@ -198,7 +221,9 @@ export interface ThumbOptions {
  */
 export function videoThumb(root: string, relPath: string, opts: ThumbOptions = {}): { dataUrl: string; width: number } {
   const { absPath, kind } = resolveReadable(root, relPath)
-  if (kind !== 'video') throw new MediaError('notVideo', `不是视频：${relPath}`)
+  if (kind !== 'video') {
+    throw new MediaError('notVideo', mainI18n.t('mainProjectMedia.media.notVideo', { path: relPath }))
+  }
 
   const at = Math.max(0, opts.atSec ?? 0)
   const width = Math.max(64, Math.min(720, opts.width ?? 320))
@@ -218,7 +243,12 @@ export function videoThumb(root: string, relPath: string, opts: ThumbOptions = {
       out,
     ], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 20_000 })
 
-    if (!existsSync(out)) throw new MediaError('noFrame', `抽不到帧（${relPath} @ ${at}s）`)
+    if (!existsSync(out)) {
+      throw new MediaError('noFrame', mainI18n.t('mainProjectMedia.media.noFrame', {
+        path: relPath,
+        at,
+      }))
+    }
     const buf = readFileSync(out)
     return { dataUrl: `data:image/jpeg;base64,${buf.toString('base64')}`, width }
   } catch (e) {
@@ -228,7 +258,11 @@ export function videoThumb(root: string, relPath: string, opts: ThumbOptions = {
     const tail = String(err.stderr ?? '').trim().split(/\r?\n/).slice(-3).join(' | ')
     throw new MediaError(
       'thumbFailed',
-      `抽帧失败（${relPath} @ ${at}s）：${tail || err.message || '未知'}`,
+      mainI18n.t('mainProjectMedia.media.thumbFailed', {
+        path: relPath,
+        at,
+        error: tail || err.message || mainI18n.t('mainProjectMedia.common.unknown'),
+      }),
     )
   } finally {
     // 只删自己产出的那一张（.cache 里可能有别人写的文件）
@@ -251,7 +285,9 @@ export function thumb(
     const r = videoThumb(root, relPath, opts)
     return { dataUrl: r.dataUrl, kind }
   }
-  throw new MediaError('unsupported', `这种文件不给预览：${relPath}`)
+  throw new MediaError('unsupported', mainI18n.t('mainProjectMedia.media.unsupported', {
+    path: relPath,
+  }))
 }
 
 /** 单段视频最大 96MB —— 再大就不该塞进内存直接播 */
@@ -267,12 +303,17 @@ const VIDEO_MIME: Record<string, string> = {
 /** 整段视频 → data URL（界面 <video src> 直接用） */
 export function videoDataUrl(root: string, relPath: string): { dataUrl: string; bytes: number } {
   const { absPath, kind } = resolveReadable(root, relPath)
-  if (kind !== 'video') throw new MediaError('unsupported', `不是视频：${relPath}`)
+  if (kind !== 'video') {
+    throw new MediaError('unsupported', mainI18n.t('mainProjectMedia.media.notVideo', { path: relPath }))
+  }
   const size = statSync(absPath).size
   if (size > MAX_VIDEO_BYTES) {
     throw new MediaError(
       'tooLarge',
-      `视频 ${Math.round(size / 1024 / 1024)}MB，超过 ${MAX_VIDEO_BYTES / 1024 / 1024}MB 不再直接给界面`,
+      mainI18n.t('mainProjectMedia.media.videoTooLarge', {
+        size: Math.round(size / 1024 / 1024),
+        max: MAX_VIDEO_BYTES / 1024 / 1024,
+      }),
     )
   }
   const ext = extname(absPath).toLowerCase()
@@ -297,12 +338,17 @@ export function audioDataUrl(root: string, relPath: string): { dataUrl: string; 
   const { absPath } = resolveReadable(root, relPath)
   const ext = extname(absPath).toLowerCase()
   const mime = AUDIO_MIME[ext]
-  if (!mime) throw new MediaError('unsupported', `不是音频：${relPath}`)
+  if (!mime) {
+    throw new MediaError('unsupported', mainI18n.t('mainProjectMedia.media.notAudio', { path: relPath }))
+  }
   const size = statSync(absPath).size
   if (size > MAX_AUDIO_BYTES) {
     throw new MediaError(
       'tooLarge',
-      `音频 ${Math.round(size / 1024 / 1024)}MB，超过 ${MAX_AUDIO_BYTES / 1024 / 1024}MB 不再直接给界面`,
+      mainI18n.t('mainProjectMedia.media.audioTooLarge', {
+        size: Math.round(size / 1024 / 1024),
+        max: MAX_AUDIO_BYTES / 1024 / 1024,
+      }),
     )
   }
   const b64 = readFileSync(absPath).toString('base64')

@@ -3,19 +3,22 @@
  *
  * 启动行为固定为「自动打开上次项目 / 不可用回我的项目」（R-041，不提供开关）；
  * 主题与工具栏共用同一份主题状态；关闭行为支持「退出前提示 / 直接退出 / 最小化到托盘」（R-024 / E-43）；
- * 语言 V1.0 仅中文，只读。
+ * 语言可跟随系统或手动选择简体中文 / English；保存到 app-settings.json。
  *
  * 开关统一用 UI-15 Switch：点击立即保存，保存失败恢复原值（UI-14 §5.6）。
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { AppSettingsPatch, AppSettingsView, JobPoolStatus } from '@shared/ipc-contract'
+import type { AppLanguage } from '@shared/i18n/language'
 import {
   DOC_IMPORT_MAX_BYTES_MAX,
   DOC_IMPORT_MAX_BYTES_MIN,
 } from '@shared/doc-import-limits'
 import { useTheme, type Theme } from './theme'
 import { errText } from './settings-format'
+import i18n, { applyLanguageSetting } from './i18n'
 import { docImportLimitDirty, taskFormDirty } from './settings-draft'
 import { usePageState } from './hooks/usePageState'
 import { useUnsavedChanges } from './unsaved'
@@ -31,13 +34,16 @@ import {
   TextInput,
 } from './ui'
 
-const CLOSE_LABELS: Record<AppSettingsView['closeAction'], string> = {
-  prompt: '退出前提示',
-  quit: '直接退出',
-  tray: '最小化到托盘',
+const CLOSE_LABEL_KEYS: Record<AppSettingsView['closeAction'], string> = {
+  prompt: 'settings.general.closePrompt',
+  quit: 'settings.general.closeQuit',
+  tray: 'settings.general.closeTray',
 }
 
-const THEME_LABELS: Record<Theme, string> = { dark: '深色', light: '浅色' }
+const THEME_LABEL_KEYS: Record<Theme, string> = {
+  dark: 'settings.general.themeDark',
+  light: 'settings.general.themeLight',
+}
 
 /** 与主进程 app-settings.ts 的取值范围一致（界面先校验，服务端仍会再校验） */
 const POLL_INTERVAL_MIN = 1000
@@ -74,8 +80,9 @@ function taskSig(f: TaskForm): string {
   return `${f.jobPollIntervalMs}|${f.concurrencyImage}|${f.concurrencyVideo}`
 }
 
-export default function GeneralSettings(): React.JSX.Element {
-  const { theme, setTheme } = useTheme()
+  export default function GeneralSettings(): React.JSX.Element {
+    const { theme, setTheme } = useTheme()
+    const { t } = useTranslation()
   const [settings, setSettings] = useState<AppSettingsView | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -102,8 +109,8 @@ export default function GeneralSettings(): React.JSX.Element {
    */
   const taskDirty = settings !== null && taskFormDirty(settings, taskForm)
   const importDirty = settings !== null && docImportLimitDirty(settings.docImportMaxBytes, importMaxMb)
-  useUnsavedChanges('settingsGeneralTasks', taskDirty, '通用设置（任务参数尚未自动保存）')
-  useUnsavedChanges('settingsGeneralImportLimit', importDirty, '通用设置（资料导入上限未保存）')
+    useUnsavedChanges('settingsGeneralTasks', taskDirty, t('settings.general.unsavedTasks'))
+    useUnsavedChanges('settingsGeneralImportLimit', importDirty, t('settings.general.unsavedImportLimit'))
 
   const load = useCallback(async (): Promise<void> => {
     await runLoad(async () => {
@@ -165,11 +172,11 @@ export default function GeneralSettings(): React.JSX.Element {
     const concurrencyImage = parseRange(taskForm.concurrencyImage, CONCURRENCY_MIN, CONCURRENCY_MAX)
     const concurrencyVideo = parseRange(taskForm.concurrencyVideo, CONCURRENCY_MIN, CONCURRENCY_MAX)
     if (jobPollIntervalMs === null) {
-      setError(`任务轮询间隔必须是 ${POLL_INTERVAL_MIN}–${POLL_INTERVAL_MAX} 的整数（毫秒）`)
+        setError(t('settings.general.pollError', { min: POLL_INTERVAL_MIN, max: POLL_INTERVAL_MAX }))
       return
     }
     if (concurrencyImage === null || concurrencyVideo === null) {
-      setError(`并发池必须是 ${CONCURRENCY_MIN}–${CONCURRENCY_MAX} 的整数`)
+        setError(t('settings.general.concurrencyError', { min: CONCURRENCY_MIN, max: CONCURRENCY_MAX }))
       return
     }
     setTaskSaving(true)
@@ -182,7 +189,7 @@ export default function GeneralSettings(): React.JSX.Element {
         concurrencyVideo,
       })
       setSettings(next)
-      setNotice('任务设置已保存（轮询间隔下一拍生效；并发池下一批任务生效）')
+        setNotice(t('settings.general.tasksSaved'))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -194,7 +201,7 @@ export default function GeneralSettings(): React.JSX.Element {
   async function saveImportLimit(): Promise<void> {
     const mb = parseRange(importMaxMb, IMPORT_MIN_MB, IMPORT_MAX_MB)
     if (mb === null) {
-      setError(`资料导入单文件上限必须是 ${IMPORT_MIN_MB}–${IMPORT_MAX_MB} 的整数（MB）`)
+        setError(t('settings.general.importRangeError', { min: IMPORT_MIN_MB, max: IMPORT_MAX_MB }))
       return
     }
     setImportSaving(true)
@@ -203,7 +210,7 @@ export default function GeneralSettings(): React.JSX.Element {
     try {
       const next = await window.api.cmd('settings.save', { docImportMaxBytes: mb * BYTES_PER_MB })
       setSettings(next)
-      setNotice(`资料导入单文件上限已改为 ${mb} MB（导入向导与主进程校验同一口径）`)
+        setNotice(t('settings.general.importSaved', { mb }))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -211,38 +218,57 @@ export default function GeneralSettings(): React.JSX.Element {
     }
   }
 
-  async function patch(next: AppSettingsPatch): Promise<void> {
+    async function patch(next: AppSettingsPatch): Promise<void> {
     const previous = settings
     setBusy(true)
     setError(null)
     setNotice(null)
     try {
       setSettings(await window.api.cmd('settings.save', next))
-      setNotice('已保存')
+        setNotice(t('settings.general.saved'))
     } catch (e) {
       // UI-14 §5.6：保存失败恢复原值
       if (previous) setSettings(previous)
       setError(errText(e))
     } finally {
       setBusy(false)
+      }
     }
-  }
+
+    async function changeLanguage(nextLanguage: AppLanguage): Promise<void> {
+      const previous = settings
+      setBusy(true)
+      setError(null)
+      setNotice(null)
+      try {
+        const next = await window.api.cmd('settings.save', { language: nextLanguage })
+        setSettings(next)
+        await applyLanguageSetting(next.language)
+        setNotice(i18n.t('settings.language.saved'))
+      } catch (e) {
+        // 保存失败恢复原值；界面语言保持不变。
+        if (previous) setSettings(previous)
+        setError(errText(e))
+      } finally {
+        setBusy(false)
+      }
+    }
 
   if (!settings) {
     if (page.phase === 'error') {
       return (
         <div className="settings-panel">
           <ErrorBlock
-            title="设置读取失败"
-            description={page.error ?? '请重试；读取失败不代表设置项为空。'}
-            action={<Button variant="ghost" onClick={() => void load()}>重试</Button>}
+              title={t('settings.general.loadFailedTitle')}
+              description={page.error ?? t('settings.general.loadFailedDescription')}
+              action={<Button variant="ghost" onClick={() => void load()}>{t('settings.general.retry')}</Button>}
           />
         </div>
       )
     }
     return (
       <div className="settings-panel">
-        <LoadingBlock message="正在读取设置…" />
+          <LoadingBlock message={t('settings.general.loading')} />
       </div>
     )
   }
@@ -254,53 +280,44 @@ export default function GeneralSettings(): React.JSX.Element {
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">启动行为</h2>
+          <h2 className="settings-section-title">{t('settings.general.startupTitle')}</h2>
         </div>
         <Card>
           <div className="st-row">
-            <span className="st-row-label">启动后进入</span>
-            <span className="st-value">上次打开的项目</span>
-            <span className="st-tag">固定行为</span>
+            <span className="st-row-label">{t('settings.general.startupRowLabel')}</span>
+            <span className="st-value">{t('settings.general.startupRowValue')}</span>
+            <span className="st-tag">{t('settings.general.startupRowTag')}</span>
           </div>
-          <p className="st-hint">
-            依据 R-041：启动时自动打开上次项目；项目不可用（目录不存在、库异常或身份不一致）时
-            回到「我的项目」并提示原因。该行为不提供开关。
-          </p>
+          <p className="st-hint">{t('settings.general.startupHint')}</p>
           <div className="st-row" style={{ marginTop: 12 }}>
             <Switch
               id="general-update-check"
               checked={settings.updateCheck}
               disabled={busy}
-              label="启动时检查软件更新"
+              label={t('settings.general.checkUpdates')}
               onChange={(v) => void patch({ updateCheck: v })}
             />
           </div>
-          <p className="st-hint">
-            默认开启。开启后软件启动完成后检查一次版本；检查失败不影响使用，不自动下载或安装。
-            更新服务地址未配置时，检查只显示「未配置更新服务」，地址可在「关于」里配置。
-          </p>
+          <p className="st-hint">{t('settings.general.checkUpdatesHint')}</p>
           <div className="st-row" style={{ marginTop: 12 }}>
             <Switch
               id="general-check-unfinished"
               checked={settings.checkUnfinishedTasks}
               disabled={busy}
-              label="启动时检查未完成任务"
+              label={t('settings.general.checkUnfinished')}
               onChange={(v) => void patch({ checkUnfinishedTasks: v })}
             />
           </div>
-          <p className="st-hint">
-            默认开启。依据 UI-14 §5.3-B：启动后只读检查本机未完成任务（待提交 / 进行中 / 状态未知），
-            在应用内给出提示；不阻塞主界面启动，不自动刷新服务商状态，也不自动重新提交。
-          </p>
+          <p className="st-hint">{t('settings.general.checkUnfinishedHint')}</p>
         </Card>
       </section>
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">任务</h2>
+          <h2 className="settings-section-title">{t('settings.general.tasksTitle')}</h2>
         </div>
         <Card>
-          <FormField label="任务轮询间隔（毫秒）" htmlFor="general-poll-interval">
+          <FormField label={t('settings.general.pollLabel')} htmlFor="general-poll-interval">
             <div className="st-row">
               <TextInput
                 id="general-poll-interval"
@@ -313,12 +330,9 @@ export default function GeneralSettings(): React.JSX.Element {
               <span className="st-tag">1000–60000</span>
             </div>
           </FormField>
-          <p className="st-hint">
-            默认 5000（5 秒）。后台轮询按此间隔读取任务状态；修改后下一拍生效。
-            文档未规定此项的放置位置，按任务要求放在「通用设置」。
-          </p>
+          <p className="st-hint">{t('settings.general.pollHint')}</p>
 
-          <FormField label="图片并发池" htmlFor="general-image-pool">
+          <FormField label={t('settings.general.imagePool')} htmlFor="general-image-pool">
             <div className="st-row">
               <TextInput
                 id="general-image-pool"
@@ -331,7 +345,7 @@ export default function GeneralSettings(): React.JSX.Element {
               <span className="st-tag">1–20</span>
             </div>
           </FormField>
-          <FormField label="视频并发池" htmlFor="general-video-pool">
+          <FormField label={t('settings.general.videoPool')} htmlFor="general-video-pool">
             <div className="st-row">
               <TextInput
                 id="general-video-pool"
@@ -344,33 +358,35 @@ export default function GeneralSettings(): React.JSX.Element {
               <span className="st-tag">1–20</span>
             </div>
           </FormField>
-          <p className="st-hint">
-            依据 FR-5.3：两个独立并发池，图池默认 6 / 视频池默认 4（图池含局部优化）。
-            两池独立计数、互不占额度；范围 1–20。修改后自动保存（输入停止约 0.8 秒）。
-          </p>
+          <p className="st-hint">{t('settings.general.poolsHint')}</p>
 
           <div className="st-row" style={{ marginTop: 12 }}>
-            <span className="st-row-label">当前池占用</span>
+            <span className="st-row-label">{t('settings.general.poolUsage')}</span>
             <span className="st-value">
               {pools
-                ? `图池 ${pools.image.active}/${pools.image.limit} · 视频池 ${pools.video.active}/${pools.video.limit}`
+                ? t('settings.general.poolUsageValue', {
+                  imageActive: pools.image.active,
+                  imageLimit: pools.image.limit,
+                  videoActive: pools.video.active,
+                  videoLimit: pools.video.limit,
+                })
                 : '—'}
             </span>
-            <span className="st-tag">实时</span>
+            <span className="st-tag">{t('settings.general.realtime')}</span>
           </div>
           <p className="st-hint">
-            只显示主进程实测的正在执行任务数与当前设置上限，空闲时就是 0；不显示估算值。
-            {taskSaving ? ' 正在保存任务设置…' : ' 修改后立即保存，无需手动提交。'}
+            {t('settings.general.poolMeterHint')}
+            {taskSaving ? t('settings.general.savingTasks') : t('settings.general.tasksAutosaveHint')}
           </p>
         </Card>
       </section>
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">资料导入</h2>
+          <h2 className="settings-section-title">{t('settings.general.docImportTitle')}</h2>
         </div>
         <Card>
-          <FormField label="单个资料文件上限（MB）" htmlFor="general-doc-import-limit">
+          <FormField label={t('settings.general.docImportLabel')} htmlFor="general-doc-import-limit">
             <div className="st-row">
               <TextInput
                 id="general-doc-import-limit"
@@ -383,13 +399,10 @@ export default function GeneralSettings(): React.JSX.Element {
               <span className="st-tag">{IMPORT_MIN_MB}–{IMPORT_MAX_MB} MB</span>
             </div>
           </FormField>
-          <p className="st-hint">
-            依据 UI-05 §8.4：文件大小限制由系统配置决定，导入向导会显示当前允许的最大文件大小；
-            主进程按同一设置校验，超过上限的文件会在文件列表里标记失败，不影响其它文件。
-          </p>
+          <p className="st-hint">{t('settings.general.docImportHint')}</p>
           <div className="st-row" style={{ marginTop: 12 }}>
             <Button variant="primary" loading={importSaving} onClick={() => void saveImportLimit()}>
-              保存资料导入上限
+              {t('settings.general.saveImportLimit')}
             </Button>
           </div>
         </Card>
@@ -397,60 +410,52 @@ export default function GeneralSettings(): React.JSX.Element {
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">外观</h2>
+          <h2 className="settings-section-title">{t('settings.general.appearanceTitle')}</h2>
         </div>
         <Card>
-          <FormField label="主题">
+          <FormField label={t('settings.general.theme')}>
             <RadioGroup
               name="theme"
               inline
-              ariaLabel="主题"
+              ariaLabel={t('settings.general.themeAria')}
               value={theme}
               options={[
-                { value: 'dark', label: THEME_LABELS.dark },
-                { value: 'light', label: THEME_LABELS.light },
+                { value: 'dark', label: t(THEME_LABEL_KEYS.dark) },
+                { value: 'light', label: t(THEME_LABEL_KEYS.light) },
               ]}
               onChange={(v) => setTheme(v as Theme)}
             />
           </FormField>
-          <p className="st-hint">
-            切换立即生效，与顶部工具栏的主题按钮是同一份状态。UI-14 未把「主题」定义为通用设置字段，
-            本项按 UI-15「主题由应用级状态统一管理」接入；偏好保存在本机界面存储，不写入项目库。
-          </p>
+          <p className="st-hint">{t('settings.general.themeHint')}</p>
         </Card>
       </section>
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">关闭行为</h2>
+          <h2 className="settings-section-title">{t('settings.general.closeTitle')}</h2>
         </div>
         <Card>
-          <FormField label="关闭窗口时" htmlFor="general-close-action">
+          <FormField label={t('settings.general.closeWhen')} htmlFor="general-close-action">
             <Select
               id="general-close-action"
               style={{ maxWidth: 260 }}
               value={settings.closeAction}
               disabled={busy}
               options={[
-                { value: 'prompt', label: CLOSE_LABELS.prompt },
-                { value: 'quit', label: CLOSE_LABELS.quit },
-                { value: 'tray', label: CLOSE_LABELS.tray },
+                  { value: 'prompt', label: t(CLOSE_LABEL_KEYS.prompt) },
+                  { value: 'quit', label: t(CLOSE_LABEL_KEYS.quit) },
+                  { value: 'tray', label: t(CLOSE_LABEL_KEYS.tray) },
               ]}
               onChange={(e) => void patch({ closeAction: e.target.value as AppSettingsView['closeAction'] })}
             />
           </FormField>
-          <p className="st-hint">
-            依据 R-024：关闭窗口时选择「退出前提示」会先弹「退出软件？」确认，取消则不退出；
-            选择「直接退出」则不再确认；选择「最小化到托盘」会把窗口隐藏到系统托盘，
-            双击托盘图标或点「显示主窗口」恢复。已提交到服务商的云端任务不会被取消，
-            任务轮询在后台继续，任务记录也不会被删除或重置。托盘菜单里另有「退出」。
-          </p>
+          <p className="st-hint">{t('settings.general.closeHint')}</p>
         </Card>
       </section>
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">通知</h2>
+          <h2 className="settings-section-title">{t('settings.general.notificationsTitle')}</h2>
         </div>
         <Card>
           <div className="st-row">
@@ -458,66 +463,65 @@ export default function GeneralSettings(): React.JSX.Element {
               id="general-desktop-notifications"
               checked={settings.desktopNotifications}
               disabled={busy}
-              label="桌面通知"
+              label={t('settings.general.desktopNotifications')}
               onChange={(v) => void patch({ desktopNotifications: v })}
             />
           </div>
-          <p className="st-hint">
-            默认开启。任务进入成功 / 失败 / 状态未知 / 下载失败且窗口未聚焦时，发送 Windows 系统通知；
-            点击通知会聚焦窗口并打开任务中心对应任务。关闭后软件内部通知仍正常工作。
-          </p>
+          <p className="st-hint">{t('settings.general.desktopNotificationsHint')}</p>
           <div className="st-row" style={{ marginTop: 12 }}>
             <Switch
               id="general-notify-task"
               checked={settings.notifyTaskComplete}
               disabled={busy}
-              label="任务完成通知"
+              label={t('settings.general.notifyTaskComplete')}
               onChange={(v) => void patch({ notifyTaskComplete: v })}
             />
           </div>
-          <p className="st-hint">
-            默认开启。图片 / 视频生成任务成功、失败、状态未知或结果下载失败时允许发送 Windows 通知；
-            必须同时开启「桌面通知」，同一任务同一状态只通知一次。
-          </p>
+          <p className="st-hint">{t('settings.general.notifyTaskCompleteHint')}</p>
           <div className="st-row" style={{ marginTop: 12 }}>
             <Switch
               id="general-notify-system"
               checked={settings.notifySystemError}
               disabled={busy}
-              label="系统异常通知"
+              label={t('settings.general.notifySystemError')}
               onChange={(v) => void patch({ notifySystemError: v })}
             />
           </div>
-          <p className="st-hint">
-            默认开启。应用异常、项目路径 / 数据库异常与备份失败时允许发送 Windows 通知；
-            必须同时开启「桌面通知」。系统异常同时会在主界面顶部横幅显示，不会只靠系统通知。
-          </p>
+          <p className="st-hint">{t('settings.general.notifySystemErrorHint')}</p>
         </Card>
       </section>
 
-      <section className="settings-section">
-        <div className="settings-section-head">
-          <h2 className="settings-section-title">语言</h2>
-        </div>
-        <Card>
-          <FormField label="界面语言" htmlFor="general-language">
-            <div className="st-row">
-              <TextInput id="general-language" style={{ maxWidth: 260 }} value="中文（简体）" readOnly disabled />
-              <span className="st-tag">只读</span>
-            </div>
-          </FormField>
-          <p className="st-hint">V1.0 仅支持中文。文档未规定其他语言选项，因此不提供切换。</p>
-        </Card>
-      </section>
+        <section className="settings-section">
+          <div className="settings-section-head">
+            <h2 className="settings-section-title">{t('settings.language.section')}</h2>
+          </div>
+          <Card>
+            <FormField label={t('settings.language.label')} htmlFor="general-language">
+              <Select
+                id="general-language"
+                style={{ maxWidth: 260 }}
+                value={settings.language}
+                disabled={busy}
+                options={[
+                  { value: 'system', label: t('settings.language.followSystem') },
+                  { value: 'zh-CN', label: '简体中文' },
+                  { value: 'en-US', label: 'English' },
+                ]}
+                onChange={(e) => void changeLanguage(e.target.value as AppLanguage)}
+              />
+            </FormField>
+            <p className="st-hint">{t('settings.language.hint')}</p>
+          </Card>
+        </section>
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">未实现项（明示）</h2>
+          <h2 className="settings-section-title">{t('settings.general.unimplementedTitle')}</h2>
         </div>
         <Card>
           <ul className="st-hint" style={{ margin: 0, paddingLeft: 18 }}>
-            <li>自动下载 / 安装更新：未实现（只检查版本，不安装）。</li>
-            <li>项目迁移：V1.0 不提供（默认位置修改不移动已有项目，R-002）。</li>
+            <li>{t('settings.general.unimplementedUpdate')}</li>
+            <li>{t('settings.general.unimplementedMigration')}</li>
           </ul>
         </Card>
       </section>

@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8')
+const zh = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
 let passed = 0
 let failed = 0
 function ok(cond, name) {
@@ -19,13 +20,17 @@ function ok(cond, name) {
 const panel = read('src/renderer/src/AssetPanel.tsx')
 ok(panel.includes('batchPromptEdits') && !panel.includes('batchPromptModes'),
   '批量提示词默认展开可直接修改，不再有自定义/自动切换')
-ok(!panel.includes('自定义提示词') && !panel.includes('恢复自动'),
+ok(!panel.includes('自定义提示词') && !panel.includes('恢复自动')
+  && !JSON.stringify(zh.assets.batch).includes('自定义提示词')
+  && !JSON.stringify(zh.assets.batch).includes('恢复自动'),
   '不再出现自定义/自动切换入口')
-ok(panel.includes('最终提示词预览') && panel.includes('buildViewPrompt'),
+ok(panel.includes("t('assets.batch.previewLabel')") && panel.includes('buildViewPrompt')
+  && zh.assets.batch.previewLabel === '最终提示词预览',
   '自定义提示词显示最终视图预览')
 ok(panel.includes("promptSource: 'manual'"),
   '自定义覆盖按 manual 来源提交')
-ok(panel.includes('提示词（含当前视图模板，可直接修改）'),
+ok(panel.includes("t('assets.batch.promptLabel')")
+  && zh.assets.batch.promptLabel === '提示词（含当前视图模板，可直接修改）',
   '编辑区提示词与单独生成一致，含当前视图模板')
   ok(panel.includes('const batchFocusAutoBase') &&
     panel.includes('const batchFocusAutoPrompt') &&
@@ -33,7 +38,8 @@ ok(panel.includes('提示词（含当前视图模板，可直接修改）'),
     panel.includes('basePrompt: batchFocusPrompt'),
     '批量自动带出与最终预览都经过 buildViewPrompt')
   ok(panel.includes('detailError: string | null') &&
-    panel.includes('以下资产资料读取失败') &&
+    panel.includes("t('assets.notices.batchDetailFailed'") &&
+    zh.assets.notices.batchDetailFailed.includes('以下资产资料读取失败') &&
     panel.includes('for (let attempt = 0; attempt < 2; attempt += 1)'),
     '批量资产详情读取失败会重试并显式报错，不再静默使用短兜底')
   ok(panel.includes("batchFocusInfo && !batchFocusInfo.detailError") &&
@@ -41,7 +47,9 @@ ok(panel.includes('提示词（含当前视图模板，可直接修改）'),
     '详情未就绪或失败时不显示/提交自动短提示词')
 ok(panel.includes('asset-batch-workspace') && panel.includes('batchFocusKey'),
   '批量生成使用中间工作区而不是弹窗')
-ok(panel.includes('生成 ${batchTotalCount} 个任务') && !panel.includes('asset-batch-foot'),
+ok(panel.includes("t('assets.batch.generateTasks', { count: batchTotalCount })")
+  && zh.assets.batch.generateTasks === '生成 {{count}} 个任务'
+  && !panel.includes('asset-batch-foot'),
   '取消/生成按钮移到顶部操作区，移除底部栏')
 ok(!panel.includes('openGenFromBatch'), '已移除批量工作区的生成图片按钮逻辑')
 ok(panel.includes('batchRefs') && panel.includes('referenceImages: refs.map'),
@@ -83,7 +91,8 @@ ok(css.includes('grid-template-columns: 120px 120px') &&
 ok(css.includes('height: 150px') && css.includes('object-fit: contain'),
   '参考缩略图加高并完整显示整张图')
 ok(panel.includes('BatchReferenceThumb') && panel.includes('useImageOriginal') &&
-  panel.includes('查看原图：'),
+  panel.includes("t('assets.original.viewTitle', { name: fileName })")
+  && zh.assets.original.viewTitle.startsWith('查看原图：'),
   '参考图显示缩略图并可点击查看原图')
 
 ok(panel.includes('asset-detail-tabs') && panel.includes("detailTab === 'overview'") &&
@@ -93,13 +102,16 @@ ok(panel.includes('asset-detail-tabs') && panel.includes("detailTab === 'overvie
   ok(panel.includes('setDetailTab(\'overview\')'),
     '切换资产时详情分区回到概览')
   ok(panel.includes('batchDiscardConfirm') && panel.includes('requestCloseBatch') &&
-    panel.includes('放弃批量编辑'),
+    panel.includes("t('assets.batchDiscard.title')")
+    && zh.assets.batchDiscard.title === '放弃批量编辑？',
     '批量取消/返回会检查未提交编辑并确认')
   ok(panel.includes('mediaLibrary.list') && panel.includes('BatchLibraryRow'),
     '批量参考图支持从素材库选择')
-  ok(panel.includes('openBatchImport') && panel.includes('导入图片'),
+  ok(panel.includes('openBatchImport') && panel.includes("t('assets.batch.importImages')")
+    && zh.assets.batch.importImages === '导入图片',
     '批量工作区有当前资产导入图片入口')
-  ok(panel.includes('batchAdvancedOpen') && panel.includes('负向提示词'),
+  ok(panel.includes('batchAdvancedOpen') && panel.includes("t('assets.batch.negativePrompt')")
+    && zh.assets.batch.negativePrompt === '负向提示词',
     '批量工作区补入图片高级参数')
   ok(panel.includes('fallbackBatchPrompt(') && !panel.includes('profilePrompt: \'\''),
     '未生成过 / 详情失败的资产也有非空兜底提示词')

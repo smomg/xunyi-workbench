@@ -14,6 +14,7 @@
  */
 
 import { AdapterError, type FailureKind } from './types.ts'
+import mainI18n from '../i18n.ts'
 
 export type RemoteState = 'pending' | 'done' | 'failed'
 
@@ -70,7 +71,7 @@ export async function waitForTask(
   for (;;) {
     if (opts.signal?.aborted) {
       try { await adapter.cancel?.(remoteId) } catch { /* 尽力而为 */ }
-      throw new AdapterError({ message: '任务已取消', kind: 'needs_input', code: 'cancelled' })
+      throw new AdapterError({ message: mainI18n.t('mainAdapters.async.cancelled'), kind: 'needs_input', code: 'cancelled' })
     }
 
     polls += 1
@@ -80,7 +81,7 @@ export async function waitForTask(
     if (r.state === 'done') {
       if (!r.urls?.length) {
         throw new AdapterError({
-          message: '任务完成了但没有产物 URL',
+          message: mainI18n.t('mainAdapters.async.noOutput'),
           kind: 'needs_input',
           code: 'noOutput',
         })
@@ -90,7 +91,7 @@ export async function waitForTask(
 
     if (r.state === 'failed') {
       throw new AdapterError({
-        message: r.errorMessage ?? '生成失败',
+        message: r.errorMessage ?? mainI18n.t('mainAdapters.async.generationFailed'),
         kind: r.errorKind ?? 'retryable',
         code: 'remoteFailed',
       })
@@ -98,7 +99,10 @@ export async function waitForTask(
 
     if (Date.now() - started > timeoutMs) {
       throw new AdapterError({
-        message: `等生成结果超时（${Math.round(timeoutMs / 1000)}s，轮询 ${polls} 次）`,
+        message: mainI18n.t('mainAdapters.async.timeout', {
+          seconds: Math.round(timeoutMs / 1000),
+          polls,
+        }),
         kind: 'retryable',
         code: 'timeout',
       })

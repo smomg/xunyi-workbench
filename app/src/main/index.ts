@@ -42,6 +42,11 @@ import { logInfo } from './settings/log.ts'
 import { restoreWindowBounds, shouldConfirmClose, shouldHideToTray } from './window-state.ts'
 import { secondInstanceAction, singleInstanceRole } from './single-instance.ts'
 import { buildClosePrompt, emptyUnsavedSnapshot, parseUnsavedSnapshot } from './unsaved-state.ts'
+import mainI18n, {
+  initMainLanguage,
+  setMainLanguageChangedHandler,
+  setMainSystemLocale,
+} from './i18n.ts'
 
 const rendererUrl = process.env.ELECTRON_RENDERER_URL
 /** --smoke：隐藏窗口跑一次端到端自检，结果写文件后退出。Electron 在 Windows 是 GUI 子系统，stdout 抓不到。 */
@@ -136,7 +141,11 @@ function unsavedSnapshotFor(win: BrowserWindow): UnsavedStateSnapshot {
  */
 function showClosePrompt(win: BrowserWindow, action: CloseAction, unsaved: UnsavedStateSnapshot): void {
   if (closePromptOpen) return
-  const content = buildClosePrompt({ closeAction: action, quitting, unsaved })
+  const content = localizeClosePrompt(
+    buildClosePrompt({ closeAction: action, quitting, unsaved }),
+    action,
+    unsaved,
+  )
   if (!content) return
   closePromptOpen = true
   void dialog.showMessageBox(win, { ...content }).then(({ response }) => {
@@ -149,6 +158,37 @@ function showClosePrompt(win: BrowserWindow, action: CloseAction, unsaved: Unsav
     closePromptOpen = false
     smokeLog('close-prompt-failed', (err as Error)?.message ?? String(err))
   })
+}
+
+/** 关闭确认保持纯函数的中文默认值（供单测），主进程按当前语言重写显示文案。 */
+function localizeClosePrompt(
+  content: ReturnType<typeof buildClosePrompt>,
+  closeAction: CloseAction,
+  unsaved: UnsavedStateSnapshot,
+): ReturnType<typeof buildClosePrompt> {
+  if (!content || mainI18n.language !== 'en-US') return content
+  const count = Math.max(0, Math.min(unsaved.count, unsaved.keys.length))
+  const t = mainI18n.t.bind(mainI18n)
+  if (count === 0) {
+    return {
+      ...content,
+      title: t('main.close.title'),
+      message: t('main.close.quitMessage'),
+      detail: t('main.close.baseDetail'),
+      buttons: [t('common.cancel'), t('main.close.quit')],
+    }
+  }
+  const labels = unsaved.labels.slice(0, count).filter((l) => l.trim().length > 0).join(', ')
+    || t('main.close.unsavedCount', { count })
+  return {
+    ...content,
+    title: t('main.close.title'),
+    message: closeAction === 'prompt'
+      ? t('main.close.unsavedPrompt', { count })
+      : t('main.close.unsavedQuit', { count }),
+    detail: t('main.close.unsavedDetail', { labels, base: t('main.close.baseDetail') }),
+    buttons: [t('common.cancel'), t('main.close.stillQuit')],
+  }
 }
 
 /**
@@ -172,19 +212,14 @@ function showMainWindow(): void {
   win.focus()
 }
 
-/** 创建托盘（幂等）；托盘菜单提供「显示主窗口 / 退出」。 */
-function ensureTray(): Tray {
-  if (tray && !tray.isDestroyed()) return tray
-  const icon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL)
-  tray = new Tray(icon.resize({ width: 16, height: 16 }))
-  tray.setToolTip('寻意 · 短剧工作台 · 任务在后台继续运行')
-  tray.setContextMenu(Menu.buildFromTemplate([
-    { label: '显示主窗口', click: () => showMainWindow() },
+function buildTrayMenu(): Electron.Menu {
+  return Menu.buildFromTemplate([
+    { label: mainI18n.t('main.showMainWindow'), click: () => showMainWindow() },
     { type: 'separator' },
-    { label: '任务在后台继续运行（关闭窗口不会取消任务）', enabled: false },
+    { label: mainI18n.t('main.trayBackgroundTasks'), enabled: false },
     { type: 'separator' },
     {
-      label: '退出',
+      label: mainI18n.t('main.quit'),
       click: () => {
         const win = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed())
         if (!win) {
@@ -203,7 +238,23 @@ function ensureTray(): Tray {
         showClosePrompt(win, 'quit', unsaved)
       },
     },
-  ]))
+  ])
+}
+
+/** 语言切换后刷新已存在的托盘文案；托盘尚未创建时保持惰性创建。 */
+function refreshTrayLanguage(): void {
+  if (!tray || tray.isDestroyed()) return
+  tray.setToolTip(mainI18n.t('main.trayTooltip'))
+  tray.setContextMenu(buildTrayMenu())
+}
+
+/** 创建托盘（幂等）；托盘菜单提供「显示主窗口 / 退出」。 */
+function ensureTray(): Tray {
+  if (tray && !tray.isDestroyed()) return tray
+  const icon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL)
+  tray = new Tray(icon.resize({ width: 16, height: 16 }))
+  tray.setToolTip(mainI18n.t('main.trayTooltip'))
+  tray.setContextMenu(buildTrayMenu())
   tray.on('double-click', () => showMainWindow())
   return tray
 }
@@ -249,7 +300,7 @@ function showDesktopNotification(input: DesktopNotificationInput): { shown: bool
   }
   if (!Notification.isSupported()) return { shown: false, reason: 'unsupported' }
 
-  const title = String(input.title ?? '').trim() || '寻意 · 短剧工作台'
+  const title = String(input.title ?? '').trim() || mainI18n.t('app.name')
   const body = String(input.body ?? '').trim()
   const notification = new Notification({ title, body })
   liveNotifications.add(notification)
@@ -277,15 +328,15 @@ function registerIpc(): void {
     try {
       if (req?.kind === 'cmd') {
         const h = commandHandlers[req.name as keyof typeof commandHandlers]
-        if (!h) return { ok: false, error: { message: `未知命令：${req.name}`, code: 'unknownCommand' } }
+        if (!h) return { ok: false, error: { message: mainI18n.t('main.unknownCommand', { name: req.name }), code: 'unknownCommand' } }
         return { ok: true, data: await h(req.payload as never) }
       }
       if (req?.kind === 'query') {
         const h = queryHandlers[req.name as keyof typeof queryHandlers]
-        if (!h) return { ok: false, error: { message: `未知查询：${req.name}`, code: 'unknownQuery' } }
+      if (!h) return { ok: false, error: { message: mainI18n.t('main.unknownQuery', { name: req.name }), code: 'unknownQuery' } }
         return { ok: true, data: await h(req.payload as never) }
       }
-      return { ok: false, error: { message: '报文格式不对', code: 'badRequest' } }
+    return { ok: false, error: { message: mainI18n.t('main.badRequest'), code: 'badRequest' } }
     } catch (err) {
       const e = err as Error & { code?: string }
       // code 一起送过去：界面按 code 分支（editConflict / referenced …），不用认文案
@@ -315,7 +366,7 @@ function createWindow(): BrowserWindow {
     minHeight: 700,
     show: false,
     backgroundColor: '#171B21',
-        title: '寻意 · 短剧工作台',
+        title: mainI18n.t('app.name'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -398,11 +449,11 @@ function createWindow(): BrowserWindow {
   win.webContents.on('context-menu', (_e, params) => {
     if (!params.isEditable) return
     const menu = Menu.buildFromTemplate([
-      { role: 'cut', label: '剪切' },
-      { role: 'copy', label: '复制' },
-      { role: 'paste', label: '粘贴' },
+      { role: 'cut', label: mainI18n.t('main.cut') },
+      { role: 'copy', label: mainI18n.t('main.copy') },
+      { role: 'paste', label: mainI18n.t('main.paste') },
       { type: 'separator' },
-      { role: 'selectAll', label: '全选' },
+      { role: 'selectAll', label: mainI18n.t('main.selectAll') },
     ])
     menu.popup({ window: win })
   })
@@ -624,6 +675,10 @@ app.whenReady().then(() => {
     dataDir: app.getPath('userData'),
     documentsDir: app.getPath('documents'),
   })
+  setMainSystemLocale(app.getLocale())
+  setMainLanguageChangedHandler(refreshTrayLanguage)
+  initMainLanguage()
+  smokeLog('language-ready', mainI18n.language)
   try {
     // 把 providers.json 里已配置的服务商注册进注册表（没配置就只留 mock）
     try {
@@ -637,9 +692,9 @@ app.whenReady().then(() => {
     // 必须挂到窗口上（模态），否则对话框可能出现在窗口后面，用户以为"点了没反应"。
     setDirectoryPicker(async ({ title, defaultPath }) => {
       const opts = {
-        title: title ?? '选择目录',
+        title: title ?? mainI18n.t('main.pickDirectoryTitle'),
         properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[],
-        buttonLabel: '选这个目录',
+        buttonLabel: mainI18n.t('main.pickDirectoryButton'),
         ...(defaultPath ? { defaultPath } : {}),
       }
       const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
@@ -651,9 +706,9 @@ app.whenReady().then(() => {
     // 文件选择器（导入原始文件用）：同样只在真实 Electron 里注入
     setFilePicker(async ({ title, multi, filters }) => {
       const opts = {
-        title: title ?? '选择文件',
+        title: title ?? mainI18n.t('main.pickFileTitle'),
         properties: (multi ? ['openFile', 'multiSelections'] : ['openFile']) as ('openFile' | 'multiSelections')[],
-        buttonLabel: '导入',
+        buttonLabel: mainI18n.t('main.pickFileButton'),
         ...(filters ? { filters } : {}),
       }
       const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
@@ -663,10 +718,10 @@ app.whenReady().then(() => {
     // 保存文件对话框（导出 Excel 用）
     setSaveFilePicker(async ({ title, defaultPath, filters }) => {
       const opts = {
-        title: title ?? '保存文件',
+        title: title ?? mainI18n.t('main.saveFileTitle'),
         defaultPath,
         filters,
-        buttonLabel: '保存',
+        buttonLabel: mainI18n.t('main.saveFileButton'),
       }
       const parent = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
       const r = parent ? await dialog.showSaveDialog(parent, opts) : await dialog.showSaveDialog(opts)

@@ -9,6 +9,7 @@
  */
 
 import type { ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export type ErrorKind =
@@ -20,24 +21,24 @@ export type ErrorKind =
   | 'permission'
   | 'unknown'
 
-const KIND_LABEL: Record<ErrorKind, string> = {
-  input: '输入有误',
-  filesystem: '文件系统',
-  database: '数据库',
-  network: '网络',
-  provider: '服务商',
-  permission: '权限',
-  unknown: '未知错误',
+const KIND_LABEL_KEY: Record<ErrorKind, string> = {
+  input: 'ui.error.kinds.input',
+  filesystem: 'ui.error.kinds.filesystem',
+  database: 'ui.error.kinds.database',
+  network: 'ui.error.kinds.network',
+  provider: 'ui.error.kinds.provider',
+  permission: 'ui.error.kinds.permission',
+  unknown: 'ui.error.kinds.unknown',
 }
 
-const KIND_TITLE: Record<ErrorKind, string> = {
-  input: '请检查填写内容',
-  filesystem: '文件操作失败',
-  database: '数据读写失败',
-  network: '网络连接失败',
-  provider: '服务商返回错误',
-  permission: '没有访问权限',
-  unknown: '操作失败',
+const KIND_TITLE_KEY: Record<ErrorKind, string> = {
+  input: 'ui.error.titles.input',
+  filesystem: 'ui.error.titles.filesystem',
+  database: 'ui.error.titles.database',
+  network: 'ui.error.titles.network',
+  provider: 'ui.error.titles.provider',
+  permission: 'ui.error.titles.permission',
+  unknown: 'ui.error.titles.unknown',
 }
 
 export interface ErrorBlockProps {
@@ -59,7 +60,8 @@ export default function ErrorBlock({
   action,
   className,
 }: ErrorBlockProps): React.JSX.Element {
-  const resolvedTitle = title ?? (kind ? KIND_TITLE[kind] : '加载失败')
+  const { t } = useTranslation()
+  const resolvedTitle = title ?? (kind ? t(KIND_TITLE_KEY[kind]) : t('ui.error.defaultTitle'))
   return (
     <div
       className={['ui-error', className].filter(Boolean).join(' ')}
@@ -67,7 +69,7 @@ export default function ErrorBlock({
       data-kind={kind}
     >
       <div className="ui-error-title">{resolvedTitle}</div>
-      {kind && <div className="ui-error-kind">{KIND_LABEL[kind]}</div>}
+      {kind && <div className="ui-error-kind">{t(KIND_LABEL_KEY[kind])}</div>}
       <div className="ui-error-desc">{description}</div>
       {code !== undefined && <div className="ui-error-code">{code}</div>}
       {action !== undefined && <div className="ui-error-actions">{action}</div>}

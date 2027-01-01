@@ -26,6 +26,7 @@ import {
   setResultDownloadProgress,
 } from './store.ts'
 import { recordMediaUsage } from '../project/media-usage.ts'
+import mainI18n from '../i18n.ts'
 
 export interface DownloadSummary {
   total: number
@@ -98,13 +99,13 @@ export async function downloadJobResults(
 
     if (!root) {
       out.failed += 1
-      out.lastError = '找不到工程根目录，结果没有落盘'
+      out.lastError = mainI18n.t('mainJobs.resultDownload.rootMissing')
       markResultFailed(db, row.id, out.lastError)
       continue
     }
     if (!assetBizId) {
       out.failed += 1
-      out.lastError = '任务没有关联资产（shotBizId），结果没有落盘'
+      out.lastError = mainI18n.t('mainJobs.resultDownload.assetMissing')
       markResultFailed(db, row.id, out.lastError)
       continue
     }
@@ -205,7 +206,11 @@ export async function resumeIncompleteDownloads(db: DatabaseSync): Promise<Resum
         ok: summary.failed === 0,
         errorType: summary.failed > 0 ? 'download_failed' : null,
         providerJobId: job.providerJobId,
-        note: `启动恢复：继续下载未完成结果 ${targets.length} 条，成功 ${summary.downloaded} / 失败 ${summary.failed}`,
+        note: mainI18n.t('mainJobs.resultDownload.resumeSummaryNote', {
+          count: targets.length,
+          downloaded: summary.downloaded,
+          failed: summary.failed,
+        }),
       })
     } catch {
       /* attempt 写不进去不影响下载结果 */

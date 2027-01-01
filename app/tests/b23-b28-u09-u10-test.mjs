@@ -199,6 +199,7 @@ try {
 
   head('⑧ UI 接线静态检查（B-24/25/27/28、U09-02/04/06/07、U10 详情）')
   const read = (relPath) => readFileSync(join(process.cwd(), relPath), 'utf8')
+  const zhCN = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
   const wb = read('src/renderer/src/WorkbenchPanel.tsx')
   const tc = read('src/renderer/src/TaskCenterPage.tsx')
   const shell = read('src/renderer/src/Shell.tsx')
@@ -209,19 +210,23 @@ try {
   ok(/Skeleton/.test(wb) && /wb08-skel-center/.test(wb), 'B-25 三栏骨架屏使用现有 Skeleton')
   ok(/autoCollapseByPriority/.test(wb), 'B-26 分镜工作台接入窗口 resize 自动折叠')
     const shotGen = read('src/renderer/src/ShotGenModal.tsx')
-    ok(/missingRefs/.test(shotGen) && /wb08-asset-warning/.test(shotGen) && /不阻止生成/.test(shotGen),
+    ok(/missingRefs/.test(shotGen) && /wb08-asset-warning/.test(shotGen)
+      && /t\('shotGen\.missingRefsNote'\)/.test(shotGen)
+      && /不阻止生成/.test(zhCN.shotGen.missingRefsNote),
       'B-27 生成前提示缺少角色 / 场景 / 道具引用')
-  ok(/在资产工作台打开/.test(wb) && /renderPickerModal/.test(wb),
+  ok(/t\('workbench\.picker\.openAsset'\)/.test(wb) && /renderPickerModal/.test(wb)
+    && /在资产工作台打开/.test(zhCN.workbench.picker.openAsset),
     'B-28 资产选择弹窗提供跳转资产工作台入口')
   ok(/onBack=\{onBack\}/.test(assetPanel) || /返回分镜/.test(assetPanel),
     'B-28 资产工作台带「返回分镜」入口')
   ok(/onOpenAsset=\{openAssetFromWorkbench\}/.test(shell) && /assetFromWorkbench/.test(shell),
     'B-28 Shell 记录从分镜进入资产并保留返回')
 
-  ok(/加载更多/.test(tc) && /offset: list\.rows\.length/.test(tc), 'U10-02 任务列表提供加载更多')
-    ok(/taskCenter\.videoContext/.test(shell) && /在分镜工作台查看/.test(tc),
+  ok(/taskCenter\.table\.loadMore/.test(tc) && /offset: list\.rows\.length/.test(tc), 'U10-02 任务列表提供加载更多')
+    ok(/taskCenter\.videoContext/.test(shell) && /taskCenter\.actions\.viewInStoryboard/.test(tc),
       'U10-01 视频任务跳回分镜工作台对应镜头')
-  ok(/失败原因/.test(tc) && /重新提交任务/.test(tc) && /取消任务/.test(tc) && /重新下载失败结果/.test(tc),
+  ok(/taskCenter\.detail\.fields\.failureReason/.test(tc) && /taskCenter\.actions\.retryTask/.test(tc)
+    && /taskCenter\.actions\.cancelTask/.test(tc) && /taskCenter\.actions\.redownloadFailedResults/.test(tc),
     'U10 详情对齐失败原因 / 重试 / 取消 / 下载')
 
   head('⑨ 取消后入口恢复 + 任务结束')

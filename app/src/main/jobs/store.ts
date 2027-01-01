@@ -24,6 +24,7 @@ import { withTransaction } from '../db/change-log.ts'
 import { allocateReadableId } from '../domain/readable-id.ts'
 import { resolveMediaFile } from '../domain/media-file-identity.ts'
 import { logWarn } from '../settings/log.ts'
+import mainI18n from '../i18n.ts'
 
 export class JobError extends Error {
   readonly code: string
@@ -102,13 +103,13 @@ function toRow(r: RawJob): JobRow {
 
 export function getJobRow(db: DatabaseSync, jobBizId: string): JobRow {
   const raw = db.prepare(`${SELECT} WHERE biz_id = ?`).get(jobBizId) as RawJob | undefined
-  if (!raw) throw new JobError('jobNotFound', `没有这个任务：${jobBizId}`)
+  if (!raw) throw new JobError('jobNotFound', mainI18n.t('mainJobs.common.jobNotFound', { jobBizId }))
   return toRow(raw)
 }
 
 export function getJobById(db: DatabaseSync, id: number): JobRow {
   const raw = db.prepare(`${SELECT} WHERE id = ?`).get(id) as RawJob | undefined
-  if (!raw) throw new JobError('jobNotFound', `没有这个任务：id=${id}`)
+  if (!raw) throw new JobError('jobNotFound', mainI18n.t('mainJobs.store.jobNotFoundById', { id }))
   return toRow(raw)
 }
 
@@ -242,12 +243,14 @@ export interface CreateJobInput {
  */
 export function createJob(db: DatabaseSync, input: CreateJobInput): JobRow {
   if (!KINDS.includes(input.kind)) {
-    throw new JobError('badKind', `未知任务类型：${String(input.kind)}`)
+    throw new JobError('badKind', mainI18n.t('mainJobs.store.unknownJobKind', {
+      kind: String(input.kind),
+    }))
   }
-  if (!input.providerId) throw new JobError('badProvider', 'providerId 不能为空')
-  if (!input.modelId) throw new JobError('badModel', 'modelId 不能为空')
+  if (!input.providerId) throw new JobError('badProvider', mainI18n.t('mainJobs.store.providerIdRequired'))
+  if (!input.modelId) throw new JobError('badModel', mainI18n.t('mainJobs.store.modelIdRequired'))
   if (input.request !== undefined && (input.request === null || typeof input.request !== 'object')) {
-    throw new JobError('badRequest', 'request 必须是 JSON 对象')
+    throw new JobError('badRequest', mainI18n.t('mainJobs.store.requestMustBeObject'))
   }
 
   const now = Date.now()
@@ -327,7 +330,11 @@ export function updateJob(db: DatabaseSync, jobId: number, patch: JobPatch): Job
   if (patch.status && !nextJobStatusAllowed(before.status, patch.status)) {
     throw new JobError(
       'badTransition',
-      `任务 ${before.bizId} 不允许从 ${before.status} 变成 ${patch.status}（R-028）`,
+      mainI18n.t('mainJobs.store.badTransition', {
+        bizId: before.bizId,
+        from: before.status,
+        to: patch.status,
+      }),
     )
   }
   const sets: string[] = []
@@ -427,7 +434,7 @@ export function markResultDownloading(db: DatabaseSync, resultId: number): void 
   const before = db
     .prepare(`SELECT file_status FROM doc_job_result WHERE id = ?`)
     .get(resultId) as { file_status?: string } | undefined
-  if (!before) throw new JobError('resultNotFound', `没有这条任务结果：id=${resultId}`)
+  if (!before) throw new JobError('resultNotFound', mainI18n.t('mainJobs.store.resultNotFound', { id: resultId }))
 
   withTransaction(db, { actor: 'system', note: '开始下载结果' }, (tx) => {
     db.prepare(`UPDATE doc_job_result SET file_status = 'downloading' WHERE id = ?`).run(resultId)
@@ -468,7 +475,7 @@ export function markResultDownloaded(
       temp_rel_path?: string | null
     }
     | undefined
-  if (!before) throw new JobError('resultNotFound', `没有这条任务结果：id=${resultId}`)
+  if (!before) throw new JobError('resultNotFound', mainI18n.t('mainJobs.store.resultNotFound', { id: resultId }))
 
   // E-30：身份优先（本次下载给的 ID > 结果行已登记的 ID > 过渡期路径回退）
   const explicit = String(mediaFileBizId ?? '').trim()
@@ -539,7 +546,7 @@ export function setResultDownloadProgress(
     .get(resultId) as
     | { bytes_downloaded?: number; temp_rel_path?: string | null; meta_json?: string | null }
     | undefined
-  if (!before) throw new JobError('resultNotFound', `没有这条任务结果：id=${resultId}`)
+  if (!before) throw new JobError('resultNotFound', mainI18n.t('mainJobs.store.resultNotFound', { id: resultId }))
 
   const bytes = Math.max(0, Math.floor(Number(input.bytesDownloaded ?? 0) || 0))
   const temp = input.tempRelPath ?? null
@@ -596,7 +603,7 @@ export function markResultFailed(
   const before = db
     .prepare(`SELECT file_status, local_path, meta_json FROM doc_job_result WHERE id = ?`)
     .get(resultId) as { file_status?: string; local_path?: string | null; meta_json?: string | null } | undefined
-  if (!before) throw new JobError('resultNotFound', `没有这条任务结果：id=${resultId}`)
+  if (!before) throw new JobError('resultNotFound', mainI18n.t('mainJobs.store.resultNotFound', { id: resultId }))
 
   let meta: Record<string, unknown> = {}
   if (before.meta_json) {

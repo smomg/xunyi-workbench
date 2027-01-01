@@ -11,6 +11,7 @@
  */
 
 import type { FailureKind } from '../types.ts'
+import mainI18n from '../../i18n.ts'
 
 /** 一行已知台词；文本来自拆镜，不是 ASR 识别结果 */
 export interface AlignLine {
@@ -104,14 +105,23 @@ export function normalizeAlignedLines(
 ): AlignedLine[] {
   if (produced.length !== requested.length) {
     throw new AlignError({
-      message: `${aligner} 返回 ${produced.length} 段，台词有 ${requested.length} 行 —— 无法一一对应，拒绝写假时间码`,
+      message: mainI18n.t('mainAdapters.alignment.mismatch', {
+        aligner,
+        produced: produced.length,
+        requested: requested.length,
+      }),
       code: 'alignResultMismatch',
     })
   }
   return produced.map((line, i) => {
     if (!isFiniteNonNegative(line.startMs) || !isFiniteNonNegative(line.endMs)) {
       throw new AlignError({
-        message: `${aligner} 第 ${i + 1} 行时间码不合法：${String(line.startMs)} → ${String(line.endMs)}`,
+        message: mainI18n.t('mainAdapters.alignment.badTime', {
+          aligner,
+          line: i + 1,
+          start: String(line.startMs),
+          end: String(line.endMs),
+        }),
         code: 'alignResultBadTime',
       })
     }
@@ -119,7 +129,12 @@ export function normalizeAlignedLines(
     const endMs = Math.round(line.endMs)
     if (endMs <= startMs) {
       throw new AlignError({
-        message: `${aligner} 第 ${i + 1} 行时间码倒挂：${startMs} → ${endMs}`,
+        message: mainI18n.t('mainAdapters.alignment.reversedTime', {
+          aligner,
+          line: i + 1,
+          start: startMs,
+          end: endMs,
+        }),
         code: 'alignResultBadTime',
       })
     }

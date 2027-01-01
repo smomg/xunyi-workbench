@@ -30,6 +30,11 @@ import {
 
 const APP = new URL('..', import.meta.url)
 const read = (rel) => readFileSync(new URL(rel, APP), 'utf8')
+/** 产品中文文案在语言包里；源码只保留 i18n key，不再内联中文字面量。 */
+const zhCN = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
+const tr = (key) => key.split('.').reduce((obj, part) => (obj == null ? undefined : obj[part]), zhCN)
+const fill = (text, vars = {}) => String(text ?? '').replace(/\{\{(\w+)\}\}/g,
+  (_, name) => String(vars[name] ?? ''))
 
 let pass = 0
 const fails = []
@@ -176,8 +181,13 @@ try {
   ok(previewSrc.length > 0, '找到 AssetPreviewModal（复用同一个组件）')
   ok(previewSrc.includes('items: AssetPreviewItem[]') && previewSrc.includes('index: number'),
     'AssetPreviewModal 接收可预览图片列表 + 当前下标')
-  ok(previewSrc.includes('第 {index + 1} / {items.length} 张'), '显示 index / total')
-  ok(previewSrc.includes('上一张') && previewSrc.includes('下一张'), '有上一张 / 下一张按钮')
+  ok(previewSrc.includes("t('assets.preview.index'") && previewSrc.includes('index: index + 1')
+    && previewSrc.includes('total: items.length')
+    && fill(tr('assets.preview.index'), { index: 1, total: 4 }) === '第 1 / 4 张',
+  '显示 index / total')
+  ok(previewSrc.includes("t('assets.preview.prev')") && previewSrc.includes("t('assets.preview.next')")
+    && tr('assets.preview.prev') === '上一张' && tr('assets.preview.next') === '下一张',
+  '有上一张 / 下一张按钮')
   ok(previewSrc.includes("e.key !== 'ArrowLeft'") && previewSrc.includes("e.key !== 'ArrowRight'"),
     '键盘 ← / → 切换')
   ok(previewSrc.includes('stepPreviewIndex(index, items.length, 1)')
@@ -185,10 +195,12 @@ try {
   '切换走首尾循环 helper（不写越界下标）')
   ok(previewSrc.includes('setZoom(\'fit\')') && /\[item\?\.key\]/.test(previewSrc),
     '切换后缩放复位')
-  ok(previewSrc.includes('item.fileName') && previewSrc.includes('item.versionText')
-    && previewSrc.includes('item.sourceText') && previewSrc.includes('item.isDefault'),
+  ok(previewSrc.includes('item.fileName') && previewSrc.includes('previewVersionText(item)')
+    && previewSrc.includes('previewSourceText(item)') && previewSrc.includes('item.isDefault'),
   '切换后文件名 / 版本 / 来源 / 默认标记都来自当前 item')
-  ok(previewSrc.includes('未保存，保存后才能采用'), '待保存预览提示「未保存，保存后才能采用」')
+  ok(previewSrc.includes("t('assets.preview.unsavedNote')")
+    && String(tr('assets.preview.unsavedNote')).includes('未保存，保存后才能采用'),
+  '待保存预览提示「未保存，保存后才能采用」')
   ok(!previewSrc.includes('runAdopt') && !previewSrc.includes('doSetDefault')
     && !previewSrc.includes('media.saveResult'),
   '预览本身不提供采用 / 默认 / 保存入口（R-026 显式保存不变）')
@@ -204,15 +216,26 @@ try {
   ok(panel.includes('const [compareMode, setCompareMode]')
     && panel.includes('const [comparePick, setComparePick]'),
   '独立的对比模式 / 选择状态（不与批量采用的 checked 混用）')
-  ok(panel.includes('COMPARE_LIMIT') && panel.includes('至少') && panel.includes('最多'),
+  ok(panel.includes('COMPARE_LIMIT')
+      && panel.includes("t('assets.compare.needMore'")
+      && panel.includes("t('assets.compare.needTwoTitle'")
+      && panel.includes("t('assets.compare.barHint'")
+      && panel.includes("t('assets.compare.addTitle'")
+      && String(tr('assets.compare.barHint')).includes('至少')
+      && String(tr('assets.compare.barHint')).includes('最多'),
     '下限 / 上限提示')
-    ok(panel.includes('开始对比') && panel.includes('退出对比') && panel.includes('退出对比'),
+    ok(panel.includes("t('assets.compare.startWithCount'") && panel.includes("t('assets.compare.start')")
+      && panel.includes("t('assets.compare.exit')"),
       '有开始对比 / 退出对比入口')
     const titleActionsIdx = panel.indexOf('className="asset-title-actions"')
-    const genActionIdx = panel.indexOf('生成图片', titleActionsIdx)
-    const importActionIdx = panel.indexOf('导入图片', titleActionsIdx)
-    const startCompareIdx = panel.indexOf('开始对比', titleActionsIdx)
-    const exitCompareIdx = panel.indexOf("{compareMode ? '退出对比' : '对比图片'}", titleActionsIdx)
+    const genActionIdx = panel.indexOf("t('assets.actions.generateImage')", titleActionsIdx)
+    const importActionIdx = panel.indexOf("t('assets.actions.importImages')", titleActionsIdx)
+    const startCompareIdx = Math.min(
+      ...["t('assets.compare.startWithCount'", "t('assets.compare.start')"]
+        .map((needle) => panel.indexOf(needle, titleActionsIdx))
+        .filter((idx) => idx >= 0),
+    )
+    const exitCompareIdx = panel.indexOf("t('assets.compare.exit')", titleActionsIdx)
     ok(titleActionsIdx > -1 && startCompareIdx > titleActionsIdx && exitCompareIdx > startCompareIdx,
       '开始对比位于资产名后、退出对比按钮前（仅对比模式显示）')
     ok(genActionIdx > titleActionsIdx && genActionIdx < importActionIdx
@@ -223,17 +246,20 @@ try {
     const compareBarSrc = compareBarStart > -1 && compareBarEnd > compareBarStart
       ? panel.slice(compareBarStart, compareBarEnd)
       : ''
-    ok(compareBarSrc.length > 0 && !compareBarSrc.includes('开始对比')
-      && !compareBarSrc.includes('退出对比') && !compareBarSrc.includes('row-actions'),
+    ok(compareBarSrc.length > 0 && !compareBarSrc.includes('assets.compare.start')
+      && !compareBarSrc.includes('assets.compare.exit') && !compareBarSrc.includes('row-actions'),
     '对比选择提示条不再放开始 / 退出按钮（避免与资产头按钮重复）')
     ok(panel.includes("setDialog({ kind: 'compare'"), '对比视图走 DialogState（同一 Dialog 体系）')
   ok(panel.includes('<AssetCompareDialog items={comparePair}'), '对比弹窗组件')
-  ok(panel.includes('title="图片对比"') && panel.includes('左右并排对比'),
+  ok(panel.includes("t('assets.compare.dialogTitle')") && panel.includes("t('assets.compare.dialogNote')")
+    && String(tr('assets.compare.dialogNote')).includes('左右并排对比'),
     '对比 Dialog 标题与说明')
-  ok(panel.includes('item.fileName') && panel.includes('item.versionText')
-    && panel.includes('item.sourceText'),
+  ok(panel.includes('item.fileName') && panel.includes('previewVersionText(item)')
+    && panel.includes('previewSourceText(item)'),
   '对比两侧各自显示文件名 / 版本 / 来源')
-  ok(panel.includes('待保存结果只能查看，不能采用或设为默认'), '对比里明确待保存不参与采用 / 默认')
+  ok(panel.includes("t('assets.compare.dialogNote')")
+    && String(tr('assets.compare.dialogNote')).includes('待保存结果只能查看，不能采用或设为默认'),
+  '对比里明确待保存不参与采用 / 默认')
   const compareStart = panel.indexOf('function AssetCompareDialog(')
   const compareSrc = compareStart > -1 ? panel.slice(compareStart) : ''
     ok(compareSrc.length > 0 && !compareSrc.includes('runAdopt') && !compareSrc.includes('doSetDefault'),
@@ -247,8 +273,12 @@ try {
       && paneSrc.includes("window.api.query('job.get'")
       && paneSrc.includes('request?.prompt'),
     '对比两侧按版本任务 / 待保存结果任务读取实际发送的提示词')
-    ok(paneSrc.includes('生成提示词（实际发送）') && paneSrc.includes('asset-compare-prompt-text')
-      && paneSrc.includes('导入图片，没有生成提示词') && paneSrc.includes('未记录生成提示词'),
+    ok(paneSrc.includes("t('assets.compare.promptLabel')") && paneSrc.includes('asset-compare-prompt-text')
+      && paneSrc.includes("t('assets.compare.promptImported')")
+      && paneSrc.includes("t('assets.compare.promptMissing')")
+      && tr('assets.compare.promptLabel') === '生成提示词（实际发送）'
+      && tr('assets.compare.promptImported') === '导入图片，没有生成提示词'
+      && tr('assets.compare.promptMissing') === '未记录生成提示词',
     '对比底部显示提示词；导入图 / 旧任务没有提示词时有明确说明')
     ok(paneSrc.includes("addEventListener('wheel'") && paneSrc.includes("{ passive: false }")
       && paneSrc.includes('e.preventDefault()') && paneSrc.includes('deltaY'),
@@ -264,8 +294,12 @@ try {
       && paneSrc.includes('stage.scrollLeft') && paneSrc.includes('stage.scrollTop')
       && paneSrc.includes("onPointerMove"),
     '放大后按住左键拖动平移（指针捕获 + 滚动舞台）')
-    ok(paneSrc.includes('适应窗口') && paneSrc.includes('放大') && paneSrc.includes('缩小')
-      && paneSrc.includes('滚轮缩放 · 放大后拖动平移') && paneSrc.includes('zoomBy('),
+    ok(paneSrc.includes("t('assets.preview.fit')") && paneSrc.includes("t('assets.preview.zoomIn')")
+      && paneSrc.includes("t('assets.preview.zoomOut')") && paneSrc.includes("t('assets.compare.zoomHint')")
+      && tr('assets.preview.fit') === '适应窗口' && tr('assets.preview.zoomIn') === '放大'
+      && tr('assets.preview.zoomOut') === '缩小'
+      && tr('assets.compare.zoomHint') === '滚轮缩放 · 放大后拖动平移'
+      && paneSrc.includes('zoomBy('),
     '对比有适应窗口 / 放大 / 缩小按钮与操作提示')
     ok(/\.asset-compare-stage\s*\{[\s\S]*?overflow:\s*auto/s.test(css)
       && /\.asset-compare-stage\.zoomed\s*\{[\s\S]*?cursor:\s*grab/s.test(css)
@@ -292,12 +326,14 @@ try {
 
   head('⑧ 不破坏既有保存 / 采用 / 删除逻辑')
   ok(panel.includes("window.api.cmd('media.saveResult'"), '保存仍走 media.saveResult')
-  ok(panel.includes('savePendingResult') && panel.includes('保存为候选'),
+  ok(panel.includes('savePendingResult') && panel.includes("t('assets.pending.saveOne')")
+    && tr('assets.pending.saveOne') === '保存为候选',
     '待保存卡片仍有「保存为候选」')
   ok(panel.includes("setDialog({ kind: 'delete', version: v })")
     && panel.includes("setDialog({ kind: 'batch', ids: selectedCandidates })"),
   '删除 / 批量采用入口仍在')
-  ok(panel.includes('批量采用（{selectedCandidates.length}）'),
+  ok(panel.includes("t('assets.actions.batchAdopt', { count: selectedCandidates.length })")
+    && fill(tr('assets.actions.batchAdopt'), { count: 3 }) === '批量采用（3）',
     '批量采用按钮文案未变')
   const toggleCompareStart = panel.indexOf('function toggleCompare(')
   const toggleCompareEnd = panel.indexOf('function startCompare(', toggleCompareStart)

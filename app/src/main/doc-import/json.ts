@@ -22,6 +22,7 @@ import {
   pushObject,
   type RelationKind,
 } from './normalize.ts'
+import mainI18n from '../i18n.ts'
 
 interface ArraySpec {
   keys: readonly string[]
@@ -94,10 +95,10 @@ export function parseJson(text: string): ExchangeDoc {
   try {
     root = JSON.parse(body)
   } catch (err) {
-    throw new Error(`JSON 解析失败：${(err as Error).message}`)
+    throw new Error(mainI18n.t('mainDocs.json.parseFailed', { error: (err as Error).message }))
   }
   if (!root || typeof root !== 'object' || Array.isArray(root)) {
-    throw new Error('JSON 根节点必须是对象')
+    throw new Error(mainI18n.t('mainDocs.json.rootMustBeObject'))
   }
   const o = root as Record<string, unknown>
 
@@ -106,7 +107,7 @@ export function parseJson(text: string): ExchangeDoc {
   if (rawProject !== undefined && rawProject !== null) {
     markProvided(doc, 'project')
     if (typeof rawProject !== 'object' || Array.isArray(rawProject)) {
-      doc.warnings.push({ message: 'project 必须是对象，已忽略', objectType: 'Project' })
+      doc.warnings.push({ message: mainI18n.t('mainDocs.json.projectMustBeObject'), objectType: 'Project' })
     } else {
       const p = rawProject as Record<string, unknown>
       const obj = normalizeObject('Project', p.id ?? p.biz_id, p, doc.warnings)
@@ -122,12 +123,12 @@ export function parseJson(text: string): ExchangeDoc {
     markProvided(doc, spec.provided)
     const raw = o[key]
     if (!Array.isArray(raw)) {
-      doc.warnings.push({ message: `${key} 必须是数组，已忽略` })
+      doc.warnings.push({ message: mainI18n.t('mainDocs.json.mustBeArray', { key }) })
       continue
     }
     for (const item of raw) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) {
-        doc.warnings.push({ message: `${key} 里有一项不是对象，已跳过` })
+        doc.warnings.push({ message: mainI18n.t('mainDocs.json.itemNotObject', { key }) })
         continue
       }
       const rec = item as Record<string, unknown>
@@ -162,7 +163,9 @@ export function parseJson(text: string): ExchangeDoc {
 
   // provenance / batches / id_index 是 E14-F 的附带信息，v1 不落库
   for (const k of ['provenance', 'batches', 'id_index']) {
-    if (o[k] !== undefined) doc.warnings.push({ message: `${k} 本轮不导入（仅结构兼容）` })
+    if (o[k] !== undefined) {
+      doc.warnings.push({ message: mainI18n.t('mainDocs.json.notImported', { key: k }) })
+    }
   }
 
   dedupeRelationships(doc)
@@ -183,7 +186,7 @@ export function dedupeRelationships(doc: ExchangeDoc): void {
     const key = `${kind}|${source}|${target}|${rtype}|${description}`
     if (seen.has(key)) {
       doc.warnings.push({
-        message: `关系重复，已合并：${key}`,
+        message: mainI18n.t('mainDocs.json.duplicateRelation', { key }),
         objectType: 'Relationship',
       })
       continue
@@ -211,7 +214,7 @@ export function dedupeIssues(doc: ExchangeDoc): void {
     ].join('|')
     if (seen.has(key)) {
       doc.warnings.push({
-        message: `Issue 重复，已合并：${key}`,
+        message: mainI18n.t('mainDocs.json.duplicateIssue', { key }),
         objectType: 'Issue',
         objectId: issue.id,
       })

@@ -7,6 +7,7 @@
  */
 
 import type { Pricing, PricingUnit } from './types.ts'
+import mainI18n from '../i18n.ts'
 
 export interface UsageForCost {
   requests?: number
@@ -50,16 +51,19 @@ export function costOf(pricing: Pricing | undefined, usage: UsageForCost): numbe
   if (!pricing) return 0
   if (pricing.unit === 'free') return 0
   if (!isKnownUnit(pricing.unit)) {
-    throw new PricingError(`未知计价单位：${pricing.unit}（已知：${KNOWN_UNITS.join(', ')}）`)
+    throw new PricingError(mainI18n.t('mainAdapters.cost.unknownUnit', {
+      unit: pricing.unit,
+      known: KNOWN_UNITS.join(', '),
+    }))
   }
   if (!Number.isFinite(pricing.price) || pricing.price < 0) {
-    throw new PricingError(`单价不合法：${pricing.price}`)
+    throw new PricingError(mainI18n.t('mainAdapters.cost.invalidPrice', { price: pricing.price }))
   }
 
   const field = UNIT_FIELD[pricing.unit]
   const qty = usage[field] ?? 0
   if (!Number.isFinite(qty) || qty < 0) {
-    throw new PricingError(`用量不合法：${field}=${qty}`)
+    throw new PricingError(mainI18n.t('mainAdapters.cost.invalidUsage', { field, quantity: qty }))
   }
 
   const divisor = pricing.unit === '1k_tokens' || pricing.unit === '1k_output_tokens' ? 1000 : 1
@@ -96,15 +100,17 @@ export function sumCost(entries: readonly { amount: number }[]): number {
 
 /** 人读的单价描述：0.002 元/1k tokens */
 export function describePricing(pricing: Pricing | undefined): string {
-  if (!pricing) return '未定价'
-  if (pricing.unit === 'free') return '免费'
-  const unitLabel: Record<string, string> = {
-    request: '次',
-    '1k_tokens': '1k 输入 tokens',
-    '1k_output_tokens': '1k 输出 tokens',
-    image: '张',
-    second: '秒',
-    megapixel: '百万像素',
+  if (!pricing) return mainI18n.t('mainAdapters.cost.unpriced')
+  if (pricing.unit === 'free') return mainI18n.t('mainAdapters.cost.free')
+  const unitLabelKey: Record<string, string> = {
+    request: 'mainAdapters.cost.units.request',
+    '1k_tokens': 'mainAdapters.cost.units.1kTokens',
+    '1k_output_tokens': 'mainAdapters.cost.units.1kOutputTokens',
+    image: 'mainAdapters.cost.units.image',
+    second: 'mainAdapters.cost.units.second',
+    megapixel: 'mainAdapters.cost.units.megapixel',
   }
-  return `${pricing.price} ${pricing.currency}/${unitLabel[pricing.unit] ?? pricing.unit}`
+  const labelKey = unitLabelKey[pricing.unit]
+  const unitLabel = labelKey ? mainI18n.t(labelKey as never) as string : pricing.unit
+  return `${pricing.price} ${pricing.currency}/${unitLabel}`
 }

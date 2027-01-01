@@ -13,6 +13,7 @@ import { FILES } from './layout.ts'
 import { readManifest, type Manifest } from './manifest.ts'
 import { lockWarningOf, readProjectLock } from './project-lock.ts'
 import { getProject } from '../registry/store.ts'
+import mainI18n from '../i18n.ts'
 
 export type ProjectOpenFailureCode =
   | 'path_missing'
@@ -88,19 +89,19 @@ export function checkProjectOpen(
   opts: ProjectOpenCheckOptions = {},
 ): ProjectOpenCheck {
   const path = root.trim()
-  if (!path) return fail('path_missing', '项目路径为空')
+  if (!path) return fail('path_missing', mainI18n.t('mainProjectCore.openCheck.pathEmpty'))
 
   try {
     if (!statSync(path).isDirectory()) {
-      return fail('path_not_directory', `项目路径不是文件夹：${path}`)
+      return fail('path_not_directory', mainI18n.t('mainProjectCore.openCheck.pathNotDirectory', { path }))
     }
   } catch {
-    return fail('path_missing', `项目目录不存在或无法访问：${path}`)
+    return fail('path_missing', mainI18n.t('mainProjectCore.openCheck.pathMissing', { path }))
   }
 
   const dbPath = join(path, FILES.db)
   if (!existsSync(dbPath)) {
-    return fail('db_missing', `找不到项目数据库 project.db：${path}`)
+    return fail('db_missing', mainI18n.t('mainProjectCore.openCheck.dbMissing', { path }))
   }
 
   let db: DatabaseSync | null = null
@@ -111,7 +112,12 @@ export function checkProjectOpen(
       const row = db.prepare('PRAGMA integrity_check').get() as Record<string, unknown> | undefined
       const integrity = String(row?.integrity_check ?? '').trim()
       if (integrity.toLowerCase() !== 'ok') {
-        return fail('db_integrity', `项目数据库完整性检查未通过：${integrity || '未知结果'}`)
+        return fail(
+          'db_integrity',
+          mainI18n.t('mainProjectCore.openCheck.dbIntegrity', {
+            result: integrity || mainI18n.t('mainProjectCore.openCheck.unknownResult'),
+          }),
+        )
       }
     }
     // 设计 §2 D6：完整性检查之后再跑一次 quick_check。
@@ -122,31 +128,37 @@ export function checkProjectOpen(
     if (quick.toLowerCase() !== 'ok') {
       return fail(
         'db_quick_check',
-        `项目数据库快速检查未通过（quick_check）：${quick || '未知结果'}；` +
-          `请先用备份恢复，或在「设置 → 备份」里先做一次完整备份再联系技术支持，不要继续写入`,
+        mainI18n.t('mainProjectCore.openCheck.dbQuickCheck', {
+          result: quick || mainI18n.t('mainProjectCore.openCheck.unknownResult'),
+        }),
       )
     }
     const hit = db
       .prepare(`SELECT 1 AS hit FROM sqlite_master WHERE type = 'table' AND name = 'project'`)
       .get() as { hit?: number } | undefined
     if (!hit?.hit) {
-      return fail('db_unreadable', `项目数据库不是本软件的工程库（缺少 project 表）：${path}`)
+      return fail(
+        'db_unreadable',
+        mainI18n.t('mainProjectCore.openCheck.dbNotProject', { path }),
+      )
     }
   } catch (e) {
-    return fail('db_unreadable', `项目数据库无法打开：${errText(e)}`)
+    return fail('db_unreadable', mainI18n.t('mainProjectCore.openCheck.dbOpenFailed', { error: errText(e) }))
   } finally {
     try { db?.close() } catch { /* 已关闭 */ }
   }
 
   const { manifest, error } = readProjectManifest(path)
-  if (error) return fail('manifest_invalid', `项目 manifest.json 无法读取：${error}`)
+  if (error) {
+    return fail('manifest_invalid', mainI18n.t('mainProjectCore.openCheck.manifestUnreadable', { error }))
+  }
   if (!manifest) {
-    return fail('manifest_missing', `项目缺少 manifest.json，无法确认项目身份：${path}`)
+    return fail('manifest_missing', mainI18n.t('mainProjectCore.openCheck.manifestMissing', { path }))
   }
   if (manifest.kind !== 'project') {
     return fail(
       'manifest_invalid',
-      `项目 manifest.json 的 kind 不是 project：${String(manifest.kind)}`,
+      mainI18n.t('mainProjectCore.openCheck.manifestKind', { kind: String(manifest.kind) }),
       manifest.entityId,
     )
   }
@@ -157,7 +169,10 @@ export function checkProjectOpen(
   if (registryEntityId && registryEntityId !== manifest.entityId) {
     return fail(
       'identity_mismatch',
-      `项目身份不一致：注册表记录 ${registryEntityId}，manifest 为 ${manifest.entityId}`,
+      mainI18n.t('mainProjectCore.openCheck.identityMismatch', {
+        registry: registryEntityId,
+        manifest: manifest.entityId,
+      }),
       manifest.entityId,
     )
   }

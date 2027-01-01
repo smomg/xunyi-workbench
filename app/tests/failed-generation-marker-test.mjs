@@ -11,6 +11,7 @@ import { failedGenerationKeys } from '../src/main/project/generation-failures.ts
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (rel) => readFileSync(join(APP, rel), 'utf8')
+const zh = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
 let pass = 0
 const fails = []
 function ok(cond, name) {
@@ -67,7 +68,8 @@ ok(!keys.shots.has('S4'), '镜头失败任务重试成功清除失败')
 const assetPanel = read('src/renderer/src/AssetPanel.tsx')
 const assetCss = read('src/renderer/src/asset-panel.css')
 ok(assetPanel.includes("filter === 'failed' && !a.generationFailed"), '资产列表筛选只保留 generationFailed')
-ok(assetPanel.includes("{ key: 'failed', label: '生成失败' }"), '资产筛选栏有生成失败按钮')
+ok(assetPanel.includes("{ key: 'failed', labelKey: 'assets.filters.failed' }")
+  && zh.assets?.filters?.failed === '生成失败', '资产筛选栏有生成失败按钮')
 ok(assetPanel.includes('asset-item-fail') && assetCss.includes('.asset-item-fail'), '资产行有红色生成失败提示')
 const wb = read('src/renderer/src/WorkbenchPanel.tsx')
 const wbCss = read('src/renderer/src/workbench-panel.css')

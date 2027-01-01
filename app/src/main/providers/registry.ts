@@ -9,13 +9,14 @@
 
 import type { ProviderAdapter, ProviderInfo } from './types.ts'
 import { MockAdapter } from './mock.ts'
+import mainI18n from '../i18n.ts'
 
 const registry = new Map<string, ProviderAdapter>()
 
 /** 注册（同 ID 覆盖：热更新/测试重置用） */
 export function registerProvider(adapter: ProviderAdapter): void {
   const id = adapter.providerId
-  if (!id) throw new Error('适配器没有 providerId')
+  if (!id) throw new Error(mainI18n.t('mainProviderState.registry.adapterMissingProviderId'))
   registry.set(id, adapter)
 }
 
@@ -26,7 +27,12 @@ export function unregisterProvider(providerId: string): boolean {
 /** 取适配器；没注册 → 明确报错，不返回假成功 */
 export function getProvider(providerId: string): ProviderAdapter {
   const a = registry.get(providerId)
-  if (!a) throw new Error(`没有注册这个服务商：${providerId}（已注册：${[...registry.keys()].join(', ') || '无'}）`)
+  if (!a) {
+    throw new Error(mainI18n.t('mainProviderState.registry.providerNotFound', {
+      providerId,
+      registered: [...registry.keys()].join(', ') || mainI18n.t('mainProviders.fallback.none'),
+    }))
+  }
   return a
 }
 

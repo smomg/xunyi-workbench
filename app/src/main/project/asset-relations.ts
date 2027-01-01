@@ -24,6 +24,7 @@ import type {
 } from '@shared/ipc-contract'
 import { createDoc, deleteDoc, updateDoc } from '../doc-edit/index.ts'
 import { detectAssetReferenceCycles } from '../doc-import/validate.ts'
+import mainI18n from '../i18n.ts'
 
 export const ASSET_REFERENCE_KIND = 'asset_reference'
 
@@ -283,16 +284,25 @@ export function upsertAssetReference(
 ): AssetReferenceUpsertResult {
   const propBizId = String(input.propBizId ?? '').trim()
   const characterBizId = String(input.characterBizId ?? '').trim()
-  if (!propBizId) fail('assetReferenceBadSource', '缺少引用来源（propBizId）')
-  if (!characterBizId) fail('assetReferenceBadTarget', '缺少目标角色（characterBizId）')
+  if (!propBizId) {
+    fail('assetReferenceBadSource', mainI18n.t('mainProjectMedia.relations.badSource'))
+  }
+  if (!characterBizId) {
+    fail('assetReferenceBadTarget', mainI18n.t('mainProjectMedia.relations.badTarget'))
+  }
   if (propBizId === characterBizId) {
-    fail('assetReferenceSelf', `不能引用自己：${propBizId}（source 与 target 相同）`)
+    fail(
+      'assetReferenceSelf',
+      mainI18n.t('mainProjectMedia.relations.selfReference', { id: propBizId }),
+    )
   }
   const usage = usageOf(input.usage)
   if (!usage) {
     fail(
       'assetReferenceBadUsage',
-      `引用类型必须是 face / body（收到 ${String(input.usage ?? '')}）`,
+      mainI18n.t('mainProjectMedia.relations.badUsage', {
+        usage: String(input.usage ?? ''),
+      }),
     )
   }
 
@@ -300,14 +310,14 @@ export function upsertAssetReference(
   if (propName === null) {
     fail(
       'assetReferenceSourceNotProp',
-      `引用来源必须是道具：${propBizId} 不是存在的道具（source 只能是 Prop）`,
+      mainI18n.t('mainProjectMedia.relations.sourceNotProp', { id: propBizId }),
     )
   }
   const characterName = nameOfCharacter(db, characterBizId)
   if (characterName === null) {
     fail(
       'assetReferenceTargetNotCharacter',
-      `引用目标必须是角色：${characterBizId} 不是存在的角色（target 只能是 Character）`,
+      mainI18n.t('mainProjectMedia.relations.targetNotCharacter', { id: characterBizId }),
     )
   }
 
@@ -321,12 +331,19 @@ export function upsertAssetReference(
       )
       .get(relationBizId) ?? null) as RelationRow | null
     if (!before || String(before.relation_kind) !== ASSET_REFERENCE_KIND) {
-      fail('assetReferenceNotFound', `没有这条道具引用：${relationBizId}`)
+      fail(
+        'assetReferenceNotFound',
+        mainI18n.t('mainProjectMedia.relations.notFound', { id: relationBizId }),
+      )
     }
     if (String(before.source_biz_id) !== propBizId) {
       fail(
         'assetReferenceNotFound',
-        `引用 ${relationBizId} 不属于道具 ${propBizId}（source=${String(before.source_biz_id)}）`,
+        mainI18n.t('mainProjectMedia.relations.notOwnedByProp', {
+          relation: relationBizId,
+          prop: propBizId,
+          source: String(before.source_biz_id),
+        }),
       )
     }
   }
@@ -344,15 +361,21 @@ export function upsertAssetReference(
   if (dup) {
     fail(
       'assetReferenceDuplicate',
-      `道具「${propName}」已经引用过角色「${characterName}」（${String(dup.biz_id)}）；` +
-        '请修改那条引用，不要再建一条',
+      mainI18n.t('mainProjectMedia.relations.duplicate', {
+        prop: propName,
+        character: characterName,
+        id: String(dup.biz_id),
+      }),
     )
   }
 
   if (formsCycle(db, propBizId, characterBizId, relationBizId)) {
     fail(
       'assetReferenceCycle',
-      `不能建这条引用：${propBizId} → ${characterBizId} 会和已有 asset_reference 形成循环依赖`,
+      mainI18n.t('mainProjectMedia.relations.cycle', {
+        prop: propBizId,
+        character: characterBizId,
+      }),
     )
   }
 
@@ -391,7 +414,12 @@ export function removeAssetReference(
   input: { relationBizId: string },
 ): AssetReferenceRemoveResult {
   const relationBizId = String(input.relationBizId ?? '').trim()
-  if (!relationBizId) fail('assetReferenceNotFound', '缺少要删除的引用（relationBizId）')
+  if (!relationBizId) {
+    fail(
+      'assetReferenceNotFound',
+      mainI18n.t('mainProjectMedia.relations.relationIdRequired'),
+    )
+  }
   const row = db
     .prepare(
       `SELECT biz_id, relation_kind FROM doc_relationship
@@ -399,7 +427,10 @@ export function removeAssetReference(
     )
     .get(relationBizId) as { biz_id?: string; relation_kind?: string } | undefined
   if (!row || String(row.relation_kind) !== ASSET_REFERENCE_KIND) {
-    fail('assetReferenceNotFound', `没有这条道具引用：${relationBizId}`)
+    fail(
+      'assetReferenceNotFound',
+      mainI18n.t('mainProjectMedia.relations.notFound', { id: relationBizId }),
+    )
   }
   deleteDoc(db, { category: 'relationship', bizId: relationBizId })
   return { removed: true, relationBizId }

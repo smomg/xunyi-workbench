@@ -9,6 +9,7 @@
  */
 
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export type DialogSize = 'confirm' | 'normal' | 'complex'
@@ -59,6 +60,7 @@ export default function Dialog({
   bodyStyle,
   footerStyle,
 }: DialogProps): React.JSX.Element | null {
+  const { t } = useTranslation()
   const boxRef = useRef<HTMLDivElement>(null)
   const idRef = useRef<symbol>(Symbol('dialog'))
   const closeRef = useRef(onClose)
@@ -138,7 +140,7 @@ export default function Dialog({
         <header className="ui-dialog-header">
           <h2 className="ui-dialog-title">{title}</h2>
           {!busy && (
-            <button type="button" className="ui-dialog-close" aria-label="关闭" onClick={onClose}>
+            <button type="button" className="ui-dialog-close" aria-label={t('common.close')} onClick={onClose}>
               ×
             </button>
           )}

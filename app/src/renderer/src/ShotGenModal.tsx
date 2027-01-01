@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type {
   AssetSummary,
   DefaultModelRefView,
@@ -6,13 +7,44 @@ import type {
   WorkbenchAssetRefPick,
   WorkbenchShotDetail,
 } from '@shared/ipc-contract'
-import { viewKindLabel } from '@shared/view-kind'
-import { zhId, zhVersionLabel } from '@shared/display-id'
+import { localizedId as zhId } from './display-id-text'
 import { pickInitialModel } from '@shared/model-selection'
 import { Button, Dialog } from './ui'
+import i18n from './i18n'
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
+}
+
+const VIEW_KIND_KEYS: Record<string, string> = {
+  portrait: 'shotGen.viewKinds.portrait',
+  turnaround: 'shotGen.viewKinds.turnaround',
+  closeup: 'shotGen.viewKinds.closeup',
+  empty: 'shotGen.viewKinds.empty',
+  angle_1: 'shotGen.viewKinds.angle_1',
+  angle_2: 'shotGen.viewKinds.angle_2',
+  angle_3: 'shotGen.viewKinds.angle_3',
+  angle_4: 'shotGen.viewKinds.angle_4',
+  angle_5: 'shotGen.viewKinds.angle_5',
+  angle_6: 'shotGen.viewKinds.angle_6',
+  angle_7: 'shotGen.viewKinds.angle_7',
+  angle_8: 'shotGen.viewKinds.angle_8',
+  angle_9: 'shotGen.viewKinds.angle_9',
+  hero: 'shotGen.viewKinds.hero',
+  detail: 'shotGen.viewKinds.detail',
+}
+
+function viewKindText(kind: string): string {
+  const value = kind || 'portrait'
+  const key = VIEW_KIND_KEYS[value]
+  return key ? i18n.t(key) : value
+}
+
+function versionText(versionNo: number | undefined): string {
+  const n = Number(versionNo ?? 0)
+  return n > 0
+    ? i18n.t('shotGen.versionLabel', { number: String(n).padStart(3, '0') })
+    : i18n.t('shotGen.noVersion')
 }
 
 function ShotThumb({ root, relPath, alt }: { root: string; relPath: string; alt: string }): React.JSX.Element {
@@ -57,6 +89,7 @@ export default function ShotGenModal({
   onSubmitted: (info: { count: number }) => void
   onSettled?: (error: string | null) => void
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const [prompt, setPrompt] = useState(initialPrompt)
   const [models, setModels] = useState<ImageModelOption[]>([])
   const [modelKey, setModelKey] = useState('')
@@ -94,9 +127,9 @@ export default function ShotGenModal({
     }[] = []
     const seen = new Set<string>()
     const direct = [
-      ['character', '角色', detail.characters],
-      ['scene', '场景', detail.scenes],
-      ['prop', '道具', detail.props],
+      ['character', i18n.t('shotGen.assetType.character'), detail.characters],
+      ['scene', i18n.t('shotGen.assetType.scene'), detail.scenes],
+      ['prop', i18n.t('shotGen.assetType.prop'), detail.props],
     ] as const
     for (const [, typeLabel, list] of direct) {
       for (const ref of list) {
@@ -109,7 +142,9 @@ export default function ShotGenModal({
         cards.push({
           key: `${typeLabel}:${ref.bizId}`,
           title: ref.name,
-          subtitle: dv ? `${typeLabel} · ${zhVersionLabel(dv.versionNo)}` : `${typeLabel} · 缺图`,
+          subtitle: dv
+            ? i18n.t('shotGen.ref.typeVersion', { type: typeLabel, version: versionText(dv.versionNo) })
+            : i18n.t('shotGen.ref.typeMissing', { type: typeLabel }),
           relPath: dv?.relPath ?? null,
         })
       }
@@ -123,25 +158,28 @@ export default function ShotGenModal({
         key: `auto:${r.relationBizId}`,
         title: r.target.name,
         subtitle: r.image
-          ? `自动引用 · ${viewKindLabel(r.image.viewKind, 'character')} · ${zhId(r.image.versionBizId)}`
-          : '自动引用 · 缺图',
+          ? i18n.t('shotGen.ref.auto', {
+            viewKind: viewKindText(r.image.viewKind),
+            id: zhId(r.image.versionBizId),
+          })
+          : i18n.t('shotGen.ref.autoMissing'),
         relPath: r.image?.relPath ?? null,
       })
     }
     return cards
-  }, [detail, assets])
+  }, [detail, assets, i18n.language])
   const missingRefs: string[] = []
   if (
     detail.characters.some((c) => c.hasImage === false)
     || (detail.autoReferences ?? []).some((r) => r.image === null)
-  ) missingRefs.push('角色')
-  if (detail.scenes.some((s) => s.hasImage === false)) missingRefs.push('场景')
-  if (detail.props.some((p) => p.hasImage === false)) missingRefs.push('道具')
+  ) missingRefs.push(t('shotGen.assetType.character'))
+  if (detail.scenes.some((s) => s.hasImage === false)) missingRefs.push(t('shotGen.assetType.scene'))
+  if (detail.props.some((p) => p.hasImage === false)) missingRefs.push(t('shotGen.assetType.prop'))
 
   function submit(): void {
-    if (!prompt.trim()) { setError('提示词不能为空'); return }
-    if (!Number.isInteger(n) || n < 1 || n > 8) { setError('生成数量必须在 1–8 张之间'); return }
-    if (!currentModel) { setError('尚未配置可用的图片生成服务'); return }
+    if (!prompt.trim()) { setError(t('shotGen.errors.emptyPrompt')); return }
+    if (!Number.isInteger(n) || n < 1 || n > 8) { setError(t('shotGen.errors.countRange')); return }
+    if (!currentModel) { setError(t('shotGen.errors.noService')); return }
     setBusy(true)
     setError(null)
     try {
@@ -175,29 +213,29 @@ export default function ShotGenModal({
 
   return (
     <Dialog
-      title={`生成首帧 · ${shotLabel}`}
-      ariaLabel="单镜首帧生成参数"
+      title={t('shotGen.title', { label: shotLabel })}
+      ariaLabel={t('shotGen.ariaLabel')}
       onClose={onClose}
       busy={busy}
       style={{ width: 'min(680px, 94vw)', maxWidth: '94vw', maxHeight: '88vh' }}
       bodyStyle={{ overflowY: 'auto', padding: '14px 18px' }}
       footer={(
         <>
-          <Button variant="ghost" disabled={busy} onClick={onClose}>取消</Button>
-          <Button variant="primary" loading={busy} disabled={busy || !currentModel} onClick={submit}>生成首帧</Button>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+          <Button variant="primary" loading={busy} disabled={busy || !currentModel} onClick={submit}>{t('shotGen.generate')}</Button>
         </>
       )}
     >
       <div className="asset-gen-modal">
         <div className="asset-gen-modal-grid">
           <label>
-            <span>模型</span>
+            <span>{t('shotGen.fields.model')}</span>
               <select
                 value={modelKey}
                 disabled={busy || models.length === 0}
                 onChange={(e) => { setModelKey(e.target.value); setAspectRatio('') }}
               >
-              {models.length === 0 && <option value="">尚未配置可用模型</option>}
+              {models.length === 0 && <option value="">{t('shotGen.options.noModels')}</option>}
               {models.map((m) => (
                 <option key={`${m.providerId}::${m.modelId}`} value={`${m.providerId}::${m.modelId}`}>
                   {m.providerName} · {m.modelId}
@@ -207,19 +245,19 @@ export default function ShotGenModal({
             </label>
             {currentModel && currentModel.aspectRatios.length > 0 && (
               <label>
-                <span>画面比例</span>
+                <span>{t('shotGen.fields.aspectRatio')}</span>
                 <select value={aspectRatio} disabled={busy} onChange={(e) => setAspectRatio(e.target.value)}>
-                  <option value="">自动（按提示词比例）</option>
+                  <option value="">{t('shotGen.options.autoAspect')}</option>
                   {currentModel.aspectRatios.map((r) => <option key={r} value={r}>{r}</option>)}
                 </select>
               </label>
             )}
             <label>
-              <span>尺寸</span>
-              <input value={size} disabled={busy} onChange={(e) => setSize(e.target.value)} placeholder="留空自动（按提示词比例）" />
+              <span>{t('shotGen.fields.size')}</span>
+              <input value={size} disabled={busy} onChange={(e) => setSize(e.target.value)} placeholder={t('shotGen.placeholders.size')} />
             </label>
           <label>
-            <span>生成张数</span>
+            <span>{t('shotGen.fields.count')}</span>
             <input
               type="number"
               min={1}
@@ -231,7 +269,7 @@ export default function ShotGenModal({
           </label>
         </div>
         <label className="asset-gen-modal-prompt">
-          <span>提示词</span>
+          <span>{t('shotGen.fields.prompt')}</span>
           <textarea
             rows={9}
             value={prompt}
@@ -244,7 +282,7 @@ export default function ShotGenModal({
             disabled={busy || !autoPrompt}
             onClick={() => setPrompt(autoPrompt)}
           >
-            恢复自动提示词
+            {t('shotGen.actions.restoreAutoPrompt')}
           </button>
         </label>
         {detail.refs.length > 0 && (
@@ -255,25 +293,25 @@ export default function ShotGenModal({
               disabled={busy}
               onChange={(e) => setUseTempRefs(e.target.checked)}
             />
-            <span>使用临时参考素材（{detail.refs.length} 张）</span>
+            <span>{t('shotGen.tempRefs', { count: detail.refs.length })}</span>
           </label>
         )}
         {missingRefs.length > 0 && (
           <div className="wb08-asset-warning" role="status">
-            <b>当前镜头没有可用的{missingRefs.join(' / ')}参考图</b>
-            <span className="muted">不阻止生成；补充缺失的资产关联后，画面一致性会更稳定。</span>
+            <b>{t('shotGen.missingRefsTitle', { types: missingRefs.join(' / ') })}</b>
+            <span className="muted">{t('shotGen.missingRefsNote')}</span>
           </div>
         )}
         {referenceCards.length > 0 && (
-          <section className="asset-gen-modal-refs" aria-label="引用资产">
-            <div className="asset-gen-modal-refs-head"><b>引用资产</b></div>
+          <section className="asset-gen-modal-refs" aria-label={t('shotGen.referencesAria')}>
+            <div className="asset-gen-modal-refs-head"><b>{t('shotGen.referencesTitle')}</b></div>
             <div className="asset-gen-modal-refs-grid">
               {referenceCards.map((card) => (
                 <div className={`asset-gen-modal-ref-card${card.relPath ? '' : ' missing'}`} key={card.key}>
                   <span className="asset-gen-modal-ref-thumb">
                     {card.relPath
                       ? <ShotThumb root={root} relPath={card.relPath} alt={card.title} />
-                      : <span className="asset-thumb-ph">缺图</span>}
+                      : <span className="asset-thumb-ph">{t('shotGen.missingImage')}</span>}
                   </span>
                   <span className="asset-gen-modal-ref-meta">
                     <b>{card.title}</b>

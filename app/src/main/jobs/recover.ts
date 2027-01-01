@@ -15,6 +15,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { addAttempt, getJobById, updateJob } from './store.ts'
 import { continueJob, DEFAULT_CONCURRENCY, MAX_CONCURRENCY } from './worker.ts'
 import { resumeIncompleteDownloads } from './result-download.ts'
+import mainI18n from '../i18n.ts'
 
 export interface RecoverResult {
   /** 扫描到的非终态任务数 */
@@ -56,7 +57,7 @@ function toUnknown(db: DatabaseSync, jobId: number, out: RecoverResult, message:
     phase: 'submit',
     errorCode: 'submit_unknown',
     errorType: 'submit_timeout',
-    errorMessage: '重启时提交结果未知，需人工确认服务商是否已接受',
+    errorMessage: mainI18n.t('mainJobs.recover.unknownMessage'),
     retryable: false,
   })
   out.unknown += 1
@@ -78,8 +79,10 @@ async function recoverOne(db: DatabaseSync, jobId: number, out: RecoverResult): 
       jobId,
       out,
       row.providerJobId
-        ? `重启恢复：提交阶段已拿到服务商任务号 ${row.providerJobId}，但无法确认本地记录是否完整 —— 转「状态未知」，不自动重提`
-        : '重启恢复：提交阶段没有服务商任务号，无法确认是否已接受 —— 转「状态未知」，不自动重提',
+        ? mainI18n.t('mainJobs.recover.submittingWithProviderNote', {
+          providerJobId: row.providerJobId,
+        })
+        : mainI18n.t('mainJobs.recover.submittingWithoutProviderNote'),
     )
     return
   }
@@ -87,7 +90,7 @@ async function recoverOne(db: DatabaseSync, jobId: number, out: RecoverResult): 
   if (row.status !== 'queued' && row.status !== 'generating') return
 
   if (!row.providerJobId) {
-    toUnknown(db, jobId, out, '重启恢复：任务已排队/生成但没有服务商任务号，无法续查 —— 转「状态未知」')
+    toUnknown(db, jobId, out, mainI18n.t('mainJobs.recover.activeWithoutProviderNote'))
     return
   }
 
@@ -103,7 +106,9 @@ async function recoverOne(db: DatabaseSync, jobId: number, out: RecoverResult): 
         ok: false,
         errorType: 'recover_failed',
         providerJobId: row.providerJobId,
-        note: `重启恢复失败，保留原状态：${(e as Error)?.message ?? String(e)}`,
+        note: mainI18n.t('mainJobs.recover.resumeFailedNote', {
+          message: (e as Error)?.message ?? String(e),
+        }),
       })
       out.resumed += 1
     }
@@ -111,7 +116,9 @@ async function recoverOne(db: DatabaseSync, jobId: number, out: RecoverResult): 
   }
 
   // 理论上不会到这里（submit 阶段且状态已是 queued/generating）：保守处理，转 unknown
-  toUnknown(db, jobId, out, `重启恢复：无法判断 submit 阶段任务 ${row.bizId} 的实际状态`)
+  toUnknown(db, jobId, out, mainI18n.t('mainJobs.recover.unknownSubmitPhaseNote', {
+    bizId: row.bizId,
+  }))
 }
 
 /**

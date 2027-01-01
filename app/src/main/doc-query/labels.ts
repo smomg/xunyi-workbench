@@ -7,6 +7,22 @@
  */
 
 import type { DocCategory } from '@shared/ipc-contract'
+import mainI18n from '../i18n.ts'
+
+function tr(key: string): string {
+  return mainI18n.t(key as never) as string
+}
+
+function localizedMap<T extends string>(prefix: string, keys: readonly T[]): Record<T, string> {
+  const out = {} as Record<T, string>
+  for (const key of keys) {
+    Object.defineProperty(out, key, {
+      enumerable: true,
+      get: () => tr(`${prefix}.${key}`),
+    })
+  }
+  return out
+}
 
 /** 左侧分类的显示顺序（与界面设计稿 5.3 一致） */
 export const CATEGORY_ORDER: readonly DocCategory[] = [
@@ -24,53 +40,30 @@ export const CATEGORY_ORDER: readonly DocCategory[] = [
   'import',
 ]
 
-export const CATEGORY_LABEL: Record<DocCategory, string> = {
-  project: '项目资料',
-  episode: '分集剧本',
-  script: '剧本',
-  scene_occurrence: '分镜资料',
-  character: '角色资料',
-  scene: '场景资料',
-  prop: '道具资料',
-  shot: '镜头资料',
-  prompt: '提示词',
-  relationship: '关系',
-  issue: '待确认',
-  import: '导入记录',
-}
+export const CATEGORY_LABEL: Record<DocCategory, string> = localizedMap('docLabels.categories', CATEGORY_ORDER)
 
 /** 对象类型中文名（列表「类型」列没更具体值时兜底） */
 export const OBJECT_TYPE_LABEL: Record<string, string> = {
-  Project: '项目',
-  Episode: '分集',
-  Script: '剧本',
-  SceneOccurrence: '场次',
-  Character: '角色',
-  Scene: '场景',
-  Prop: '道具',
-  Shot: '镜头',
-  Prompt: '提示词',
-  Relationship: '关系',
-  Issue: '待确认',
+  get Project() { return mainI18n.t('docLabels.objectTypes.project') },
+  get Episode() { return mainI18n.t('docLabels.objectTypes.episode') },
+  get Script() { return mainI18n.t('docLabels.objectTypes.script') },
+  get SceneOccurrence() { return mainI18n.t('docLabels.objectTypes.scene_occurrence') },
+  get Character() { return mainI18n.t('docLabels.objectTypes.character') },
+  get Scene() { return mainI18n.t('docLabels.objectTypes.scene') },
+  get Prop() { return mainI18n.t('docLabels.objectTypes.prop') },
+  get Shot() { return mainI18n.t('docLabels.objectTypes.shot') },
+  get Prompt() { return mainI18n.t('docLabels.objectTypes.prompt') },
+  get Relationship() { return mainI18n.t('docLabels.objectTypes.relationship') },
+  get Issue() { return mainI18n.t('docLabels.objectTypes.issue') },
 }
 
 /** object_type 可能写成 Character / character / scene_occurrence，统一翻中文 */
 export function objectTypeLabel(value: string | null | undefined): string {
   if (!value) return ''
-  const map: Record<string, string> = {
-    project: '项目',
-    episode: '分集',
-    script: '剧本',
-    sceneoccurrence: '场次',
-    character: '角色',
-    scene: '场景',
-    prop: '道具',
-    shot: '镜头',
-    prompt: '提示词',
-    relationship: '关系',
-    issue: '待确认',
-  }
-  return map[value.toLowerCase().replace(/_/g, '')] ?? value
+  const normalized = value.toLowerCase().replace(/_/g, '')
+  const key = normalized === 'sceneoccurrence' ? 'scene_occurrence' : normalized
+  const path = `docLabels.objectTypes.${key}`
+  return mainI18n.exists(path) ? tr(path) : value
 }
 
 export const FORMAT_LABEL: Record<string, string> = {
@@ -80,38 +73,20 @@ export const FORMAT_LABEL: Record<string, string> = {
   xlsx: 'Excel',
 }
 
-export const IMPORT_STATUS_LABEL: Record<string, string> = {
-  previewed: '预览中',
-  confirmed: '已确认',
-  cancelled: '已取消',
-}
+export const IMPORT_STATUS_LABEL: Record<string, string> =
+  localizedMap('docLabels.importStatuses', ['previewed', 'confirmed', 'cancelled'])
 
-export const ISSUE_STATUS_LABEL: Record<string, string> = {
-  pending: '待确认',
-  confirmed: '已确认',
-  rejected: '已忽略',
-}
+export const ISSUE_STATUS_LABEL: Record<string, string> =
+  localizedMap('docLabels.issueStatuses', ['pending', 'confirmed', 'rejected'])
 
-export const PROMPT_TYPE_LABEL: Record<string, string> = {
-  image: '图片提示词',
-  video: '视频提示词',
-}
+export const PROMPT_TYPE_LABEL: Record<string, string> =
+  localizedMap('docLabels.promptTypes', ['image', 'video'])
 
-export const RELATION_KIND_LABEL: Record<string, string> = {
-  character_relation: '角色关系',
-  asset_reference: '道具引用角色',
-  shot_character: '镜头角色',
-  shot_prop: '镜头道具',
-}
+export const RELATION_KIND_LABEL: Record<string, string> =
+  localizedMap('docLabels.relationKinds', ['character_relation', 'asset_reference', 'shot_character', 'shot_prop'])
 
-export const OWNER_TYPE_LABEL: Record<string, string> = {
-  project: '项目',
-  episode: '分集',
-  character: '角色',
-  scene: '场景',
-  prop: '道具',
-  shot: '镜头',
-}
+export const OWNER_TYPE_LABEL: Record<string, string> =
+  localizedMap('docLabels.ownerTypes', ['project', 'episode', 'character', 'scene', 'prop', 'shot'])
 
 /** 字段字典：顺序即详情面板的显示顺序。key 用 E14-A 的 snake_case。 */
 export const FIELD_LABELS: Record<DocCategory, readonly (readonly [string, string])[]> = {
@@ -260,30 +235,68 @@ export const FIELD_LABELS: Record<DocCategory, readonly (readonly [string, strin
   ],
 }
 
+/** 字段显示名（含系统字段）；未知 key 回退中文静态表 / key 本身。 */
+export function fieldLabel(category: DocCategory, key: string): string {
+  const path = `docLabels.fields.${category}.${key}`
+  if (mainI18n.exists(path)) return tr(path)
+  return FIELD_LABELS[category]?.find(([k]) => k === key)?.[1] ?? key
+}
+
+/** 详情顶部对象类型名。 */
+export function docTypeLabel(category: DocCategory): string {
+  const path = `docLabels.objectTypes.${category}`
+  return mainI18n.exists(path) ? tr(path) : category
+}
+
+/** 列表字段的展示分隔符。 */
+export function listSeparator(): string {
+  return mainI18n.language === 'en-US' ? ', ' : '、'
+}
+
+export function containsPersonLabel(value: string): string {
+  const path = `docFields.options.contains_person.${value}`
+  return mainI18n.exists(path) ? tr(path) : value
+}
+
+export function subjectTypeLabel(value: string): string {
+  const path = `docFields.options.subject_type.${value}`
+  return mainI18n.exists(path) ? tr(path) : value
+}
+
+export function importModeLabel(value: string): string {
+  const path = `docLabels.importModes.${value}`
+  return mainI18n.exists(path) ? tr(path) : value
+}
+
+export function summaryLabel(key: string): string {
+  const path = `docLabels.summary.${key}`
+  return mainI18n.exists(path) ? tr(path) : key
+}
+
 /** 对象类型列表行的「类型」列：能更具体就具体，否则用对象名 */
 export function promptTypeLabel(v: string | null): string {
-  if (!v) return '提示词'
+  if (!v) return mainI18n.t('docLabels.defaults.prompt')
   return PROMPT_TYPE_LABEL[v] ?? v
 }
 
 export function relationTypeLabel(kind: string | null, relationType: string | null): string {
   if (relationType && relationType.trim()) return relationType.trim()
-  if (!kind) return '关系'
+  if (!kind) return mainI18n.t('docLabels.defaults.relationship')
   return RELATION_KIND_LABEL[kind] ?? kind
 }
 
 export function issueStatusLabel(status: string | null): string {
-  if (!status) return '待确认'
+  if (!status) return mainI18n.t('docLabels.defaults.issuePending')
   return ISSUE_STATUS_LABEL[status] ?? status
 }
 
 export function importStatusLabel(status: string | null): string {
-  if (!status) return '未知'
+  if (!status) return mainI18n.t('docLabels.defaults.unknown')
   return IMPORT_STATUS_LABEL[status] ?? status
 }
 
 export function formatLabel(format: string | null): string {
-  if (!format) return '未知格式'
+  if (!format) return mainI18n.t('docLabels.defaults.unknownFormat')
   return FORMAT_LABEL[format.toLowerCase()] ?? format
 }
 
@@ -332,7 +345,7 @@ export function renderValue(key: string, raw: unknown): string {
   if (typeof raw === 'string') {
     if (JSON_ARRAY_FIELDS.has(key)) {
       const parsed = tryParseJson(raw)
-      if (Array.isArray(parsed)) return parsed.map((x) => String(x)).join('、')
+      if (Array.isArray(parsed)) return parsed.map((x) => String(x)).join(listSeparator())
     }
     if (JSON_OBJECT_FIELDS.has(key)) {
       const parsed = tryParseJson(raw)
@@ -340,7 +353,7 @@ export function renderValue(key: string, raw: unknown): string {
     }
     return raw
   }
-  if (Array.isArray(raw)) return raw.map((x) => String(x)).join('、')
+  if (Array.isArray(raw)) return raw.map((x) => String(x)).join(listSeparator())
   if (typeof raw === 'object') return JSON.stringify(raw)
   return String(raw)
 }

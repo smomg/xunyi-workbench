@@ -12,6 +12,7 @@ import { shotAssetRefs } from './images.ts'
 import { readShotRef } from './shot-refs.ts'
 import { WorkbenchError } from './shots.ts'
 import { resolveAssetReferences } from './asset-reference.ts'
+import mainI18n from '../i18n.ts'
 
 export interface ShotPrepareTarget {
   providerId: string
@@ -75,7 +76,12 @@ function readShotBrief(db: DatabaseSync, shotBizId: string): ShotBriefRow {
        FROM doc_shot WHERE biz_id = ? AND deleted_at IS NULL`,
     )
     .get(shotBizId) as ShotBriefRow | undefined
-  if (!row) throw new WorkbenchError('shotNotFound', `没有这个镜头：${shotBizId}`)
+  if (!row) {
+    throw new WorkbenchError(
+      'shotNotFound',
+      mainI18n.t('mainWorkbenchOps.shared.shotNotFound', { shotBizId }),
+    )
+  }
   return row
 }
 
@@ -150,14 +156,18 @@ export function buildShotImageRequest(
   if (tempRefs.length > 0 && limit === 0) {
     throw new WorkbenchError(
       'referenceUnsupported',
-      `模型 ${input.target.modelId} 不支持参考图，不能使用临时参考素材；请关闭「使用临时参考素材」或更换模型`,
+      mainI18n.t('mainWorkbenchOps.shotPrepare.referenceUnsupportedTemp', {
+        modelId: input.target.modelId,
+      }),
     )
   }
   const tempImages = tempRefs.map((r) => ({
     bizId: r.bizId,
     source: 'tempRef',
     kind: 'tempRef',
-    name: r.sourceShotLabel ? `镜头 ${r.sourceShotLabel} 的参考` : '临时参考素材',
+    name: r.sourceShotLabel
+      ? mainI18n.t('mainWorkbenchOps.shotPrepare.tempRefNameFromShot', { label: r.sourceShotLabel })
+      : mainI18n.t('mainWorkbenchOps.shotPrepare.tempRefName'),
     mediaFileBizId: r.mediaFileBizId,
     relPath: r.relPath,
     mime: r.mime,
@@ -198,7 +208,9 @@ export function buildShotImageRequest(
   if (autoReferenceImages.length > 0 && limit === 0) {
     throw new WorkbenchError(
       'referenceUnsupported',
-      `模型 ${input.target.modelId} 不支持参考图，无法使用镜头关联道具的自动角色引用图`,
+      mainI18n.t('mainWorkbenchOps.shotPrepare.referenceUnsupportedAuto', {
+        modelId: input.target.modelId,
+      }),
     )
   }
 
@@ -211,14 +223,25 @@ export function buildShotImageRequest(
     merged.push(img)
   }
   if (merged.length > limit) {
+    const autoPart = autoReferenceImages.length > 0
+      ? mainI18n.t('mainWorkbenchOps.shotPrepare.tooManyAutoPart', {
+        count: autoReferenceImages.length,
+      })
+      : ''
+    const hint = tempRefs.length > 0
+      ? mainI18n.t('mainWorkbenchOps.shotPrepare.tooManyHintTemp')
+      : mainI18n.t('mainWorkbenchOps.shotPrepare.tooManyHintAsset')
     throw new WorkbenchError(
       'tooManyReferences',
-      `模型 ${input.target.modelId} 最多支持 ${limit} 张参考图，当前需要 ${merged.length} 张`
-      + `（资产参考图 ${assetImages.length} 张 + 临时参考素材 ${tempImages.length} 张`
-      + `${autoReferenceImages.length > 0 ? ` + 道具自动引用 ${autoReferenceImages.length} 张` : ''}，重复文件已去重）。`
-      + (tempRefs.length > 0
-        ? '请减少参考图或关闭「使用临时参考素材」后重试'
-        : '请减少镜头关联的资产参考图后重试'),
+      mainI18n.t('mainWorkbenchOps.shotPrepare.tooManyReferences', {
+        modelId: input.target.modelId,
+        limit,
+        need: merged.length,
+        assetCount: assetImages.length,
+        tempCount: tempImages.length,
+        autoPart,
+        hint,
+      }),
     )
   }
 

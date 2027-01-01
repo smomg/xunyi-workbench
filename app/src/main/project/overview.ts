@@ -26,6 +26,7 @@ import type {
   ProjectPendingKind,
 } from '@shared/ipc-contract'
 import { verifyMediaFiles } from './media-verify.ts'
+import mainI18n from '../i18n.ts'
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -159,11 +160,9 @@ const PENDING_PRIORITY: Record<ProjectPendingKind, number> = {
 /** §7.2 列表默认最多显示 5 条 */
 const PENDING_LIMIT = 5
 
-const ASSET_TYPE_LABEL: Record<string, string> = {
-  character: '角色',
-  scene: '场景',
-  prop: '道具',
-  shot: '镜头',
+function assetTypeLabel(type: string): string {
+  const path = `docLabels.objectTypes.${type}`
+  return mainI18n.exists(path) ? mainI18n.t(path as never) as string : type
 }
 
 function hasProjectRow(db: DatabaseSync): boolean {
@@ -180,8 +179,8 @@ function pendingOfProjectData(db: DatabaseSync, root: string): ProjectPendingIte
   if (!hasProjectRow(db)) {
     out.push({
       kind: 'project',
-      title: '项目数据异常',
-      detail: '工程主表记录缺失，项目数据可能已经损坏。',
+      title: mainI18n.t('mainOverview.projectDataTitle'),
+      detail: mainI18n.t('mainOverview.projectDataDetail'),
       at: projectCreatedAt(db),
       action: 'recheck',
       jobBizId: null,
@@ -203,7 +202,7 @@ function pendingOfProjectData(db: DatabaseSync, root: string): ProjectPendingIte
   for (const m of missing) {
     out.push({
       kind: 'project',
-      title: '项目文件缺失',
+      title: mainI18n.t('mainOverview.projectFileMissing'),
       detail: m.relPath,
       at: createdAt.get(m.relPath) ?? 0,
       action: 'recheck',
@@ -223,8 +222,10 @@ function pendingOfJobs(db: DatabaseSync): ProjectPendingItem[] {
       ORDER BY COALESCE(finished_at, updated_at) DESC, id DESC`,
   ).map((r) => ({
     kind: 'job',
-    title: r.kind === 'video' ? '视频生成任务失败' : '图片生成任务失败',
-    detail: `任务 ${String(r.biz_id ?? '')} · 到任务中心查看原因并重试`,
+    title: r.kind === 'video'
+      ? mainI18n.t('mainOverview.videoTaskFailed')
+      : mainI18n.t('mainOverview.imageTaskFailed'),
+    detail: mainI18n.t('mainOverview.taskDetail', { id: String(r.biz_id ?? '') }),
     at: Number(r.finished_at ?? r.updated_at ?? 0),
     action: 'tasks',
     jobBizId: String(r.biz_id ?? '') || null,
@@ -249,7 +250,7 @@ function pendingOfDocIssues(db: DatabaseSync): ProjectPendingItem[] {
     const description = String(r.description ?? '').trim()
     return {
       kind: 'doc_issue',
-      title: '资料校验问题',
+      title: mainI18n.t('mainOverview.docIssueTitle'),
       detail: description.length > 120 ? `${description.slice(0, 120)}…` : description || String(r.biz_id ?? ''),
       at: Number(r.created_at ?? 0),
       action: 'docs',
@@ -280,8 +281,10 @@ function pendingOfReviews(db: DatabaseSync): ProjectPendingItem[] {
     const assetType = String(r.asset_type ?? '')
     return {
       kind: 'review',
-      title: r.media_kind === 'video' ? '视频结果待审核' : '图片结果待审核',
-      detail: `${ASSET_TYPE_LABEL[assetType] ?? assetType} ${String(r.asset_biz_id ?? '')}`.trim(),
+      title: r.media_kind === 'video'
+        ? mainI18n.t('mainOverview.videoReviewPending')
+        : mainI18n.t('mainOverview.imageReviewPending'),
+      detail: `${assetTypeLabel(assetType)} ${String(r.asset_biz_id ?? '')}`.trim(),
       at: Number(r.created_at ?? 0),
       action: assetType === 'shot' ? 'shots' : 'assets',
       jobBizId: null,

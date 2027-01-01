@@ -31,6 +31,7 @@ import { cancelJob } from '../jobs/cancel.ts'
 import { retryAsNewJob } from '../jobs/retry.ts'
 import { batchGenerateImages, batchGenerateVideos } from '../workbench/batch.ts'
 import { sessionDb, withSession } from './session.ts'
+import mainI18n from '../i18n.ts'
 
 export interface JobCreateInput {
   root: string
@@ -166,14 +167,14 @@ export const jobsApi = {
     const updated = withSession(req.root, (db) => {
       const row = getJobRow(db, req.jobBizId)
       if (row.status !== 'unknown') {
-        throw new JobError('badState', `只有「状态未知」的任务需要裁决，当前是 ${row.status}`)
+        throw new JobError('badState', mainI18n.t('mainApi.jobs.unknownStatusOnly', { status: row.status }))
       }
       if (req.decision === 'retry') {
         addAttempt(db, row.id, {
           phase: 'submit',
           ok: false,
           errorType: 'confirmed_unaccepted',
-          note: '用户确认服务商未接受，允许重新提交',
+          note: mainI18n.t('mainApi.jobs.noteResubmit'),
         })
         return updateJob(db, row.id, {
           status: 'pending',
@@ -191,7 +192,7 @@ export const jobsApi = {
         phase: 'submit',
         ok: false,
         errorType: 'cancelled',
-        note: '用户确认放弃（状态未知）',
+        note: mainI18n.t('mainApi.jobs.noteAbandon'),
       })
       return updateJob(db, row.id, {
         status: 'cancelled',

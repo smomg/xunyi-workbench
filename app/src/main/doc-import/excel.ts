@@ -29,6 +29,7 @@ import {
   toSnake,
 } from './normalize.ts'
 import { dedupeIssues, dedupeRelationships } from './json.ts'
+import mainI18n from '../i18n.ts'
 
 /** Excel 单元格文本上限（Excel 规范） */
 const CELL_TEXT_LIMIT = 32767
@@ -117,13 +118,13 @@ function readCell(
       (typeof cell.v === 'string' && cell.v.trim() === '')
     if (noCache) {
       warnings.push({
-        message: `${sheet}!${addr} 是公式且没有缓存值，已跳过；可改用 Markdown/JSON`,
+        message: mainI18n.t('mainDocs.excel.formulaNoCache', { sheet, addr }),
         fieldPath: addr,
       })
       return undefined
     }
     warnings.push({
-      message: `${sheet}!${addr} 是公式单元格，未执行公式，使用缓存值（请提示用户修正）`,
+      message: mainI18n.t('mainDocs.excel.formulaCached', { sheet, addr }),
       fieldPath: addr,
     })
   }
@@ -142,9 +143,12 @@ function asFieldValue(
   if (typeof raw === 'string') {
     if (raw.length > CELL_TEXT_LIMIT) {
       warnings.push({
-        message:
-          `${sheet}!${addr} 有 ${raw.length} 字符，超过 Excel 的 ${CELL_TEXT_LIMIT} 上限，` +
-          `未截断；请改用 Markdown/JSON 保存该字段`,
+        message: mainI18n.t('mainDocs.excel.cellTooLong', {
+          sheet,
+          addr,
+          length: raw.length,
+          limit: CELL_TEXT_LIMIT,
+        }),
         fieldPath: addr,
       })
     }
@@ -197,7 +201,10 @@ function parseSheet(
       if (!warnedColumns.has(canonical)) {
         warnedColumns.add(canonical)
         warnings.push({
-          message: `工作表 ${sheetName} 的列「${header}」未知，已忽略该列（对象仍保留）`,
+          message: mainI18n.t('mainDocs.excel.unknownColumn', {
+            sheet: sheetName,
+            column: header,
+          }),
           fieldPath: header,
         })
       }
@@ -230,7 +237,11 @@ function parseSheet(
         const parsed = parseJsonText(value)
         if (parsed === undefined) {
           warnings.push({
-            message: `${sheetName}!${addr} 字段 ${key} 不是合法 JSON，按普通字符串处理`,
+            message: mainI18n.t('mainDocs.excel.badJson', {
+              sheet: sheetName,
+              addr,
+              field: key,
+            }),
             objectType: spec.type,
             fieldPath: key,
           })
@@ -252,7 +263,10 @@ function parseSheet(
       const parsed = parseJsonText(nestedRelRaw)
       if (!Array.isArray(parsed)) {
         warnings.push({
-          message: `工作表 ${sheetName} 中角色 ${obj.id} 的 relationships 不是 JSON 数组，已忽略`,
+          message: mainI18n.t('mainDocs.excel.relationshipsNotArray', {
+            sheet: sheetName,
+            id: obj.id,
+          }),
           objectType: 'Character',
           objectId: obj.id,
           fieldPath: 'relationships',
@@ -282,7 +296,7 @@ export function parseExcel(buffer: Buffer): ExchangeDoc {
     // bookVBA/bookFiles 关闭：不读宏、不把嵌入文件带进内存
     wb = XLSX.read(buffer, { type: 'buffer', bookVBA: false, bookFiles: false })
   } catch (err) {
-    throw new Error(`Excel 解析失败：${(err as Error).message}`)
+    throw new Error(mainI18n.t('mainDocs.excel.parseFailed', { error: (err as Error).message }))
   }
 
   const usedTypes = new Set<DocObjectType>()
@@ -291,11 +305,16 @@ export function parseExcel(buffer: Buffer): ExchangeDoc {
     if (norm === normSheetName(USAGE_SHEET)) continue
     const spec = SHEET_BY_NAME.get(norm)
     if (!spec) {
-      doc.warnings.push({ message: `工作表「${sheetName}」不是标准 12 表之一，已忽略` })
+      doc.warnings.push({ message: mainI18n.t('mainDocs.excel.unknownSheet', { sheet: sheetName }) })
       continue
     }
     if (usedTypes.has(spec.type)) {
-      doc.warnings.push({ message: `工作表「${sheetName}」与前面的 ${spec.type} 表重复，已忽略` })
+      doc.warnings.push({
+        message: mainI18n.t('mainDocs.excel.duplicateSheet', {
+          sheet: sheetName,
+          type: spec.type,
+        }),
+      })
       continue
     }
     usedTypes.add(spec.type)

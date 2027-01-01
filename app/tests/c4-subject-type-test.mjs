@@ -345,7 +345,9 @@ try {
   // ---------------------------------------------------------------- 6
   head('⑥ UI 接线（静态）')
   const panel = read('src/renderer/src/AssetPanel.tsx')
-  ok(panel.includes("subject_type") && panel.includes("'主体类型'"),
+  const zhCN = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
+  ok(panel.includes("subject_type") && panel.includes("'assets.profileFields.subjectType'")
+    && zhCN.assets.profileFields.subjectType === '主体类型',
     'AssetPanel 角色资料字段展示 subject_type（PROFILE_FIELDS）')
   ok(panel.includes('optionLabels') && panel.includes('f.options && f.options.length > 0'),
     'AssetPanel 编辑弹窗按 options 渲染下拉选择')

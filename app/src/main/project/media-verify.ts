@@ -22,6 +22,7 @@ import type {
 import { abs } from './layout.ts'
 import { withTransaction } from '../db/change-log.ts'
 import { markResultsFileStatusByPath } from '../jobs/store.ts'
+import mainI18n from '../i18n.ts'
 
 type CheckedStatus = 'ok' | 'file_missing' | 'file_invalid'
 
@@ -141,12 +142,20 @@ export function verifyAndMarkMediaFiles(db: DatabaseSync, root: string): MediaVe
       db,
       f.relPath,
       f.status,
-      `文件核对：${f.relPath} ${f.status === 'file_missing' ? '在磁盘上找不到' : '为空或不可用'}`,
+      mainI18n.t(
+        f.status === 'file_missing'
+          ? 'mainProjectMedia.verify.resultNoteMissing'
+          : 'mainProjectMedia.verify.resultNoteInvalid',
+        { path: f.relPath },
+      ),
       f.fileBizId,
     )
 
     if (previousStatus !== f.status) {
-      withTransaction(db, { actor: 'system', note: '素材文件核对' }, (tx) => {
+      withTransaction(db, {
+        actor: 'system',
+        note: mainI18n.t('mainProjectMedia.verify.checkNote'),
+      }, (tx) => {
         db.prepare(`UPDATE doc_media_file SET status = ? WHERE id = ?`).run(f.status, f.fileId)
         tx.record({
           op: 'file-status-check',
@@ -154,7 +163,7 @@ export function verifyAndMarkMediaFiles(db: DatabaseSync, root: string): MediaVe
           entityId: f.fileId,
           before: { rel_path: f.relPath, status: previousStatus },
           after: { rel_path: f.relPath, status: f.status },
-          note: '只记录文件健康状态；不删记录、不移动文件',
+          note: mainI18n.t('mainProjectMedia.verify.recordNote'),
         })
       })
     }

@@ -331,6 +331,7 @@ try {
   const assetPanelSrc = read('src/renderer/src/AssetPanel.tsx')
   const docPanelSrc = read('src/renderer/src/DocPanel.tsx')
   const genPageSrc = read('src/renderer/src/AssetGenPage.tsx')
+  const zh = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
 
   ok(/webUtils\.getPathForFile/.test(preloadSrc), 'preload 用 webUtils.getPathForFile 取路径')
   ok(/pathForFile\(file: File\): string \| null/.test(contractSrc), '合同暴露 files.pathForFile(file)')
@@ -338,11 +339,15 @@ try {
     'UI-06 中栏有 onDragOver / onDrop')
   ok(/files\?: string\[\]/.test(contractSrc) && /req\.files/.test(read('src/main/handlers.ts')),
     'asset.importImages 支持显式 files（拖拽路径）')
-  ok(!/拖拽路径获取未接入/.test(docPanelSrc) && /onDrop=/.test(docPanelSrc),
+  ok(!/拖拽路径获取未接入/.test(docPanelSrc) && /onDrop=/.test(docPanelSrc)
+    && !JSON.stringify(zh.docs.import.drop).includes('拖拽路径获取未接入'),
     'UI-05 导入对话框接入拖拽（旧提示已移除）')
   ok(/onDragOver=/.test(genPageSrc) && /onDrop=/.test(genPageSrc),
     'UI-07 外部图片导入有 onDragOver / onDrop')
-  ok(/保存选中/.test(genPageSrc) && /删除选中/.test(genPageSrc),
+  ok(genPageSrc.includes("t('assetGen.results.saveSelected', { n: checkedInResults.length })")
+    && genPageSrc.includes("t('assetGen.results.deleteSelected', { n: checkedInResults.length })")
+    && zh.assetGen.results.saveSelected.includes('保存选中')
+    && zh.assetGen.results.deleteSelected.includes('删除选中'),
     'UI-07 结果区有「保存选中 / 删除选中」')
   ok(/FILTERS/.test(assetPanelSrc) && /'noDefault'/.test(assetPanelSrc)
     && /'hasImage'/.test(assetPanelSrc), 'UI-06 六项筛选入口仍在')
@@ -356,16 +361,25 @@ try {
     '资料字段：场景 空间类型 / 固定元素')
   ok(/'special_features'/.test(assetPanelSrc) && /'description'/.test(assetPanelSrc),
     '资料字段：道具 外观描述 / 特殊特征')
-  ok(assetPanelSrc.includes('（未填写）'), '资料字段空值显示「（未填写）」')
+  ok(assetPanelSrc.includes("t('assets.detail.emptyValue')")
+    && zh.assets.detail.emptyValue === '（未填写）',
+    '资料字段空值显示「（未填写）」')
   ok(/activeDetail\.prompts\.length/.test(assetPanelSrc)
-    && assetPanelSrc.includes('暂无提示词'),
+    && assetPanelSrc.includes("t('assets.prompts.empty')")
+    && zh.assets.prompts.empty === '暂无提示词',
     '提示词块显示全部 activeDetail.prompts，空时「暂无提示词」')
-  ok(/promptPurposeLabel/.test(assetPanelSrc) && /promptShortTypeLabel/.test(assetPanelSrc),
-    '提示词行用共享 helper 显示类型 + purpose 中文')
+  ok(/promptPurposeText/.test(assetPanelSrc) && /promptTypeText/.test(assetPanelSrc)
+    && /assets\.promptPurpose\.\$\{v\}/.test(assetPanelSrc)
+    && /assets\.promptType\.\$\{v\.toLowerCase\(\)\}/.test(assetPanelSrc)
+    && zh.assets.promptPurpose.anchor === '锚点'
+    && zh.assets.promptType.image === '图片',
+    '提示词行用共享 helper 显示类型 + purpose 中文（经 i18n 语言包）')
   ok(/promptPreview\(p\.content\)/.test(assetPanelSrc)
     && /expanded \? p\.content : promptPreview/.test(assetPanelSrc),
     '提示词先显示前 2 行，点击展开全文')
-  ok(/copyText\(p\.content\)/.test(assetPanelSrc) && assetPanelSrc.includes('复制'),
+  ok(/copyText\(p\.content\)/.test(assetPanelSrc)
+    && assetPanelSrc.includes("t('assets.prompts.copy')")
+    && zh.assets.prompts.copy === '复制',
     '提示词提供「复制」按钮（走 clipboard.copyText）')
   ok(/aria-expanded=\{expanded\}/.test(assetPanelSrc),
     '提示词每行可点击展开（aria-expanded）')

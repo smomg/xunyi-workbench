@@ -59,16 +59,24 @@ try {
   // ------------------------------------------------------------
   head('③ main：Tray / 恢复 / 退出菜单 / 销毁')
   const main = read('src/main/index.ts')
+  const zh = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
   ok(/import\s*\{[^}]*\bTray\b[^}]*\}\s*from\s*'electron'/.test(main), 'main 引入 Tray')
   ok(/nativeImage\.createFromDataURL/.test(main), '托盘图标内嵌 data URL（不依赖外部资源路径）')
   ok(/function ensureTray\(/.test(main), '有 ensureTray()')
-  ok(/tray\.setContextMenu\(/.test(main) && /显示主窗口/.test(main), '托盘菜单有「显示主窗口」')
-  ok(/label:\s*'退出'/.test(main), '托盘菜单有「退出」')
+  ok(/tray\.setContextMenu\(/.test(main)
+    && /label:\s*mainI18n\.t\('main\.showMainWindow'\)/.test(main)
+    && zh.main?.showMainWindow === '显示主窗口',
+    '托盘菜单有「显示主窗口」', 'key main.showMainWindow → zh 显示主窗口')
+  ok(/label:\s*mainI18n\.t\('main\.quit'\)/.test(main)
+    && zh.main?.quit === '退出',
+    '托盘菜单有「退出」', 'key main.quit → zh 退出')
   ok(/tray\.on\('double-click'/.test(main), '双击托盘恢复窗口')
   ok(/destroyTray\(\)/.test(main), '退出时销毁托盘')
   ok(/shouldHideToTray\(action, quitting\)/.test(main) && /win\.hide\(\)/.test(main),
     'tray 分支只 hide 窗口（不 close / 不 quit）')
-  ok(/任务在后台继续运行/.test(main), 'tray 工具提示明确任务在后台继续')
+  ok(/tray\.setToolTip\(mainI18n\.t\('main\.trayTooltip'\)\)/.test(main)
+    && /任务在后台继续运行/.test(zh.main?.trayTooltip ?? ''),
+    'tray 工具提示明确任务在后台继续', 'key main.trayTooltip → zh 任务在后台继续运行')
   ok(!/DELETE\s+FROM\s+doc_job/i.test(main), '关闭/托盘路径不删除任务表')
   const trayBranchStart = main.indexOf('if (shouldHideToTray(action, quitting))')
   const trayBranchEnd = main.indexOf('if (!shouldConfirmClose(action, quitting))')
@@ -80,7 +88,9 @@ try {
   // ------------------------------------------------------------
   head('④ 设置界面：出现「最小化到托盘」')
   const general = read('src/renderer/src/GeneralSettings.tsx')
-  ok(/tray:\s*'最小化到托盘'/.test(general), 'CLOSE_LABELS 有 tray')
+    ok(/CLOSE_LABEL_KEYS/.test(general), '关闭行为选项使用语言 key')
+    ok(/"closeTray":\s*"最小化到托盘"/.test(read('src/shared/i18n/locales/zh-CN.json')),
+      '中文语言包有「最小化到托盘」')
   ok(/value:\s*'tray'/.test(general), '关闭行为下拉提供 tray')
   ok(!/最小化到托盘 V1\.0 明确不实现/.test(general), '删除「托盘 V1.0 不实现」说明')
   const settingsApi = read('src/main/api/settings.ts')

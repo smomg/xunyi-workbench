@@ -3,6 +3,7 @@ import { extname, isAbsolute, join, resolve } from 'node:path'
 import type { JobRequest, ModelCapability, ProviderAdapter, ProviderInfo,
   SubmitResult, QueryResult, FetchResult, CancelResult, ConnectionResult, ValidationResult } from './types.ts'
 import { ProviderError } from './types.ts'
+import mainI18n from '../i18n.ts'
 
 export interface ArkVideoAdapterOptions {
   providerId: string
@@ -61,7 +62,11 @@ export class ArkVideoAdapter implements ProviderAdapter {
   getProviderInfo(): ProviderInfo {
     return {
       providerId: this.providerId,
-      name: `视频生成（${this.capabilities.map((c) => c.modelId).join('、')}）`,
+      name: mainI18n.t('mainProviders.arkVideo.name', {
+        models: this.capabilities
+          .map((c) => c.modelId)
+          .join(mainI18n.t('mainProviders.separators.list')),
+      }),
       protocol: 'ark-video',
       taskCapability: {
         asyncJob: true, query: true, cancel: true, idempotencyKey: false,
@@ -94,7 +99,11 @@ export class ArkVideoAdapter implements ProviderAdapter {
         signal: ctrl.signal,
       })
     } catch (e) {
-      throw errorOf(e instanceof Error && e.name === 'AbortError' ? '视频服务商请求超时' : `视频服务商请求失败：${String(e)}`)
+      throw errorOf(
+        e instanceof Error && e.name === 'AbortError'
+          ? mainI18n.t('mainProviders.arkVideo.requestTimeout')
+          : mainI18n.t('mainProviders.arkVideo.requestFailed', { error: String(e) }),
+      )
     } finally {
       clearTimeout(timer)
     }
@@ -102,37 +111,100 @@ export class ArkVideoAdapter implements ProviderAdapter {
 
   private imageDataUrl(root: string | undefined, ref: Record<string, unknown>): string {
     const rel = String(ref.relPath ?? '').replace(/\\/g, '/').trim()
-    if (!root || !rel) throw errorOf('视频首帧图缺少可读取的工程路径', 'missing_input_image')
+    if (!root || !rel) {
+      throw errorOf(
+        mainI18n.t('mainProviders.arkVideo.firstFrameMissingPath'),
+        'missing_input_image',
+      )
+    }
     const abs = isAbsolute(rel) ? resolve(rel) : join(root, ...rel.split('/'))
     try {
       return `data:${mimeOf(abs)};base64,${readFileSync(abs).toString('base64')}`
     } catch {
-      throw errorOf(`视频首帧图读取失败：${rel}`, 'input_image_unreadable')
+      throw errorOf(
+        mainI18n.t('mainProviders.arkVideo.firstFrameUnreadable', { path: rel }),
+        'input_image_unreadable',
+      )
     }
   }
 
   validateRequest(req: JobRequest): ValidationResult {
-    if (req.providerId !== this.providerId) return { ok: false, code: 'unsupported', message: '服务商不匹配' }
-    if (req.kind !== 'video') return { ok: false, code: 'unsupported', message: `这是视频适配器，接不了 ${req.kind} 任务` }
+    if (req.providerId !== this.providerId) {
+      return {
+        ok: false,
+        code: 'unsupported',
+        message: mainI18n.t('mainProviders.arkVideo.providerMismatch'),
+      }
+    }
+    if (req.kind !== 'video') {
+      return {
+        ok: false,
+        code: 'unsupported',
+        message: mainI18n.t('mainProviders.arkVideo.kindMismatch', { kind: req.kind }),
+      }
+    }
     const cap = this.capabilities.find((c) => c.modelId === req.modelId)
-    if (!cap) return { ok: false, code: 'unsupported', message: `当前服务商没有登记视频模型 ${req.modelId}` }
+    if (!cap) {
+      return {
+        ok: false,
+        code: 'unsupported',
+        message: mainI18n.t('mainProviders.arkVideo.modelNotRegistered', { model: req.modelId }),
+      }
+    }
     const r = req.request
     const prompt = typeof r.prompt === 'string' ? r.prompt.trim() : ''
-    if (cap.promptRequired !== false && !prompt) return { ok: false, code: 'missingPrompt', message: '视频生成需要非空提示词' }
+    if (cap.promptRequired !== false && !prompt) {
+      return {
+        ok: false,
+        code: 'missingPrompt',
+        message: mainI18n.t('mainProviders.arkVideo.promptRequired'),
+      }
+    }
     if (r.duration !== undefined && Number(r.duration) !== -1 && !cap.durationsSec.includes(Number(r.duration))) {
-      return { ok: false, code: 'unsupported', message: `模型 ${req.modelId} 不支持时长 ${String(r.duration)} 秒` }
+      return {
+        ok: false,
+        code: 'unsupported',
+        message: mainI18n.t('mainProviders.arkVideo.durationUnsupported', {
+          model: req.modelId,
+          duration: String(r.duration),
+        }),
+      }
     }
     if (Number(r.duration) === -1 && cap.durationAuto !== true) {
-      return { ok: false, code: 'unsupported', message: `模型 ${req.modelId} 不支持自动时长` }
+      return {
+        ok: false,
+        code: 'unsupported',
+        message: mainI18n.t('mainProviders.arkVideo.autoDurationUnsupported', {
+          model: req.modelId,
+        }),
+      }
     }
     if (r.aspectRatio !== undefined && r.aspectRatio !== '' && !cap.aspectRatios.includes(String(r.aspectRatio))) {
-      return { ok: false, code: 'unsupported', message: `模型 ${req.modelId} 不支持比例 ${String(r.aspectRatio)}` }
+      return {
+        ok: false,
+        code: 'unsupported',
+        message: mainI18n.t('mainProviders.arkVideo.aspectUnsupported', {
+          model: req.modelId,
+          ratio: String(r.aspectRatio),
+        }),
+      }
     }
     if (r.resolution !== undefined && r.resolution !== '' && !cap.resolutions.includes(String(r.resolution))) {
-      return { ok: false, code: 'unsupported', message: `模型 ${req.modelId} 不支持分辨率 ${String(r.resolution)}` }
+      return {
+        ok: false,
+        code: 'unsupported',
+        message: mainI18n.t('mainProviders.arkVideo.resolutionUnsupported', {
+          model: req.modelId,
+          resolution: String(r.resolution),
+        }),
+      }
     }
     if (!cap.textToVideo && !r.inputMedia) {
-      return { ok: false, code: 'unsupported', message: '当前模型不支持纯文本生成视频，需要输入首帧图' }
+      return {
+        ok: false,
+        code: 'unsupported',
+        message: mainI18n.t('mainProviders.arkVideo.textToVideoUnsupported'),
+      }
     }
     return { ok: true }
   }
@@ -193,11 +265,22 @@ export class ArkVideoAdapter implements ProviderAdapter {
     try { json = JSON.parse(text) as Record<string, unknown> } catch { /* 非 JSON 错误响应 */ }
     if (!res.ok) {
       const err = json.error && typeof json.error === 'object' ? json.error as Record<string, unknown> : {}
-      throw errorOf(String(err.message ?? json.message ?? `视频服务商返回 HTTP ${res.status}`), 'provider_rejected')
+      throw errorOf(
+        String(err.message ?? json.message ?? mainI18n.t('mainProviders.arkVideo.providerHttp', {
+          status: res.status,
+        })),
+        'provider_rejected',
+      )
     }
     const output = json.output && typeof json.output === 'object' ? json.output as Record<string, unknown> : {}
     const id = String((this.providerKind === 'qwen' ? output.task_id : json.id) ?? '').trim()
-    if (!id) return { accepted: 'unknown', providerJobId: null, note: '视频服务商未返回任务编号' }
+    if (!id) {
+      return {
+        accepted: 'unknown',
+        providerJobId: null,
+        note: mainI18n.t('mainProviders.arkVideo.noTaskId'),
+      }
+    }
     return { accepted: 'accepted', providerJobId: id, raw: json }
   }
 
@@ -210,7 +293,11 @@ export class ArkVideoAdapter implements ProviderAdapter {
     let json: Record<string, unknown> = {}
     try { json = JSON.parse(text) as Record<string, unknown> } catch { /* ignore */ }
     if (!res.ok) {
-      throw errorOf(String((json.error as Record<string, unknown> | undefined)?.message ?? json.message ?? `查询视频任务失败 HTTP ${res.status}`))
+      throw errorOf(String(
+        (json.error as Record<string, unknown> | undefined)?.message
+          ?? json.message
+          ?? mainI18n.t('mainProviders.arkVideo.queryFailed', { status: res.status }),
+      ))
     }
     const output = json.output && typeof json.output === 'object' ? json.output as Record<string, unknown> : {}
     const status = String(this.providerKind === 'qwen' ? (output.task_status ?? '') : (json.status ?? '')).toLowerCase()
@@ -223,7 +310,7 @@ export class ArkVideoAdapter implements ProviderAdapter {
       const er = (this.providerKind === 'qwen' ? (json.output as Record<string, unknown> | undefined) : json.error) && typeof (this.providerKind === 'qwen' ? json.output : json.error) === 'object'
         ? (this.providerKind === 'qwen' ? json.output : json.error) as Record<string, unknown>
         : {}
-      error = errorOf(String(er.message ?? er.code ?? '视频生成失败'))
+      error = errorOf(String(er.message ?? er.code ?? mainI18n.t('mainProviders.arkVideo.generationFailed')))
     }
     return { state, providerJobId, ...(error ? { error } : {}), raw: json }
   }
@@ -238,7 +325,7 @@ export class ArkVideoAdapter implements ProviderAdapter {
       ? (json.output && typeof json.output === 'object' ? json.output as Record<string, unknown> : {})
       : (json.content && typeof json.content === 'object' ? json.content as Record<string, unknown> : {})
     const url = String(this.providerKind === 'qwen' ? (content.video_url ?? '') : (content.video_url ?? '')).trim()
-    if (!url) throw errorOf('视频任务成功但未返回视频地址')
+    if (!url) throw errorOf(mainI18n.t('mainProviders.arkVideo.noVideoUrl'))
     const usage = json.usage && typeof json.usage === 'object' ? json.usage as Record<string, unknown> : {}
     return [{ mediaType: 'video', url, meta: { usage } }]
   }
@@ -249,7 +336,12 @@ export class ArkVideoAdapter implements ProviderAdapter {
         ? `/api/v1/tasks/${encodeURIComponent(providerJobId)}/cancel`
         : `/contents/generations/tasks/${encodeURIComponent(providerJobId)}`
       const res = await this.request(path, { method: this.providerKind === 'qwen' ? 'POST' : 'DELETE' })
-      return { cancelled: res.ok, note: res.ok ? '已提交取消' : `取消失败：HTTP ${res.status}` }
+      return {
+        cancelled: res.ok,
+        note: res.ok
+          ? mainI18n.t('mainProviders.arkVideo.cancelSubmitted')
+          : mainI18n.t('mainProviders.arkVideo.cancelFailed', { status: res.status }),
+      }
     } catch (e) {
       return { cancelled: false, note: e instanceof Error ? e.message : String(e) }
     }

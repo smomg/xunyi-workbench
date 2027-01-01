@@ -33,6 +33,7 @@ const ok = (cond, name, detail) => {
 }
 const head = (t) => console.log('\n' + t)
 const read = (p) => readFileSync(p, 'utf8')
+const zh = JSON.parse(read(join(APP, 'src', 'shared', 'i18n', 'locales', 'zh-CN.json')))
 
 const {
   normalizeFieldPath,
@@ -85,7 +86,9 @@ ok(/resolveIssueField/.test(docPanel) && /issueScrollTop/.test(docPanel), '界�
 ok(/data-field-path=\{f\.path\}/.test(docPanel), '字段行带 data-field-path')
 ok(/doc-field-target/.test(docPanel), '命中字段加高亮 class')
 ok(/right\.scrollTo\(\{/.test(docPanel), '右侧详情滚动到对应字段')
-ok(/已定位到条目顶部/.test(docPanel), '字段不存在时有明确提示')
+ok(/t\('docs\.import\.noFieldDiff'\)/.test(docPanel)
+  && zh.docs.import.noFieldDiff.includes('已定位到条目顶部'),
+  '字段不存在时有明确提示（i18n key 已接线，中文文案保留在 zh-CN）')
 ok(/checkRightRef/.test(docPanel), '右侧详情容器有 ref')
 
 const css = read(join(SRC, 'doc-panel.css'))

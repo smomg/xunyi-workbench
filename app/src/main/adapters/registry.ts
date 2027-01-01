@@ -7,6 +7,7 @@
 import type { ConnectionConfig, CredentialResolver, LlmAdapter, Protocol } from './types.ts'
 import { AdapterError } from './types.ts'
 import { createOpenAiCompatibleLlm } from './openai-compatible.ts'
+import mainI18n from '../i18n.ts'
 
 export interface AdapterDeps {
   credentials?: CredentialResolver
@@ -30,7 +31,10 @@ export function registeredProtocols(): Protocol[] {
 export class UnknownProtocolError extends AdapterError {
   constructor(protocol: string) {
     super({
-      message: `未注册的协议：${protocol}（已注册：${registeredProtocols().join(', ') || '无'}）`,
+      message: mainI18n.t('mainAdapters.registry.unknownProtocol', {
+        protocol,
+        registered: registeredProtocols().join(', ') || mainI18n.t('mainAdapters.common.none'),
+      }),
       kind: 'needs_input',
       code: 'unknownProtocol',
     })

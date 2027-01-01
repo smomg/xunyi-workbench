@@ -10,10 +10,12 @@
  */
 
   import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { MediaLibraryType } from '@shared/ipc-contract'
 import { Dialog, ImagePreview, VideoPreview } from './ui'
 import { useImageOriginal } from './hooks/useImageOriginal'
 import { Icon } from './icons'
+import i18n from './i18n'
 
 interface Props {
   projectPath: string
@@ -40,7 +42,7 @@ function errText(e: unknown): string {
 }
 
 function durationText(sec: number | null): string {
-  if (!sec || !Number.isFinite(sec) || sec <= 0) return '未知'
+  if (!sec || !Number.isFinite(sec) || sec <= 0) return i18n.t('mediaLibrary.values.unknown')
   const total = Math.round(sec)
   const m = Math.floor(total / 60)
   const s = total % 60
@@ -63,6 +65,7 @@ export default function MediaPreviewDialog({
   onOpenLocation,
   onExport,
 }: Props): React.JSX.Element {
+  const { t } = useTranslation()
   const [imageUrl, setImageUrl] = useState<string | null>(null)
   const [videoUrl, setVideoUrl] = useState<string | null>(null)
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
@@ -115,14 +118,14 @@ export default function MediaPreviewDialog({
 
   const shownWidth = width ?? natural?.width ?? null
   const shownHeight = height ?? natural?.height ?? null
-  const sizeText = shownWidth && shownHeight ? `${shownWidth} × ${shownHeight}` : '未知'
+  const sizeText = shownWidth && shownHeight ? `${shownWidth} × ${shownHeight}` : t('mediaLibrary.values.unknown')
 
   const fallbackText = !exists
-    ? (missingHint || '素材文件不存在，无法预览。')
+    ? (missingHint || t('mediaLibrary.preview.missing'))
     : loadError
-      ? '当前文件暂时无法在线预览。'
+      ? t('mediaLibrary.preview.loadFailed')
       : kind === 'unsupported'
-        ? '当前文件暂不支持在线预览。'
+        ? t('mediaLibrary.preview.unsupported')
         : ''
   /** 原图已读到时，即使缩略图失败也展示原图，不再显示兜底文案 */
   const fallbackVisible = fallbackText !== '' && !(kind === 'image' && original.src !== null)
@@ -134,7 +137,7 @@ export default function MediaPreviewDialog({
         src={original.src ?? imageUrl}
         alt={displayName}
         zoom={zoom}
-        loadingText="正在加载图片…"
+        loadingText={t('mediaLibrary.preview.loadingImage')}
         onNaturalSize={setNatural}
       />
     ) : kind === 'video' ? (
@@ -143,7 +146,7 @@ export default function MediaPreviewDialog({
         src={videoUrl}
         controls
         autoPlay
-        loadingText="正在加载视频…"
+        loadingText={t('mediaLibrary.preview.loadingVideo')}
         onDuration={setMediaDuration}
       />
     ) : kind === 'audio' ? (
@@ -164,7 +167,7 @@ export default function MediaPreviewDialog({
             />
           </div>
         )
-        : <span className="ml-preview-loading">正在加载音频…</span>
+        : <span className="ml-preview-loading">{t('mediaLibrary.preview.loadingAudio')}</span>
     ) : null
   )
 
@@ -172,11 +175,11 @@ export default function MediaPreviewDialog({
     <Dialog
       title={(
         <span className="ml-preview-title">
-          <span>素材预览</span>
+          <span>{t('mediaLibrary.preview.title')}</span>
           <span className="ml-preview-sub">{displayName || fileName}</span>
         </span>
       )}
-      ariaLabel="素材预览窗口"
+      ariaLabel={t('mediaLibrary.preview.aria')}
       maskClosable
       onClose={onClose}
       style={{ width: 900, height: 700, maxWidth: 'calc(100vw - 32px)', maxHeight: 'calc(100vh - 32px)' }}
@@ -187,41 +190,41 @@ export default function MediaPreviewDialog({
           <div className="ml-preview-tools">
             {kind === 'image' && fallbackVisible === false && (
               <>
-                <button className="ml-btn" onClick={() => setZoom('fit')}>适应窗口</button>
+                <button className="ml-btn" onClick={() => setZoom('fit')}>{t('mediaLibrary.preview.fit')}</button>
                 <button
                   className="ml-btn"
                   disabled={original.loading}
-                  title="从主进程读取原始图片（不走列表缩略图；单张最大 30MB）"
+                  title={t('mediaLibrary.preview.originalTitle')}
                   onClick={() => {
                     original.load()
                     setZoom(1)
                   }}
                 >
                   {original.loading
-                    ? '正在加载原图…'
+                    ? t('mediaLibrary.preview.loadingOriginal')
                     : original.error
-                      ? '重试查看原图'
+                      ? t('mediaLibrary.preview.retryOriginal')
                       : original.src
-                        ? '原图已加载'
-                        : '查看原图'}
+                        ? t('mediaLibrary.preview.originalLoaded')
+                        : t('mediaLibrary.preview.viewOriginal')}
                 </button>
-                <button className="ml-btn" onClick={() => setZoom((z) => (z === 'fit' ? 1.25 : Math.min(4, z * 1.25)))}>放大</button>
-                <button className="ml-btn" onClick={() => setZoom((z) => (z === 'fit' ? 0.8 : Math.max(0.2, z / 1.25)))}>缩小</button>
-                <span className="ml-preview-zoom">{zoom === 'fit' ? '适应窗口' : `${Math.round(zoom * 100)}%`}</span>
+                <button className="ml-btn" onClick={() => setZoom((z) => (z === 'fit' ? 1.25 : Math.min(4, z * 1.25)))}>{t('mediaLibrary.preview.zoomIn')}</button>
+                <button className="ml-btn" onClick={() => setZoom((z) => (z === 'fit' ? 0.8 : Math.max(0.2, z / 1.25)))}>{t('mediaLibrary.preview.zoomOut')}</button>
+                <span className="ml-preview-zoom">{zoom === 'fit' ? t('mediaLibrary.preview.fit') : `${Math.round(zoom * 100)}%`}</span>
               </>
             )}
           </div>
           <div className="ml-preview-meta">
             <span>{sizeText}</span>
-            {(kind === 'video' || kind === 'audio') && <span>时长 {durationText(mediaDuration)}</span>}
+            {(kind === 'video' || kind === 'audio') && <span>{t('mediaLibrary.preview.duration', { duration: durationText(mediaDuration) })}</span>}
             <span className="ml-ellipsis" title={fileName}>{fileName}</span>
           </div>
           <div className="ml-preview-actions">
             <button className="ml-btn" disabled={busy} onClick={onOpenLocation}>
-              <Icon name="folder" size={14} />打开文件位置
+              <Icon name="folder" size={14} />{t('mediaLibrary.common.openLocation')}
             </button>
             <button className="ml-btn" disabled={busy || !exists} onClick={onExport}>
-              <Icon name="delivery" size={14} />导出文件
+              <Icon name="delivery" size={14} />{t('mediaLibrary.common.exportFile')}
             </button>
           </div>
         </div>
@@ -262,22 +265,22 @@ export default function MediaPreviewDialog({
           ? (
             <div className="ml-preview-fallback">
               <div className="ml-preview-fallback-title">{fallbackText}</div>
-              {loadError && exists && <div className="ml-preview-fallback-note">错误：{loadError}</div>}
-              {!exists && <div className="ml-preview-fallback-note">请回到详情抽屉使用「重新定位」找回文件。</div>}
+              {loadError && exists && <div className="ml-preview-fallback-note">{t('mediaLibrary.preview.error', { error: loadError })}</div>}
+              {!exists && <div className="ml-preview-fallback-note">{t('mediaLibrary.preview.relinkHint')}</div>}
               <div className="ml-preview-fallback-actions">
-                <button className="ml-btn" disabled={busy} onClick={onOpenLocation}>打开文件位置</button>
-                <button className="ml-btn" disabled={busy || !exists} onClick={onExport}>导出文件</button>
+                <button className="ml-btn" disabled={busy} onClick={onOpenLocation}>{t('mediaLibrary.common.openLocation')}</button>
+                <button className="ml-btn" disabled={busy || !exists} onClick={onExport}>{t('mediaLibrary.common.exportFile')}</button>
                 {kind === 'image' && exists && (
                   <button
                     className="ml-btn"
                     disabled={original.loading}
-                    title="缩略图读取失败时仍可尝试按原图读取（单张最大 30MB）"
+                    title={t('mediaLibrary.preview.originalFallbackTitle')}
                     onClick={() => {
                       original.load()
                       setZoom('fit')
                     }}
                   >
-                    {original.loading ? '正在加载原图…' : '查看原图'}
+                    {original.loading ? t('mediaLibrary.preview.loadingOriginal') : t('mediaLibrary.preview.viewOriginal')}
                   </button>
                 )}
               </div>
@@ -286,7 +289,7 @@ export default function MediaPreviewDialog({
           : stage}
         {original.error && (
           <div className="ml-preview-original-error" role="alert">
-            原图加载失败：{original.error}
+            {t('mediaLibrary.preview.originalLoadFailed', { error: original.error })}
           </div>
         )}
       </div>

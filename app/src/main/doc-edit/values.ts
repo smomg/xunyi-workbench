@@ -14,6 +14,7 @@ import { editFieldOf, requiredFieldsOf, type EditField } from '../../shared/doc-
 import { sha256Text } from '../project/hash.ts'
 import type { CategoryMeta, DbRow } from './meta.ts'
 import { badField, badValue, fieldRequired } from './errors.ts'
+import { fieldLabel } from '../doc-query/labels.ts'
 
 /** 列表文本列：界面用「、」分隔，库里存 JSON 数组 */
 const LIST_SEP = /[、,，;；]/
@@ -81,8 +82,7 @@ export function assertRequired(
   for (const key of requiredFieldsOf(meta.category)) {
     if (!isEmpty(merged[key])) continue
     if (before && isEmpty(before[key])) continue
-    const field = editFieldOf(meta.category, key)
-    throw fieldRequired(meta.label, key, field?.label ?? key)
+    throw fieldRequired(meta.label, key, fieldLabel(meta.category, key))
   }
 }
 

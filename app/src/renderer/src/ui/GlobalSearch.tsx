@@ -7,8 +7,8 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
-  SEARCH_EMPTY_TEXT,
   flattenSearchGroups,
   moveSearchHighlight,
   shouldRunSearch,
@@ -48,8 +48,9 @@ export default function GlobalSearch({
   onKeywordChange,
   onSelect,
   onClose,
-  placeholder = '搜索项目名 / 资料名 / 镜头号 / 素材文件名',
+  placeholder,
 }: GlobalSearchProps): React.JSX.Element | null {
+  const { t, i18n } = useTranslation()
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const flat = useMemo(() => flattenSearchGroups(groups), [groups])
@@ -108,14 +109,14 @@ export default function GlobalSearch({
       role="presentation"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}
     >
-      <div className="ui-search" role="dialog" aria-modal="true" aria-label="全局搜索">
+      <div className="ui-search" role="dialog" aria-modal="true" aria-label={t('shell.search.dialogAria')}>
         <div className="ui-search-head">
           <input
             ref={inputRef}
             className="ui-search-input"
             value={keyword}
-            placeholder={placeholder}
-            aria-label="全局搜索关键词"
+            placeholder={placeholder ?? t('shell.search.placeholder')}
+            aria-label={t('shell.search.inputAria')}
             role="combobox"
             aria-expanded={flat.length > 0}
             aria-controls="ui-search-results"
@@ -123,22 +124,27 @@ export default function GlobalSearch({
             onChange={(e) => onKeywordChange(e.target.value)}
             onKeyDown={onKeyDown}
           />
-          <button type="button" className="ui-search-close" aria-label="关闭搜索" onClick={onClose}>退出</button>
+          <button type="button" className="ui-search-close" aria-label={t('shell.search.closeAria')} onClick={onClose}>{t('shell.search.close')}</button>
         </div>
 
         <div className="ui-search-body" id="ui-search-results" role="listbox" ref={listRef}>
-          {!typed && <div className="ui-search-hint">输入关键词开始搜索：项目、资料、镜头号、素材、任务。</div>}
-          {typed && loading && <div className="ui-search-hint">正在搜索…</div>}
+          {!typed && <div className="ui-search-hint">{t('shell.search.hint')}</div>}
+          {typed && loading && <div className="ui-search-hint">{t('shell.search.searching')}</div>}
           {typed && error && <div className="ui-search-error" role="alert">{error}</div>}
           {empty && (
             <div className="ui-search-empty">
-              <div className="ui-search-empty-title">{SEARCH_EMPTY_TEXT}</div>
-              <div className="ui-search-empty-desc">换个关键词，或检查项目是否已登记。</div>
+              <div className="ui-search-empty-title">{t('shell.search.emptyTitle')}</div>
+              <div className="ui-search-empty-desc">{t('shell.search.emptyDesc')}</div>
             </div>
           )}
           {typed && !loading && !error && groups.map((group) => (
             <section key={group.type} className="ui-search-group">
-              <div className="ui-search-group-label">{group.label}（{group.items.length}）</div>
+              <div className="ui-search-group-label">
+                {t('shell.search.groupCount', {
+                  label: i18n.exists(`shell.search.group.${group.type}`) ? t(`shell.search.group.${group.type}`) : group.label,
+                  count: group.items.length,
+                })}
+              </div>
               {group.items.map((item) => {
                 const index = flat.indexOf(item)
                 return (
@@ -164,8 +170,8 @@ export default function GlobalSearch({
         </div>
 
         <div className="ui-search-foot">
-            <span>↑↓ 选择 · 回车打开 · 退出关闭</span>
-          {truncated && <span className="ui-search-truncated">结果过多，仅显示前 {flat.length} 条</span>}
+            <span>{t('shell.search.shortcuts')}</span>
+          {truncated && <span className="ui-search-truncated">{t('shell.search.truncated', { count: flat.length })}</span>}
         </div>
       </div>
     </div>

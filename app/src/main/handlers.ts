@@ -18,6 +18,7 @@ import { logOpenDiagnostics } from './project/diagnostics.ts'
 import { projectLogInfo } from './project/project-log.ts'
 import { logWarn } from './settings/log.ts'
 import { releaseAllProjectLocks } from './project/project-lock.ts'
+import mainI18n from './i18n.ts'
 import {
   closeAllSessions,
   llmApi,
@@ -198,9 +199,9 @@ export const commandHandlers: CmdHandlers = {
   'registry.pickCover': async (req) => {
     if (!filePicker) return { canceled: true as const }
     const paths = await filePicker({
-      title: req?.title ?? '选择项目封面',
+      title: req?.title ?? mainI18n.t('mainApi.handlers.pickCoverTitle'),
       multi: false,
-      filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+      filters: [{ name: mainI18n.t('mainApi.handlers.filters.images'), extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
     })
     const path = paths[0]
     return path ? { canceled: false as const, path } : { canceled: true as const }
@@ -245,11 +246,11 @@ export const commandHandlers: CmdHandlers = {
   'logs.export': async (req) => {
     let target = req.targetPath?.trim()
     if (!target) {
-      if (!saveFilePicker) throw new Error('当前环境没有保存对话框，无法导出诊断包')
+      if (!saveFilePicker) throw new Error(mainI18n.t('mainApi.handlers.errors.noSaveDialogDiagnostics'))
       target = await saveFilePicker({
-        title: '导出诊断包',
+        title: mainI18n.t('mainApi.handlers.titles.exportDiagnostics'),
         defaultPath: defaultDiagnosticsFileName(),
-        filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }],
+        filters: [{ name: mainI18n.t('mainApi.handlers.filters.zip'), extensions: ['zip'] }],
       }) ?? undefined
       if (!target) return { path: null }
     }
@@ -259,7 +260,7 @@ export const commandHandlers: CmdHandlers = {
   // ---------- 资料导入（新基线 v1） ----------
   'docImport.pickPreview': async (req) => {
     if (!filePicker) return { canceled: true }
-    const paths = await filePicker({ title: req.title ?? '导入标准资料', multi: false })
+    const paths = await filePicker({ title: req.title ?? mainI18n.t('mainApi.handlers.titles.importStandardDocs'), multi: false })
     const filePath = paths[0]
     if (!filePath) return { canceled: true }
     const r = await docImportApi.preview({ root: req.root, filePath })
@@ -270,10 +271,10 @@ export const commandHandlers: CmdHandlers = {
   'docImport.pickFiles': async (req) => {
     if (!filePicker) return { canceled: true }
     const filePaths = await filePicker({
-      title: req.title ?? '导入资料（可多选）',
+      title: req.title ?? mainI18n.t('mainApi.handlers.titles.importDocs'),
       multi: true,
       filters: [{
-        name: '资料文件',
+        name: mainI18n.t('mainApi.handlers.filters.documents'),
         extensions: ['md', 'markdown', 'txt', 'json', 'csv', 'xlsx', 'xls'],
       }],
     })
@@ -282,39 +283,43 @@ export const commandHandlers: CmdHandlers = {
   },
   'docImport.commit': (req) => docImportApi.commit(req),
   'docImport.exportExcel': async (req) => {
-    if (!saveFilePicker) throw new Error('当前环境没有保存对话框，无法导出 Excel')
+    if (!saveFilePicker) throw new Error(mainI18n.t('mainApi.handlers.errors.noSaveDialogExcel'))
     const target = await saveFilePicker({
-      title: req.mode === 'template' ? '导出 Excel 模板' : '导出当前资料',
-      defaultPath: req.mode === 'template' ? '标准资料模板.xlsx' : '当前资料.xlsx',
-      filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }],
+      title: req.mode === 'template'
+        ? mainI18n.t('mainApi.handlers.titles.exportExcelTemplate')
+        : mainI18n.t('mainApi.handlers.titles.exportCurrentDocs'),
+      defaultPath: req.mode === 'template'
+        ? mainI18n.t('mainApi.handlers.defaultNames.templateXlsx')
+        : mainI18n.t('mainApi.handlers.defaultNames.currentDocsXlsx'),
+      filters: [{ name: mainI18n.t('mainApi.handlers.filters.excel'), extensions: ['xlsx'] }],
     })
     if (!target) return { path: null }
     return docImportApi.exportExcel({ root: req.root, mode: req.mode, filePath: target })
   },
   // 标准资料模板（E14-A 10/11/12）：保存框在 main，写文件在 api
   'guide.saveTemplate': async (req) => {
-    if (!saveFilePicker) throw new Error('当前环境没有保存对话框，无法保存模板')
+    if (!saveFilePicker) throw new Error(mainI18n.t('mainApi.handlers.errors.noSaveDialogTemplate'))
     const name = req.kind === 'md'
-      ? '标准资料模板.md'
+      ? mainI18n.t('mainApi.handlers.defaultNames.templateMd')
       : req.kind === 'json'
-        ? '标准资料模板.json'
-        : '标准资料模板.xlsx'
+        ? mainI18n.t('mainApi.handlers.defaultNames.templateJson')
+        : mainI18n.t('mainApi.handlers.defaultNames.templateXlsx')
     const filters = req.kind === 'md'
-      ? [{ name: 'Markdown 文件', extensions: ['md'] }]
+      ? [{ name: mainI18n.t('mainApi.handlers.filters.markdown'), extensions: ['md'] }]
       : req.kind === 'json'
-        ? [{ name: 'JSON 文件', extensions: ['json'] }]
-        : [{ name: 'Excel 工作簿', extensions: ['xlsx'] }]
-    const target = await saveFilePicker({ title: '保存标准资料模板', defaultPath: name, filters })
+        ? [{ name: mainI18n.t('mainApi.handlers.filters.json'), extensions: ['json'] }]
+        : [{ name: mainI18n.t('mainApi.handlers.filters.excel'), extensions: ['xlsx'] }]
+    const target = await saveFilePicker({ title: mainI18n.t('mainApi.handlers.titles.saveTemplate'), defaultPath: name, filters })
     if (!target) return { path: null }
     return guideApi.saveTemplate({ root: req.root, kind: req.kind, filePath: target })
   },
   // 规范包（README + 01/02/03）：一次下载，把解压后的文件与剧本一起给 AI
   'guide.savePackage': async (req) => {
-    if (!saveFilePicker) throw new Error('当前环境没有保存对话框，无法下载规范包')
+    if (!saveFilePicker) throw new Error(mainI18n.t('mainApi.handlers.errors.noSaveDialogPackage'))
     const target = await saveFilePicker({
-      title: '下载规范包',
-      defaultPath: '规范包.zip',
-      filters: [{ name: 'ZIP 压缩包', extensions: ['zip'] }],
+      title: mainI18n.t('mainApi.handlers.titles.downloadPackage'),
+      defaultPath: mainI18n.t('mainApi.handlers.defaultNames.packageZip'),
+      filters: [{ name: mainI18n.t('mainApi.handlers.filters.zip'), extensions: ['zip'] }],
     })
     if (!target) return { path: null }
     return guideApi.savePackage({ root: req.root, filePath: target })
@@ -344,9 +349,9 @@ export const commandHandlers: CmdHandlers = {
     }
     if (!filePicker) return { canceled: true }
     const files = await filePicker({
-      title: '导入图片（可多选）',
+      title: mainI18n.t('mainApi.handlers.titles.importImages'),
       multi: true,
-      filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+      filters: [{ name: mainI18n.t('mainApi.handlers.filters.images'), extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
     })
     if (files.length === 0) return { canceled: true }
     const r = await assetApi.importImages({
@@ -373,9 +378,9 @@ export const commandHandlers: CmdHandlers = {
   'voice.import': async (req) => {
     if (!filePicker) return { canceled: true }
     const files = await filePicker({
-      title: '选择音色参考音频',
+      title: mainI18n.t('mainApi.handlers.titles.pickVoiceReference'),
       multi: false,
-      filters: [{ name: '音频', extensions: ['wav', 'mp3', 'm4a'] }],
+      filters: [{ name: mainI18n.t('mainApi.handlers.filters.audio'), extensions: ['wav', 'mp3', 'm4a'] }],
     })
     const file = files[0]
     if (!file) return { canceled: true }
@@ -425,9 +430,9 @@ export const commandHandlers: CmdHandlers = {
     if (files.length === 0) {
       if (!filePicker) return { canceled: true }
       files = await filePicker({
-        title: '选择镜头参考素材（不进入资产库）',
+        title: mainI18n.t('mainApi.handlers.titles.pickShotTempRefs'),
         multi: true,
-        filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+        filters: [{ name: mainI18n.t('mainApi.handlers.filters.images'), extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
       })
       if (files.length === 0) return { canceled: true }
     }
@@ -443,12 +448,12 @@ export const commandHandlers: CmdHandlers = {
   'workbench.importPreview': async (req) => {
     let paths = req.filePaths ?? []
     if (paths.length === 0) {
-      if (!filePicker) throw new Error('当前环境没有文件选择对话框，无法导入分镜')
+      if (!filePicker) throw new Error(mainI18n.t('mainApi.handlers.errors.noFileDialogStoryboard'))
       paths = await filePicker({
-        title: '导入分镜（可多选）',
+        title: mainI18n.t('mainApi.handlers.titles.importStoryboard'),
         multi: true,
         filters: [
-          { name: '分镜文件', extensions: ['md', 'txt', 'json', 'csv', 'xlsx', 'xls'] },
+          { name: mainI18n.t('mainApi.handlers.filters.storyboard'), extensions: ['md', 'txt', 'json', 'csv', 'xlsx', 'xls'] },
         ],
       })
     }
@@ -475,9 +480,9 @@ export const commandHandlers: CmdHandlers = {
     if (files.length === 0) {
       if (!filePicker) return { canceled: true }
       files = await filePicker({
-        title: '导入外部视频（可多选）',
+        title: mainI18n.t('mainApi.handlers.titles.importExternalVideos'),
         multi: true,
-        filters: [{ name: '视频', extensions: ['mp4', 'mov'] }],
+        filters: [{ name: mainI18n.t('mainApi.handlers.filters.video'), extensions: ['mp4', 'mov'] }],
       })
       if (files.length === 0) return { canceled: true }
     }
@@ -506,10 +511,10 @@ export const commandHandlers: CmdHandlers = {
     if (files.length === 0) {
       if (!filePicker) return { imported: 0, skipped: 0, rejected: [], files: [], results: [], canceled: true }
       files = await filePicker({
-        title: '导入素材',
+        title: mainI18n.t('mainApi.handlers.titles.importMaterials'),
         multi: true,
         filters: [
-          { name: '素材文件', extensions: ['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mov', 'webm', 'mp3', 'wav', 'm4a', 'aac', 'txt', 'md', 'json'] },
+          { name: mainI18n.t('mainApi.handlers.filters.materials'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mov', 'webm', 'mp3', 'wav', 'm4a', 'aac', 'txt', 'md', 'json'] },
         ],
       })
       if (files.length === 0) return { imported: 0, skipped: 0, rejected: [], files: [], results: [], canceled: true }
@@ -527,10 +532,10 @@ export const commandHandlers: CmdHandlers = {
   'mediaLibrary.pickFiles': async (req) => {
     if (!filePicker) return { canceled: true, unsupported: true, files: [] }
     const files = await filePicker({
-      title: req?.title ?? '选择素材文件',
+      title: req?.title ?? mainI18n.t('mainApi.handlers.titles.pickMaterials'),
       multi: req?.multi !== false,
       filters: [
-        { name: '素材文件', extensions: ['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mov', 'webm', 'mp3', 'wav', 'm4a', 'aac', 'txt', 'md', 'json'] },
+        { name: mainI18n.t('mainApi.handlers.filters.materials'), extensions: ['png', 'jpg', 'jpeg', 'webp', 'mp4', 'mov', 'webm', 'mp3', 'wav', 'm4a', 'aac', 'txt', 'md', 'json'] },
       ],
     })
     return { canceled: files.length === 0, files }
@@ -544,10 +549,10 @@ export const commandHandlers: CmdHandlers = {
           canceled: true,
           exported: [],
           failed: [],
-          error: '当前环境不支持选择导出目录，请在桌面版导出',
+          error: mainI18n.t('mainApi.handlers.errors.exportDirUnsupported'),
         }
       }
-      targetDir = (await directoryPicker({ title: '导出素材到文件夹' })) ?? ''
+      targetDir = (await directoryPicker({ title: mainI18n.t('mainApi.handlers.titles.exportMaterials') })) ?? ''
       if (!targetDir) return { ok: false, canceled: true, exported: [], failed: [] }
     }
     return mediaLibraryApi.exportFiles({
@@ -565,10 +570,10 @@ export const commandHandlers: CmdHandlers = {
           canceled: true,
           exported: [],
           failed: [],
-          error: '当前环境不支持选择导出目录，请在桌面版导出',
+          error: mainI18n.t('mainApi.handlers.errors.exportDirUnsupported'),
         }
       }
-      targetDir = (await directoryPicker({ title: '批量导出素材到文件夹' })) ?? ''
+      targetDir = (await directoryPicker({ title: mainI18n.t('mainApi.handlers.titles.exportMaterialsBatch') })) ?? ''
       if (!targetDir) return { ok: false, canceled: true, exported: [], failed: [] }
     }
     return mediaLibraryApi.exportBatch({ groups: req.groups, targetDir })

@@ -25,6 +25,7 @@ import { createMediaVersion } from './media-version.ts'
 import { withTransaction } from '../db/change-log.ts'
 import { resolveMediaFile, type MediaFileIdentity } from '../domain/media-file-identity.ts'
 import { isRegisteredViewKind } from '../../shared/view-kind.ts'
+import mainI18n from '../i18n.ts'
 
 export class MediaResultError extends Error {
   readonly code: string
@@ -42,11 +43,16 @@ const ASSET_TABLES: Record<AssetType, string> = {
   shot: 'doc_shot',
 }
 
-const ASSET_LABEL: Record<AssetType, string> = {
-  character: '角色',
-  scene: '场景',
-  prop: '道具',
-  shot: '镜头',
+const ASSET_LABEL_KEY: Record<AssetType, string> = {
+  character: 'mainProjectMedia.assetTypes.character',
+  scene: 'mainProjectMedia.assetTypes.scene',
+  prop: 'mainProjectMedia.assetTypes.prop',
+  shot: 'mainProjectMedia.assetTypes.shot',
+}
+
+function assetLabelOf(assetType: AssetType): string {
+  const key = ASSET_LABEL_KEY[assetType] as string | undefined
+  return key ? (mainI18n.t(key as never) as string) : String(assetType)
 }
 
 export interface SaveResultInput {
@@ -86,21 +92,34 @@ function readResult(db: DatabaseSync, resultBizId: string): ResultRow {
        WHERE r.biz_id = ?`,
     )
     .get(resultBizId) as ResultRow | undefined
-  if (!row) throw new MediaResultError('resultNotFound', `没有这条任务结果：${resultBizId}`)
+  if (!row) {
+    throw new MediaResultError(
+      'resultNotFound',
+      mainI18n.t('mainProjectMedia.result.notFound', { id: resultBizId }),
+    )
+  }
   return row
 }
 
 /** 资产主体必须存在（校验第 1 项：当前资产是否存在） */
 function assertAssetExists(db: DatabaseSync, assetType: AssetType, assetBizId: string): void {
   const table = ASSET_TABLES[assetType]
-  if (!table) throw new MediaResultError('badAssetType', `未知的资产类型：${assetType}`)
+  if (!table) {
+    throw new MediaResultError(
+      'badAssetType',
+      mainI18n.t('mainProjectMedia.common.unknownAssetType', { type: assetType }),
+    )
+  }
   const row = db.prepare(`SELECT 1 AS hit FROM ${table} WHERE biz_id = ?`).get(assetBizId) as
     | { hit?: number }
     | undefined
   if (row?.hit !== 1) {
     throw new MediaResultError(
       'assetNotFound',
-      `没有这个${ASSET_LABEL[assetType]}：${assetBizId}`,
+      mainI18n.t('mainProjectMedia.result.assetNotFound', {
+        label: assetLabelOf(assetType),
+        id: assetBizId,
+      }),
     )
   }
 }
@@ -118,7 +137,10 @@ function checkResultFile(db: DatabaseSync, root: string, result: ResultRow): Che
   if (result.file_status !== 'downloaded') {
     throw new MediaResultError(
       'resultNotDownloaded',
-      `结果 ${result.biz_id} 的文件状态是 ${result.file_status}，只有已下载的结果能保存`,
+      mainI18n.t('mainProjectMedia.result.notDownloadedStatus', {
+        id: result.biz_id,
+        status: result.file_status,
+      }),
     )
   }
 
@@ -127,7 +149,10 @@ function checkResultFile(db: DatabaseSync, root: string, result: ResultRow): Che
   const linkedFileBizId = String(result.media_file_biz_id ?? '').trim()
   const linkedRelPath = String(result.local_path ?? '').trim()
   if (!linkedFileBizId && !linkedRelPath) {
-    throw new MediaResultError('resultNotDownloaded', `结果 ${result.biz_id} 还没有落盘（local_path 为空）`)
+    throw new MediaResultError(
+      'resultNotDownloaded',
+      mainI18n.t('mainProjectMedia.result.notDownloadedNoPath', { id: result.biz_id }),
+    )
   }
 
   const resolved = resolveMediaFile(db, {
@@ -139,38 +164,61 @@ function checkResultFile(db: DatabaseSync, root: string, result: ResultRow): Che
   if (!file) {
     throw new MediaResultError(
       'fileNotRegistered',
-      `结果文件没有登记到素材库：${linkedFileBizId || linkedRelPath}`,
+      mainI18n.t('mainProjectMedia.result.fileNotRegistered', {
+        ref: linkedFileBizId || linkedRelPath,
+      }),
     )
   }
   const relPath = String(file.relPath)
   if (file.lifecycle !== 'active') {
     throw new MediaResultError(
       'fileDeleted',
-      `结果文件已逻辑删除（lifecycle=${file.lifecycle}），不能保存为候选：${relPath}`,
+      mainI18n.t('mainProjectMedia.result.fileDeleted', {
+        lifecycle: file.lifecycle,
+        path: relPath,
+      }),
     )
   }
 
   const absPath = abs(root, relPath)
   if (!existsSync(absPath)) {
-    throw new MediaResultError('fileMissing', `结果文件在磁盘上找不到：${relPath}`)
+    throw new MediaResultError(
+      'fileMissing',
+      mainI18n.t('mainProjectMedia.result.fileMissing', { path: relPath }),
+    )
   }
   const size = statSync(absPath).size
-  if (size <= 0) throw new MediaResultError('fileInvalid', `结果文件是空的：${relPath}`)
+  if (size <= 0) {
+    throw new MediaResultError(
+      'fileInvalid',
+      mainI18n.t('mainProjectMedia.result.fileEmpty', { path: relPath }),
+    )
+  }
   if (size !== Number(file.size)) {
     throw new MediaResultError(
       'fileInvalid',
-      `结果文件大小与登记不一致（磁盘 ${size} / 登记 ${file.size}）：${relPath}`,
+      mainI18n.t('mainProjectMedia.result.fileSizeMismatch', {
+        size,
+        expected: file.size,
+        path: relPath,
+      }),
     )
   }
   const sha256 = sha256Buffer(readFileSync(absPath))
   if (sha256 !== file.sha256) {
-    throw new MediaResultError('fileInvalid', `结果文件内容与登记哈希不一致：${relPath}`)
+    throw new MediaResultError(
+      'fileInvalid',
+      mainI18n.t('mainProjectMedia.result.fileHashMismatch', { path: relPath }),
+    )
   }
 
   const isVideo = String(file.mime).startsWith('video/')
   const isImage = String(file.mime).startsWith('image/')
   if (!isImage && !isVideo) {
-    throw new MediaResultError('fileInvalid', `结果文件不是图片/视频（${file.mime}）：${relPath}`)
+    throw new MediaResultError(
+      'fileInvalid',
+      mainI18n.t('mainProjectMedia.result.fileNotMedia', { mime: file.mime, path: relPath }),
+    )
   }
   return { file, relPath }
 }
@@ -211,7 +259,10 @@ function resolveSaveViewKind(
     if (!isViewAssetType(assetType) || !isRegisteredViewKind(explicit, assetType)) {
       throw new MediaResultError(
         'badViewKind',
-        `${ASSET_LABEL[assetType] ?? assetType}没有这个用途/视图：${explicit}（R-032 只认注册表里的视图）`,
+        mainI18n.t('mainProjectMedia.result.badViewKind', {
+          label: assetLabelOf(assetType),
+          view: explicit,
+        }),
       )
     }
     return explicit
@@ -322,13 +373,19 @@ export function saveResult(
   root: string,
   input: SaveResultInput,
 ): MediaSaveResult {
-  if (!String(root ?? '').trim()) throw new MediaResultError('badRoot', '工程路径不能为空')
+  if (!String(root ?? '').trim()) {
+    throw new MediaResultError('badRoot', mainI18n.t('mainProjectMedia.common.rootRequired'))
+  }
 
   const resultBizId = String(input.resultBizId ?? '').trim()
-  if (!resultBizId) throw new MediaResultError('badResult', 'resultBizId 不能为空')
+  if (!resultBizId) {
+    throw new MediaResultError('badResult', mainI18n.t('mainProjectMedia.result.resultIdRequired'))
+  }
 
   const assetBizId = String(input.assetBizId ?? '').trim()
-  if (!assetBizId) throw new MediaResultError('badAsset', 'assetBizId 不能为空')
+  if (!assetBizId) {
+    throw new MediaResultError('badAsset', mainI18n.t('mainProjectMedia.result.assetIdRequired'))
+  }
 
   const result = readResult(db, resultBizId)
   assertAssetExists(db, input.assetType, assetBizId)
@@ -336,7 +393,10 @@ export function saveResult(
 
   // 保存 = 确认「这条结果对应这个文件」：结果行还没有文件身份时补写（迁移 49 之前的旧行）
   if (!String(result.media_file_biz_id ?? '').trim()) {
-    withTransaction(db, { actor: 'system', note: '结果关联媒体文件身份' }, (tx) => {
+    withTransaction(db, {
+      actor: 'system',
+      note: mainI18n.t('mainProjectMedia.result.relinkNote'),
+    }, (tx) => {
       db.prepare(`UPDATE doc_job_result SET media_file_biz_id = ? WHERE id = ?`)
         .run(file.bizId, result.id)
       tx.record({
@@ -345,7 +405,7 @@ export function saveResult(
         entityId: result.id,
         before: { media_file_biz_id: null, local_path: result.local_path },
         after: { media_file_biz_id: file.bizId, local_path: result.local_path, rel_path: relPath },
-        note: `保存结果 ${resultBizId} 时补写文件身份`,
+        note: mainI18n.t('mainProjectMedia.result.relinkRecordNote', { id: resultBizId }),
       })
     })
     result.media_file_biz_id = file.bizId
@@ -371,7 +431,10 @@ export function saveResult(
   }
 
   let created = { versionBizId: '', versionNo: 0 }
-  withTransaction(db, { actor: 'user', note: '保存生成结果为候选' }, (tx) => {
+  withTransaction(db, {
+    actor: 'user',
+    note: mainI18n.t('mainProjectMedia.result.saveCandidateNote'),
+  }, (tx) => {
     created = createMediaVersion(db, {
       mediaFileBizId: file.bizId,
       assetType: input.assetType,
@@ -397,7 +460,7 @@ export function saveResult(
         review_status: reviewStatus,
         result_biz_id: resultBizId,
       },
-      note: `保存结果 ${resultBizId} 为候选（R-026，未自动采用）`,
+      note: mainI18n.t('mainProjectMedia.result.saveRecordNote', { id: resultBizId }),
     })
   })
 

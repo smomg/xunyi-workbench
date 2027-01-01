@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type {
   AssetType,
   MediaLibraryBizStatus,
@@ -26,12 +27,7 @@ import type {
   MediaLibraryType,
   ProjectListItem,
 } from '@shared/ipc-contract'
-import {
-  MEDIA_FILE_STATUS_LABEL,
-  MEDIA_LIFECYCLE_LABEL,
-  type MediaFileStatus,
-  type MediaLifecycle,
-} from '@shared/status'
+import type { MediaFileStatus, MediaLifecycle } from '@shared/status'
 import PageTitleBar from './PageTitleBar'
 import { Icon } from './icons'
 import {
@@ -48,6 +44,7 @@ import {
 } from './ui'
 import { copyText } from './clipboard'
 import { useUnsavedChanges } from './unsaved'
+import i18n from './i18n'
 import { useAppState } from './state/app-state'
 import MediaPreviewDialog from './MediaPreviewDialog'
 import { useProject } from './project-context'
@@ -75,89 +72,82 @@ const SIDE_MAX = 280
 const DRAWER_MIN = 360
 const DRAWER_MAX = 640
 
-const TYPE_LABEL: Record<MediaLibraryType, string> = {
-  image: '图片',
-  video: '视频',
-  audio: '音频',
-  other: '其他',
-}
-
-const TYPE_FILTERS: { value: 'all' | MediaLibraryType; label: string }[] = [
-  { value: 'all', label: '全部类型' },
-  { value: 'image', label: '图片' },
-  { value: 'video', label: '视频' },
-  { value: 'audio', label: '音频' },
-  { value: 'other', label: '其他' },
+const TYPE_FILTERS: { value: 'all' | MediaLibraryType; labelKey: string }[] = [
+  { value: 'all', labelKey: 'mediaLibrary.filters.typeAll' },
+  { value: 'image', labelKey: 'mediaLibrary.types.image' },
+  { value: 'video', labelKey: 'mediaLibrary.types.video' },
+  { value: 'audio', labelKey: 'mediaLibrary.types.audio' },
+  { value: 'other', labelKey: 'mediaLibrary.types.other' },
 ]
 
 /** §8.5：候选 / 已采用 / 未关联是业务关系状态；文件缺失 / 文件异常是文件状态。 */
 type StatusFilter = 'all' | MediaLibraryBizStatus | 'file_missing' | 'file_invalid'
-const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
-  { value: 'all', label: '全部状态' },
-  { value: 'candidate', label: '候选' },
-  { value: 'adopted', label: '已采用' },
-  { value: 'unlinked', label: '未关联' },
-  { value: 'file_missing', label: '文件缺失' },
-  { value: 'file_invalid', label: '文件异常' },
+const STATUS_FILTERS: { value: StatusFilter; labelKey: string }[] = [
+  { value: 'all', labelKey: 'mediaLibrary.filters.statusAll' },
+  { value: 'candidate', labelKey: 'mediaLibrary.bizStatus.candidate' },
+  { value: 'adopted', labelKey: 'mediaLibrary.bizStatus.adopted' },
+  { value: 'unlinked', labelKey: 'mediaLibrary.bizStatus.unlinked' },
+  { value: 'file_missing', labelKey: 'mediaLibrary.fileStatus.file_missing' },
+  { value: 'file_invalid', labelKey: 'mediaLibrary.filters.statusFileInvalid' },
 ]
 
-const SOURCE_KIND_LABEL: Record<MediaLibrarySourceKind, string> = {
-  imported: '外部导入',
-  generated: 'AI 生成',
-  image_generated: 'AI 图片生成',
-  video_generated: 'AI 视频生成',
-  image_edit: '局部优化',
-  asset_image: '资产图片',
-  shot_image: '镜头图片',
-  video_result: '视频生成结果',
-  other: '其他',
-  unknown: '未知来源',
+const SOURCE_KIND_KEY: Record<MediaLibrarySourceKind, string> = {
+  imported: 'mediaLibrary.sourceKind.imported',
+  generated: 'mediaLibrary.sourceKind.generated',
+  image_generated: 'mediaLibrary.sourceKind.image_generated',
+  video_generated: 'mediaLibrary.sourceKind.video_generated',
+  image_edit: 'mediaLibrary.sourceKind.image_edit',
+  asset_image: 'mediaLibrary.sourceKind.asset_image',
+  shot_image: 'mediaLibrary.sourceKind.shot_image',
+  video_result: 'mediaLibrary.sourceKind.video_result',
+  other: 'mediaLibrary.sourceKind.other',
+  unknown: 'mediaLibrary.sourceKind.unknown',
 }
 
 type SourceFilter = 'all' | MediaLibrarySourceKind
 /** UI-11 §8.7：来源筛选补全（派生自已登记数据；无法确定时显示「未知来源」） */
-const SOURCE_FILTERS: { value: SourceFilter; label: string }[] = [
-  { value: 'all', label: '全部来源' },
-  { value: 'imported', label: SOURCE_KIND_LABEL.imported },
-  { value: 'image_generated', label: SOURCE_KIND_LABEL.image_generated },
-  { value: 'video_generated', label: SOURCE_KIND_LABEL.video_generated },
-  { value: 'generated', label: 'AI 生成（未细分）' },
-  { value: 'image_edit', label: SOURCE_KIND_LABEL.image_edit },
-  { value: 'asset_image', label: SOURCE_KIND_LABEL.asset_image },
-  { value: 'shot_image', label: SOURCE_KIND_LABEL.shot_image },
-  { value: 'video_result', label: SOURCE_KIND_LABEL.video_result },
-  { value: 'other', label: SOURCE_KIND_LABEL.other },
-  { value: 'unknown', label: SOURCE_KIND_LABEL.unknown },
+const SOURCE_FILTERS: { value: SourceFilter; labelKey: string }[] = [
+  { value: 'all', labelKey: 'mediaLibrary.filters.sourceAll' },
+  { value: 'imported', labelKey: SOURCE_KIND_KEY.imported },
+  { value: 'image_generated', labelKey: SOURCE_KIND_KEY.image_generated },
+  { value: 'video_generated', labelKey: SOURCE_KIND_KEY.video_generated },
+  { value: 'generated', labelKey: 'mediaLibrary.filters.sourceUndivided' },
+  { value: 'image_edit', labelKey: SOURCE_KIND_KEY.image_edit },
+  { value: 'asset_image', labelKey: SOURCE_KIND_KEY.asset_image },
+  { value: 'shot_image', labelKey: SOURCE_KIND_KEY.shot_image },
+  { value: 'video_result', labelKey: SOURCE_KIND_KEY.video_result },
+  { value: 'other', labelKey: SOURCE_KIND_KEY.other },
+  { value: 'unknown', labelKey: SOURCE_KIND_KEY.unknown },
 ]
 
 type TimeFilter = 'all' | '24h' | '7d' | '30d'
-const TIME_FILTERS: { value: TimeFilter; label: string; ms?: number }[] = [
-  { value: 'all', label: '全部时间' },
-  { value: '24h', label: '最近 24 小时', ms: 24 * 3600 * 1000 },
-  { value: '7d', label: '最近 7 天', ms: 7 * 24 * 3600 * 1000 },
-  { value: '30d', label: '最近 30 天', ms: 30 * 24 * 3600 * 1000 },
+const TIME_FILTERS: { value: TimeFilter; labelKey: string; ms?: number }[] = [
+  { value: 'all', labelKey: 'mediaLibrary.filters.timeAll' },
+  { value: '24h', labelKey: 'mediaLibrary.filters.time24h', ms: 24 * 3600 * 1000 },
+  { value: '7d', labelKey: 'mediaLibrary.filters.time7d', ms: 7 * 24 * 3600 * 1000 },
+  { value: '30d', labelKey: 'mediaLibrary.filters.time30d', ms: 30 * 24 * 3600 * 1000 },
 ]
 
-const SORT_OPTIONS: { value: MediaLibrarySort; label: string }[] = [
-  { value: 'added_desc', label: '最近添加' },
-  { value: 'added_asc', label: '最早添加' },
-  { value: 'name_asc', label: '名称升序' },
-  { value: 'name_desc', label: '名称降序' },
-  { value: 'size_desc', label: '文件大小从大到小' },
-  { value: 'size_asc', label: '文件大小从小到大' },
+const SORT_OPTIONS: { value: MediaLibrarySort; labelKey: string }[] = [
+  { value: 'added_desc', labelKey: 'mediaLibrary.filters.sortAddedDesc' },
+  { value: 'added_asc', labelKey: 'mediaLibrary.filters.sortAddedAsc' },
+  { value: 'name_asc', labelKey: 'mediaLibrary.filters.sortNameAsc' },
+  { value: 'name_desc', labelKey: 'mediaLibrary.filters.sortNameDesc' },
+  { value: 'size_desc', labelKey: 'mediaLibrary.filters.sortSizeDesc' },
+  { value: 'size_asc', labelKey: 'mediaLibrary.filters.sortSizeAsc' },
 ]
 
-const REF_KIND_LABEL: Record<MediaLibraryRef['kind'], string> = {
-  asset: '资产',
-  shot: '镜头',
-  job: '任务',
-  delivery: '交付',
+const REF_KIND_KEY: Record<MediaLibraryRef['kind'], string> = {
+  asset: 'mediaLibrary.refKinds.asset',
+  shot: 'mediaLibrary.refKinds.shot',
+  job: 'mediaLibrary.refKinds.job',
+  delivery: 'mediaLibrary.refKinds.delivery',
 }
 
-const BIZ_STATUS_LABEL: Record<MediaLibraryBizStatus, string> = {
-  candidate: '候选',
-  adopted: '已采用',
-  unlinked: '未关联',
+const BIZ_STATUS_KEY: Record<MediaLibraryBizStatus, string> = {
+  candidate: 'mediaLibrary.bizStatus.candidate',
+  adopted: 'mediaLibrary.bizStatus.adopted',
+  unlinked: 'mediaLibrary.bizStatus.unlinked',
 }
 
 type ViewMode = 'grid' | 'list'
@@ -300,7 +290,7 @@ function sizeText(bytes: number): string {
 function timeText(ts: number): string {
   if (!ts) return '—'
   try {
-    return new Intl.DateTimeFormat('zh-CN', {
+    return new Intl.DateTimeFormat(i18n.language === 'en-US' ? 'en-US' : 'zh-CN', {
       year: 'numeric', month: '2-digit', day: '2-digit',
       hour: '2-digit', minute: '2-digit', hour12: false,
     }).format(new Date(ts))
@@ -310,7 +300,7 @@ function timeText(ts: number): string {
 }
 
 function durationText(sec: number | null): string {
-  if (!sec || !Number.isFinite(sec) || sec <= 0) return '未知'
+  if (!sec || !Number.isFinite(sec) || sec <= 0) return i18n.t('mediaLibrary.values.unknown')
   const total = Math.round(sec)
   const h = Math.floor(total / 3600)
   const m = Math.floor((total % 3600) / 60)
@@ -322,24 +312,29 @@ function durationText(sec: number | null): string {
 
 function fileStatusText(status: MediaFileStatus): string {
   // UI-11 §17.3：文件异常在页面上显示「文件无法读取」
-  return status === 'file_invalid' ? '文件无法读取' : MEDIA_FILE_STATUS_LABEL[status]
+  if (status === 'file_invalid') return i18n.t('mediaLibrary.fileStatus.file_invalid')
+  return i18n.t(`mediaLibrary.fileStatus.${status}`)
 }
 
 function sourceText(kind: MediaLibrarySourceKind | string): string {
-  const label = SOURCE_KIND_LABEL[kind as MediaLibrarySourceKind]
-  if (label) return label
+  const key = SOURCE_KIND_KEY[kind as MediaLibrarySourceKind]
+  if (key) return i18n.t(key)
   // §8.7：无法确定来源时显示「未知来源」，不自行推断
-  return kind ? String(kind) : '未知来源'
+  return kind ? String(kind) : i18n.t('mediaLibrary.sourceKind.unknown')
 }
 
 function typeInitial(type: MediaLibraryType): string {
-  return type === 'image' ? '图' : type === 'video' ? '视' : type === 'audio' ? '音' : '文'
+  return i18n.t(`mediaLibrary.typeInitials.${type}`)
+}
+
+function typeText(type: MediaLibraryType): string {
+  return i18n.t(`mediaLibrary.types.${type}`)
 }
 
 function formatOf(row: MediaLibraryRow): string {
   const name = row.storageName || row.fileName
   const i = name.lastIndexOf('.')
-  return i >= 0 ? name.slice(i + 1).toUpperCase() : '未知'
+  return i >= 0 ? name.slice(i + 1).toUpperCase() : i18n.t('mediaLibrary.values.unknown')
 }
 
 function isMissing(row: MediaLibraryRow): boolean {
@@ -391,6 +386,7 @@ function Thumb({ row, size = 48 }: { row: MediaLibraryRow; size?: number }): Rea
 }
 
 export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, focus }: Props): React.JSX.Element {
+  const { t } = useTranslation()
   // U15-01：导出失败走应用内持续通知（同类合并，切页不消失）
   const { notifySticky } = useAppState()
   /** U11-05：项目内进入时提供「当前项目」范围 */
@@ -440,7 +436,7 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
   const importDirty = importState !== null
     && importState.result === null
     && (importState.files.length > 0 || importState.check !== null)
-  useUnsavedChanges('mediaLibrary', renameDirty || importDirty, '素材库（重命名 / 导入草稿）')
+  useUnsavedChanges('mediaLibrary', renameDirty || importDirty, t('mediaLibrary.unsaved'))
 
   const reload = useCallback((): void => { setTick((t) => t + 1) }, [])
   const clearSelection = useCallback((): void => {
@@ -724,7 +720,7 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
       setDetail(d)
       setDetailError(null)
     } catch (e) {
-      setBanner({ text: `打开素材失败：${errText(e)}`, tone: 'bad' })
+      setBanner({ text: i18n.t('mediaLibrary.banners.openMediaFailed', { error: errText(e) }), tone: 'bad' })
     }
   }, [])
 
@@ -767,13 +763,13 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
     setConfirm({
       kind: 'refs',
       refs,
-      message: message || '该素材正在被以下业务对象引用，删除可能影响相关内容。',
+      message: message || t('mediaLibrary.referenced.defaultMessage'),
     })
   }
 
   async function askTrash(row: MediaLibraryRow): Promise<void> {
     if (row.refCount > 0) {
-      showReferenced(await fetchRefs(row), `该素材正在被 ${row.refCount} 个业务对象引用，删除可能影响相关内容。`)
+      showReferenced(await fetchRefs(row), t('mediaLibrary.referenced.trashMessage', { count: row.refCount }))
       return
     }
     setConfirm({ kind: 'trash', row })
@@ -781,7 +777,7 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
 
   async function askPurge(row: MediaLibraryRow): Promise<void> {
     if (row.refCount > 0) {
-      showReferenced(await fetchRefs(row), `该素材仍被 ${row.refCount} 个业务对象引用，不能物理删除。`)
+      showReferenced(await fetchRefs(row), t('mediaLibrary.referenced.purgeMessage', { count: row.refCount }))
       return
     }
     setConfirm({ kind: 'purge', row, checked: false })
@@ -801,13 +797,13 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
         projectPath: row.projectPath, fileBizId: row.bizId,
       })
       if (!r.ok) {
-        setBanner({ text: r.message ?? '隐藏失败', tone: 'bad' })
+        setBanner({ text: r.message ?? t('mediaLibrary.notifications.hideFailed'), tone: 'bad' })
         return
       }
-      setBanner({ text: '已从默认列表隐藏。', tone: 'good' })
+      setBanner({ text: t('mediaLibrary.notifications.hidden'), tone: 'good' })
       await afterMutation(row)
     } catch (e) {
-      setBanner({ text: `隐藏失败：${errText(e)}`, tone: 'bad' })
+      setBanner({ text: t('mediaLibrary.notifications.hideFailedWithError', { error: errText(e) }), tone: 'bad' })
     } finally {
       setBusy(false)
     }
@@ -820,13 +816,13 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
         projectPath: row.projectPath, fileBizId: row.bizId,
       })
       if (!r.ok) {
-        setBanner({ text: r.message ?? '恢复失败', tone: 'bad' })
+        setBanner({ text: r.message ?? t('mediaLibrary.notifications.restoreFailed'), tone: 'bad' })
         return
       }
-      setBanner({ text: '已恢复到默认素材列表。', tone: 'good' })
+      setBanner({ text: t('mediaLibrary.notifications.restored'), tone: 'good' })
       await afterMutation(row)
     } catch (e) {
-      setBanner({ text: `恢复失败：${errText(e)}`, tone: 'bad' })
+      setBanner({ text: t('mediaLibrary.notifications.restoreFailedWithError', { error: errText(e) }), tone: 'bad' })
     } finally {
       setBusy(false)
     }
@@ -840,17 +836,17 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
       })
       if (!r.ok) {
         if (r.reason === 'referenced') {
-          showReferenced(await fetchRefs(row), r.message ?? '该素材正在被业务对象引用。')
+          showReferenced(await fetchRefs(row), r.message ?? t('mediaLibrary.notifications.referenced'))
         } else {
-          setBanner({ text: r.message ?? '删除失败', tone: 'bad' })
+          setBanner({ text: r.message ?? t('mediaLibrary.notifications.trashFailed'), tone: 'bad' })
         }
         return
       }
       setConfirm(null)
-      setBanner({ text: '已放入回收站（文件仍保留）。', tone: 'good' })
+      setBanner({ text: t('mediaLibrary.notifications.trashed'), tone: 'good' })
       await afterMutation(row)
     } catch (e) {
-      setBanner({ text: `删除失败：${errText(e)}`, tone: 'bad' })
+      setBanner({ text: t('mediaLibrary.notifications.trashFailedWithError', { error: errText(e) }), tone: 'bad' })
     } finally {
       setBusy(false)
     }
@@ -864,17 +860,17 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
       })
       if (!r.ok) {
         if (r.reason === 'referenced') {
-          showReferenced(await fetchRefs(row), r.message ?? '该素材仍被业务对象引用。')
+          showReferenced(await fetchRefs(row), r.message ?? t('mediaLibrary.notifications.purgeReferenced'))
         } else {
-          setBanner({ text: r.message ?? '物理删除失败', tone: 'bad' })
+          setBanner({ text: r.message ?? t('mediaLibrary.notifications.purgeFailed'), tone: 'bad' })
         }
         return
       }
       setConfirm(null)
-      setBanner({ text: '物理文件已删除，素材记录保留为「已清理」。', tone: 'good' })
+      setBanner({ text: t('mediaLibrary.notifications.purged'), tone: 'good' })
       await afterMutation(row)
     } catch (e) {
-      setBanner({ text: `物理删除失败：${errText(e)}`, tone: 'bad' })
+      setBanner({ text: t('mediaLibrary.notifications.purgeFailedWithError', { error: errText(e) }), tone: 'bad' })
     } finally {
       setBusy(false)
     }
@@ -887,15 +883,15 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
         projectPath: row.projectPath, fileBizId: row.bizId,
       })
       if (r.ok) {
-        setBanner({ text: '已在文件管理器中打开所在文件夹。', tone: 'good' })
+        setBanner({ text: t('mediaLibrary.notifications.locationOpened'), tone: 'good' })
       } else if (!r.exists) {
         // §16.2 固定文案
-        setBanner({ text: '素材文件不存在，无法打开文件位置。', tone: 'bad' })
+        setBanner({ text: t('mediaLibrary.notifications.locationMissing'), tone: 'bad' })
       } else {
-        setBanner({ text: r.error ?? '无法打开文件夹', tone: 'warn' })
+        setBanner({ text: r.error ?? t('mediaLibrary.notifications.locationFailed'), tone: 'warn' })
       }
     } catch (e) {
-      setBanner({ text: `定位失败：${errText(e)}`, tone: 'bad' })
+      setBanner({ text: t('mediaLibrary.notifications.locateFailed', { error: errText(e) }), tone: 'bad' })
     } finally {
       setBusy(false)
     }
@@ -911,25 +907,25 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
       absPath = d.absPath
       exists = d.exists
     } catch (e) {
-      setBanner({ text: `读取文件路径失败：${errText(e)}`, tone: 'bad' })
+      setBanner({ text: t('mediaLibrary.notifications.readPathFailed', { error: errText(e) }), tone: 'bad' })
       return
     }
     if (!exists || !absPath) {
       // §16.3：不能复制一个不存在的虚拟路径并让用户误以为成功
-      setBanner({ text: '素材文件缺失，无法复制真实路径。', tone: 'bad' })
+      setBanner({ text: t('mediaLibrary.notifications.copyPathMissing'), tone: 'bad' })
       return
     }
     const ok = await copyText(absPath)
     setBanner(
       ok
-        ? { text: '已复制文件路径。', tone: 'good' }
-        : { text: '复制失败：当前环境不允许写剪贴板。', tone: 'bad' },
+        ? { text: t('mediaLibrary.notifications.pathCopied'), tone: 'good' }
+        : { text: t('mediaLibrary.notifications.clipboardDenied'), tone: 'bad' },
     )
   }
 
   async function exportRow(row: MediaLibraryRow): Promise<void> {
     if (isMissing(row)) {
-      setBanner({ text: '素材文件缺失，无法导出；请先重新定位文件。', tone: 'warn' })
+      setBanner({ text: t('mediaLibrary.notifications.exportMissing'), tone: 'warn' })
       return
     }
     setBusy(true)
@@ -944,19 +940,19 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
       }
       if (r.error && r.exported.length === 0) {
         setBanner({ text: r.error, tone: 'bad' })
-        notifySticky(`素材导出失败：${r.error}`, 'bad', { mergeKey: 'export-failure' })
+        notifySticky(t('mediaLibrary.notifications.exportNotifyFailed', { error: r.error }), 'bad', { mergeKey: 'export-failure' })
         return
       }
       if (r.exported.length > 0) {
-        setBanner({ text: `已导出：${r.exported[0].targetPath}`, tone: 'good' })
+        setBanner({ text: t('mediaLibrary.notifications.exported', { path: r.exported[0].targetPath }), tone: 'good' })
       }
       if (r.failed.length > 0) {
-        setBanner({ text: `导出失败：${r.failed[0].reason}`, tone: 'bad' })
-        notifySticky(`素材导出失败：${r.failed[0].reason}`, 'bad', { mergeKey: 'export-failure' })
+        setBanner({ text: t('mediaLibrary.notifications.exportFailed', { error: r.failed[0].reason }), tone: 'bad' })
+        notifySticky(t('mediaLibrary.notifications.exportNotifyFailed', { error: r.failed[0].reason }), 'bad', { mergeKey: 'export-failure' })
       }
     } catch (e) {
-      setBanner({ text: `导出失败：${errText(e)}`, tone: 'bad' })
-      notifySticky(`素材导出失败：${errText(e)}`, 'bad', { mergeKey: 'export-failure' })
+      setBanner({ text: t('mediaLibrary.notifications.exportFailed', { error: errText(e) }), tone: 'bad' })
+      notifySticky(t('mediaLibrary.notifications.exportNotifyFailed', { error: errText(e) }), 'bad', { mergeKey: 'export-failure' })
     } finally {
       setBusy(false)
     }
@@ -968,13 +964,13 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
   async function exportSelected(): Promise<void> {
     const picked = selectedRows
     if (picked.length === 0) {
-      setBanner({ text: '先勾选要导出的素材。', tone: 'warn' })
+      setBanner({ text: t('mediaLibrary.notifications.exportNoneSelected'), tone: 'warn' })
       return
     }
     const exportable = picked.filter((r) => r.lifecycle === 'active' && r.status === 'ok')
     const skipped = picked.length - exportable.length
     if (exportable.length === 0) {
-      setBanner({ text: '选中的素材文件缺失 / 无法读取 / 已删除，无法导出。', tone: 'bad' })
+      setBanner({ text: t('mediaLibrary.notifications.exportNothingExportable'), tone: 'bad' })
       return
     }
     const byProject = new Map<string, string[]>()
@@ -996,22 +992,22 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
       }
       const parts: string[] = []
       if (r.exported.length > 0) {
-        parts.push(`已导出 ${r.exported.length} 个（${r.exported[0].targetPath}）`)
+        parts.push(t('mediaLibrary.notifications.batchExportedPart', { count: r.exported.length, path: r.exported[0].targetPath }))
       }
-      if (skipped > 0) parts.push(`${skipped} 个文件缺失 / 无法读取 / 已删除，未导出`)
-      if (r.failed.length > 0) parts.push(`${r.failed.length} 个失败：${r.failed[0].reason}`)
+      if (skipped > 0) parts.push(t('mediaLibrary.notifications.batchSkippedPart', { count: skipped }))
+      if (r.failed.length > 0) parts.push(t('mediaLibrary.notifications.batchFailedPart', { count: r.failed.length, reason: r.failed[0].reason }))
       if (r.error) parts.push(r.error)
       const tone: Banner['tone'] = r.failed.length > 0 || (r.error && r.exported.length === 0)
         ? 'bad'
         : skipped > 0 ? 'warn' : 'good'
-      setBanner({ text: parts.join('；'), tone })
+      setBanner({ text: parts.join(t('mediaLibrary.pathSeparator')), tone })
       if (r.failed.length > 0) {
-        notifySticky(`素材批量导出：${r.failed.length} 个失败`, 'bad', { mergeKey: 'export-failure' })
+        notifySticky(t('mediaLibrary.notifications.batchExportNotify', { count: r.failed.length }), 'bad', { mergeKey: 'export-failure' })
       }
       if (r.exported.length > 0) clearSelection()
     } catch (e) {
-      setBanner({ text: `批量导出失败：${errText(e)}`, tone: 'bad' })
-      notifySticky(`素材批量导出失败：${errText(e)}`, 'bad', { mergeKey: 'export-failure' })
+      setBanner({ text: t('mediaLibrary.notifications.batchExportFailed', { error: errText(e) }), tone: 'bad' })
+      notifySticky(t('mediaLibrary.notifications.batchExportNotifyFailed', { error: errText(e) }), 'bad', { mergeKey: 'export-failure' })
     } finally {
       setBusy(false)
     }
@@ -1021,7 +1017,7 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
   function askBatchTrash(): void {
     const picked = selectedRows
     if (picked.length === 0) {
-      setBanner({ text: '先勾选要删除的素材。', tone: 'warn' })
+      setBanner({ text: t('mediaLibrary.notifications.deleteNoneSelected'), tone: 'warn' })
       return
     }
     const rows = picked.filter((r) => r.lifecycle === 'active' && r.refCount === 0)
@@ -1046,21 +1042,25 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
       for (const refused of r.refused) next[`${refused.projectPath}\u0000${refused.bizId}`] = true
       setSelected(next)
       anchorRef.current = null
-      const parts = [`已删除 ${r.deleted.length} 个素材（放入回收站）`]
+      const parts = [t('mediaLibrary.notifications.batchTrashDeletedPart', { count: r.deleted.length })]
       if (r.refused.length > 0) {
         const first = r.refused[0]
-        parts.push(`${r.refused.length} 个未删除：${first.displayName}（${first.reason ?? '引用检查未通过'}）`)
+        parts.push(t('mediaLibrary.notifications.batchTrashRefusedPart', {
+          count: r.refused.length,
+          name: first.displayName,
+          reason: first.reason ?? t('mediaLibrary.notifications.batchTrashRefusedFallback'),
+        }))
       }
       if (confirm.blocked.length > 0) {
-        parts.push(`${confirm.blocked.length} 个因仍被引用 / 已在回收站而跳过`)
+        parts.push(t('mediaLibrary.notifications.batchTrashBlockedPart', { count: confirm.blocked.length }))
       }
       setBanner({
-        text: parts.join('；'),
+        text: parts.join(t('mediaLibrary.pathSeparator')),
         tone: r.refused.length > 0 || confirm.blocked.length > 0 ? 'warn' : 'good',
       })
       await afterMutation(rows[0])
     } catch (e) {
-      setBanner({ text: `批量删除失败：${errText(e)}`, tone: 'bad' })
+      setBanner({ text: t('mediaLibrary.notifications.batchTrashFailed', { error: errText(e) }), tone: 'bad' })
     } finally {
       setBusy(false)
     }
@@ -1070,11 +1070,11 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
     setBusy(true)
     try {
       const picked = await window.api.cmd('mediaLibrary.pickFiles', {
-        title: '重新定位素材文件',
+        title: t('mediaLibrary.dialogTitles.relinkFiles'),
         multi: false,
       })
       if (picked.unsupported) {
-        setBanner({ text: '当前环境不支持系统文件选择框，请在桌面版重新定位。', tone: 'warn' })
+        setBanner({ text: t('mediaLibrary.notifications.relinkUnsupported'), tone: 'warn' })
         return
       }
       if (picked.canceled || picked.files.length === 0) return
@@ -1084,13 +1084,13 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
         newPath: picked.files[0],
       })
       if (!r.ok) {
-        setBanner({ text: r.message ?? '重新定位失败', tone: 'bad' })
+        setBanner({ text: r.message ?? t('mediaLibrary.notifications.relinkFailed'), tone: 'bad' })
         return
       }
-      setBanner({ text: '已重新定位；文件内容哈希与登记一致。', tone: 'good' })
+      setBanner({ text: t('mediaLibrary.notifications.relinked'), tone: 'good' })
       await afterMutation(row)
     } catch (e) {
-      setBanner({ text: `重新定位失败：${errText(e)}`, tone: 'bad' })
+      setBanner({ text: t('mediaLibrary.notifications.relinkFailedWithError', { error: errText(e) }), tone: 'bad' })
     } finally {
       setBusy(false)
     }
@@ -1104,11 +1104,11 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
     if (!rename) return
     const name = rename.value.trim()
     if (!name) {
-      setRename({ ...rename, error: '显示名称不能为空。' })
+      setRename({ ...rename, error: t('mediaLibrary.notifications.renameEmpty') })
       return
     }
     if ([...name].length > 100) {
-      setRename({ ...rename, error: '显示名称最长 100 个字符。' })
+      setRename({ ...rename, error: t('mediaLibrary.notifications.renameTooLong') })
       return
     }
     setBusy(true)
@@ -1119,18 +1119,18 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
         displayName: name,
       })
       if (!r.ok) {
-        setRename({ ...rename, error: r.message ?? '重命名失败' })
+        setRename({ ...rename, error: r.message ?? t('mediaLibrary.notifications.renameFailed') })
         return
       }
       setRename(null)
-      setBanner({ text: '显示名称已更新（物理文件名与素材 ID 不变）。', tone: 'good' })
+      setBanner({ text: t('mediaLibrary.notifications.renamed'), tone: 'good' })
       reload()
       if (drawer && drawer.row.bizId === rename.row.bizId) {
         setDrawer({ row: { ...drawer.row, displayName: name } })
         reloadDetail()
       }
     } catch (e) {
-      setRename({ ...rename, error: `重命名失败：${errText(e)}` })
+      setRename({ ...rename, error: t('mediaLibrary.notifications.renameFailedWithError', { error: errText(e) }) })
     } finally {
       setBusy(false)
     }
@@ -1167,25 +1167,25 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
         ),
       } : s))
     } catch (e) {
-      setImportState((s) => (s ? { ...s, checking: false, error: `检查文件失败：${errText(e)}` } : s))
+      setImportState((s) => (s ? { ...s, checking: false, error: t('mediaLibrary.notifications.importCheckFailed', { error: errText(e) }) } : s))
     }
   }
 
   async function pickImportFiles(): Promise<void> {
     if (!importState) return
     if (!importState.targetPath) {
-      setImportState({ ...importState, error: '请先选择目标项目。' })
+      setImportState({ ...importState, error: t('mediaLibrary.notifications.importNoProject') })
       return
     }
     try {
       const picked = await window.api.cmd('mediaLibrary.pickFiles', {
-        title: '导入素材',
+        title: t('mediaLibrary.dialogTitles.importFiles'),
         multi: true,
       })
       if (picked.unsupported) {
         setImportState({
           ...importState,
-          error: '当前环境不支持系统文件选择框；请在桌面版导入素材。',
+          error: t('mediaLibrary.notifications.importPickerUnsupported'),
         })
         return
       }
@@ -1193,7 +1193,7 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
       setImportState({ ...importState, files: picked.files, error: null })
       await runImportCheck(importState.targetPath, picked.files)
     } catch (e) {
-      setImportState({ ...importState, error: `选择文件失败：${errText(e)}` })
+      setImportState({ ...importState, error: t('mediaLibrary.notifications.importPickFailed', { error: errText(e) }) })
     }
   }
 
@@ -1201,7 +1201,7 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
     if (!importState || !importState.targetPath) return
     const files = importState.files.filter((f) => !importState.excluded.has(f))
     if (files.length === 0) {
-      setImportState({ ...importState, error: '没有可导入的文件。' })
+      setImportState({ ...importState, error: t('mediaLibrary.notifications.importNothing') })
       return
     }
     setImportState({ ...importState, busy: true, error: null })
@@ -1215,11 +1215,15 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
       setOffset(0)
       reload()
       setBanner({
-        text: `导入完成：成功 ${r.imported} · 跳过 ${r.skipped}（重复 / 已存在） · 失败 ${r.rejected.length}`,
+        text: t('mediaLibrary.notifications.importedSummary', {
+          imported: r.imported,
+          skipped: r.skipped,
+          failed: r.rejected.length,
+        }),
         tone: r.rejected.length > 0 ? 'warn' : 'good',
       })
     } catch (e) {
-      setImportState((s) => (s ? { ...s, busy: false, error: `导入失败：${errText(e)}` } : s))
+      setImportState((s) => (s ? { ...s, busy: false, error: t('mediaLibrary.notifications.importFailed', { error: errText(e) }) } : s))
     }
   }
 
@@ -1260,52 +1264,52 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
     if (error) {
       return (
         <ErrorBlock
-          title="素材库加载失败"
-          description={`${error}。当前列表可能不完整，不影响已有素材文件。`}
-          action={<button className="ml-btn" onClick={reload}>重新加载</button>}
+          title={t('mediaLibrary.empty.loadErrorTitle')}
+          description={t('mediaLibrary.empty.loadErrorDesc', { error })}
+          action={<button className="ml-btn" onClick={reload}>{t('mediaLibrary.common.reload')}</button>}
         />
       )
     }
     if (loading && !list) {
-      return <LoadingBlock message="正在加载素材…" block />
+      return <LoadingBlock message={t('mediaLibrary.empty.loading')} block />
     }
     if (projectUnavailable) {
       return (
         <ErrorBlock
-          title="项目不可访问"
-          description="无法打开该项目的数据库。请检查项目位置是否被移动或删除，或先恢复项目后再查看素材。"
+          title={t('mediaLibrary.empty.projectUnavailableTitle')}
+          description={t('mediaLibrary.empty.projectUnavailableDesc')}
         />
       )
     }
     if (allProjectsUnavailable) {
       return (
         <ErrorBlock
-          title="项目不可访问"
-          description="已登记项目的数据库都打不开。请先恢复项目位置，再回来看素材。"
+          title={t('mediaLibrary.empty.projectUnavailableTitle')}
+          description={t('mediaLibrary.empty.allUnavailableDesc')}
         />
       )
     }
     if (lifecycleView === 'deleted' && !hasFilters) {
       return (
         <EmptyState
-          title="回收站里没有素材。"
-          description="删除的素材会先进入这里，可以恢复或物理删除。"
+          title={t('mediaLibrary.empty.trashEmptyTitle')}
+          description={t('mediaLibrary.empty.trashEmptyDesc')}
         />
       )
     }
     if (hasFilters) {
       return (
         <EmptyState
-          title="没有符合当前条件的素材。"
-          action={<button className="ml-btn" onClick={clearFilters}>清除筛选</button>}
+          title={t('mediaLibrary.empty.noMatchTitle')}
+          action={<button className="ml-btn" onClick={clearFilters}>{t('mediaLibrary.common.clearFilters')}</button>}
         />
       )
     }
     return (
       <EmptyState
-        title="还没有素材。"
-        description="导入图片、视频或音频后，会出现在这里。"
-        action={<button className="ml-btn" onClick={openImport}>导入素材</button>}
+        title={t('mediaLibrary.empty.noMediaTitle')}
+        description={t('mediaLibrary.empty.noMediaDesc')}
+        action={<button className="ml-btn" onClick={openImport}>{t('mediaLibrary.empty.importAction')}</button>}
       />
     )
   }
@@ -1319,11 +1323,13 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
     return (
       <span className="ml-badges">
         {row.lifecycle === 'deleted'
-          ? <span className="ml-badge ml-c-neutral">已删除</span>
-          : <span className={`ml-badge ${tone}`}>{BIZ_STATUS_LABEL[row.bizStatus]}</span>}
+          ? <span className="ml-badge ml-c-neutral">{t('mediaLibrary.lifecycle.deleted')}</span>
+          : <span className={`ml-badge ${tone}`}>{t(BIZ_STATUS_KEY[row.bizStatus])}</span>}
         {row.status !== 'ok' && (
           <span className="ml-badge ml-c-bad">
-            {row.status === 'file_missing' ? '文件缺失' : '文件无法读取'}
+            {row.status === 'file_missing'
+              ? t('mediaLibrary.fileStatus.file_missing')
+              : t('mediaLibrary.fileStatus.file_invalid')}
           </span>
         )}
       </span>
@@ -1368,7 +1374,7 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
               </div>
               <div className="ml-card-name" title={row.displayName}>{row.displayName}</div>
               <div className="ml-card-sub">
-                <span>{TYPE_LABEL[row.mediaType]}</span>
+                <span>{typeText(row.mediaType)}</span>
                 <span>{sizeText(row.size)}</span>
               </div>
               <div className="ml-card-project" title={row.projectPath}>{row.projectName}</div>
@@ -1377,8 +1383,8 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                 <span className="ml-card-source">{sourceText(row.sourceKind)}</span>
               </div>
               <div className="ml-card-ops">
-                <button className="ml-link" onClick={(e) => { e.stopPropagation(); openDetail(row) }}>详情</button>
-                <button className="ml-link" onClick={(e) => { e.stopPropagation(); setPreviewRow(row) }}>预览</button>
+                <button className="ml-link" onClick={(e) => { e.stopPropagation(); openDetail(row) }}>{t('mediaLibrary.common.details')}</button>
+                <button className="ml-link" onClick={(e) => { e.stopPropagation(); setPreviewRow(row) }}>{t('mediaLibrary.common.preview')}</button>
               </div>
             </div>
           )
@@ -1419,14 +1425,14 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                   label=""
                 />
               </th>
-              <th><button className="ml-th-sort" onClick={() => toggleSortBy('name')}>素材</button></th>
-              <th>类型</th>
-              <th>所属项目</th>
-              <th className="ml-col-source">来源</th>
-              <th>状态</th>
-              <th><button className="ml-th-sort" onClick={() => toggleSortBy('size')}>文件大小</button></th>
-              <th className="ml-col-time"><button className="ml-th-sort" onClick={() => toggleSortBy('added')}>添加时间</button></th>
-              <th>操作</th>
+              <th><button className="ml-th-sort" onClick={() => toggleSortBy('name')}>{t('mediaLibrary.table.media')}</button></th>
+              <th>{t('mediaLibrary.table.type')}</th>
+              <th>{t('mediaLibrary.table.project')}</th>
+              <th className="ml-col-source">{t('mediaLibrary.table.source')}</th>
+              <th>{t('mediaLibrary.table.status')}</th>
+              <th><button className="ml-th-sort" onClick={() => toggleSortBy('size')}>{t('mediaLibrary.table.size')}</button></th>
+              <th className="ml-col-time"><button className="ml-th-sort" onClick={() => toggleSortBy('added')}>{t('mediaLibrary.table.addedAt')}</button></th>
+              <th>{t('mediaLibrary.table.actions')}</th>
             </tr>
           </thead>
           <tbody>
@@ -1459,7 +1465,7 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                       </span>
                     </div>
                   </td>
-                  <td>{TYPE_LABEL[row.mediaType]}</td>
+                  <td>{typeText(row.mediaType)}</td>
                   <td>
                     <span className="ml-ellipsis" title={row.projectPath}>{row.projectName}</span>
                   </td>
@@ -1469,8 +1475,8 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                   <td className="ml-col-time">{timeText(row.createdAt)}</td>
                   <td>
                     <span className="ml-ops" onClick={(e) => e.stopPropagation()}>
-                      <button className="ml-link" disabled={busy} onClick={() => openDetail(row)}>详情</button>
-                      <button className="ml-link" disabled={busy} onClick={() => setPreviewRow(row)}>预览</button>
+                      <button className="ml-link" disabled={busy} onClick={() => openDetail(row)}>{t('mediaLibrary.common.details')}</button>
+                      <button className="ml-link" disabled={busy} onClick={() => setPreviewRow(row)}>{t('mediaLibrary.common.preview')}</button>
                     </span>
                   </td>
                 </tr>
@@ -1485,10 +1491,10 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
   function renderPager(): React.JSX.Element {
     return (
       <div className="ml-pager">
-        <span>共 {total} 个素材</span>
-        <span>第 {page} / {pageCount} 页</span>
-        <button className="ml-btn" disabled={offset === 0 || loading} onClick={() => setOffset((v) => Math.max(0, v - PAGE_SIZE))}>上一页</button>
-        <button className="ml-btn" disabled={offset + PAGE_SIZE >= total || loading} onClick={() => setOffset((v) => v + PAGE_SIZE)}>下一页</button>
+        <span>{t('mediaLibrary.pager.total', { total })}</span>
+        <span>{t('mediaLibrary.pager.page', { page, pageCount })}</span>
+        <button className="ml-btn" disabled={offset === 0 || loading} onClick={() => setOffset((v) => Math.max(0, v - PAGE_SIZE))}>{t('mediaLibrary.pager.prev')}</button>
+        <button className="ml-btn" disabled={offset + PAGE_SIZE >= total || loading} onClick={() => setOffset((v) => v + PAGE_SIZE)}>{t('mediaLibrary.pager.next')}</button>
       </div>
     )
   }
@@ -1506,15 +1512,15 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
   return (
     <>
       <PageTitleBar
-        title="素材库"
-        subtitle="查看与管理所有项目的图片、视频、音频和其他素材文件。"
+        title={t('mediaLibrary.title')}
+        subtitle={t('mediaLibrary.subtitle')}
         actions={(
           <>
             <button className="ml-btn ml-btn-primary" disabled={busy} onClick={openImport}>
-              <Icon name="plus" size={15} />导入素材
+              <Icon name="plus" size={15} />{t('mediaLibrary.empty.importAction')}
             </button>
             <button className="ml-btn" disabled={loading} onClick={reload}>
-              <Icon name="refresh" size={15} />{loading ? '刷新中…' : '刷新'}
+              <Icon name="refresh" size={15} />{loading ? t('mediaLibrary.common.refreshing') : t('mediaLibrary.common.refresh')}
             </button>
           </>
         )}
@@ -1524,36 +1530,39 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
         {banner && (
           <div className={`ml-banner ${banner.tone}`} role="status">
             <span>{banner.text}</span>
-            <button className="ml-link" onClick={() => setBanner(null)}>关闭</button>
+            <button className="ml-link" onClick={() => setBanner(null)}>{t('mediaLibrary.common.close')}</button>
           </div>
         )}
 
         {error && rows.length > 0 && (
           <div className="ml-banner bad" role="alert">
-            <span>素材库加载失败：{error}（下面仍是上一次的列表）</span>
-            <button className="ml-link" onClick={reload}>重试</button>
+            <span>{t('mediaLibrary.banners.loadFailed', { error })}</span>
+            <button className="ml-link" onClick={reload}>{t('mediaLibrary.common.retry')}</button>
           </div>
         )}
 
         {unavailableProjects.length > 0 && !filters.projectPath && (
           <div className="ml-banner warn" role="status">
-            有 {unavailableProjects.length} 个项目当前不可访问：{unavailableProjects.map((p) => p.name).slice(0, 4).join('、')}
-            {unavailableProjects.length > 4 ? ' 等' : ''}。它们的历史素材暂时无法列出。
+            {t('mediaLibrary.banners.unavailableProjects', {
+              count: unavailableProjects.length,
+              names: unavailableProjects.map((p) => p.name).slice(0, 4).join(t('mediaLibrary.listSeparator')),
+              more: unavailableProjects.length > 4 ? t('mediaLibrary.banners.unavailableProjectsMore') : '',
+            })}
           </div>
         )}
 
         <div className="ml-layout">
           <aside
             className="ml-side"
-            aria-label="素材分类"
+            aria-label={t('mediaLibrary.side.aria')}
             style={{ width: sideWidth, flexBasis: sideWidth }}
           >
-            <div className="ml-side-title">分类</div>
+            <div className="ml-side-title">{t('mediaLibrary.side.title')}</div>
             <button
               className={`ml-side-item${category === 'all' ? ' active' : ''}`}
               onClick={() => selectCategory('all')}
             >
-              <span>全部素材</span><span className="ml-side-count">{stats?.total ?? 0}</span>
+              <span>{t('mediaLibrary.side.all')}</span><span className="ml-side-count">{stats?.total ?? 0}</span>
             </button>
             {(['image', 'video', 'audio', 'other'] as const).map((type) => (
               <button
@@ -1561,7 +1570,7 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                 className={`ml-side-item${category === type ? ' active' : ''}`}
                 onClick={() => selectCategory(type)}
               >
-                <span>{TYPE_LABEL[type]}</span>
+                <span>{typeText(type)}</span>
                 <span className="ml-side-count">{stats ? stats[type] : 0}</span>
               </button>
             ))}
@@ -1570,7 +1579,7 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
               className={`ml-side-item${category === 'deleted' ? ' active' : ''}`}
               onClick={() => selectCategory('deleted')}
             >
-              <span>已删除</span><span className="ml-side-count">{stats?.deleted ?? 0}</span>
+              <span>{t('mediaLibrary.side.deleted')}</span><span className="ml-side-count">{stats?.deleted ?? 0}</span>
             </button>
           </aside>
 
@@ -1579,156 +1588,160 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
             className="ml-side-resizer"
             role="separator"
             aria-orientation="vertical"
-            aria-label="调整分类栏宽度"
+            aria-label={t('mediaLibrary.side.resizeAria')}
             onMouseDown={startSideResize}
           />
 
           <div className="ml-main">
             <div className="ml-filters">
               <label className="ml-field-inline">
-                <span>项目</span>
+                <span>{t('mediaLibrary.filters.project')}</span>
                 <select
                   className="ml-select project"
                   value={filters.projectPath}
-                  aria-label="项目筛选"
+                  aria-label={t('mediaLibrary.filters.projectAria')}
                   onChange={(e) => patchFilters({ projectPath: e.target.value })}
                 >
-                  <option value="">全部项目</option>
+                  <option value="">{t('mediaLibrary.filters.projectAll')}</option>
                   {/* U11-05：从项目内进入素材库时，可直接筛选「当前项目」 */}
                   {currentProjectRoot.trim() && (
                     <option value={currentProjectRoot}>
-                      当前项目（{projects.find((p) => p.path === currentProjectRoot)?.name ?? '已打开工程'}）
+                      {t('mediaLibrary.filters.currentProject', {
+                        name: projects.find((p) => p.path === currentProjectRoot)?.name ?? t('mediaLibrary.filters.openedProject'),
+                      })}
                     </option>
                   )}
                   {projects.map((p) => (
                     <option key={p.path} value={p.path}>
-                      {p.name}{p.health === 'normal' ? '' : '（不可访问）'}
+                      {p.name}{p.health === 'normal' ? '' : t('mediaLibrary.filters.unavailableSuffix')}
                     </option>
                   ))}
                 </select>
               </label>
 
-              <label className="ml-search" title="搜索显示名称 / 文件名 / 项目名 / 素材 ID">
+              <label className="ml-search" title={t('mediaLibrary.filters.searchTitle')}>
                 <Icon name="search" size={15} />
                 <TextInput
                   value={search}
-                  placeholder="搜索显示名称 / 文件名 / 素材 ID"
+                  placeholder={t('mediaLibrary.filters.searchPlaceholder')}
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </label>
 
               <label className="ml-field-inline">
-                <span>类型</span>
+                <span>{t('mediaLibrary.filters.type')}</span>
                 <select
                   className="ml-select"
                   value={filters.type}
-                  aria-label="类型筛选"
+                  aria-label={t('mediaLibrary.filters.typeAria')}
                   onChange={(e) => patchFilters({ type: e.target.value as Filters['type'] })}
                 >
-                  {TYPE_FILTERS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                  {TYPE_FILTERS.map((tf) => <option key={tf.value} value={tf.value}>{t(tf.labelKey)}</option>)}
                 </select>
               </label>
 
               <label className="ml-field-inline">
-                <span>状态</span>
+                <span>{t('mediaLibrary.filters.status')}</span>
                 <select
                   className="ml-select"
                   value={filters.status}
-                  aria-label="状态筛选"
+                  aria-label={t('mediaLibrary.filters.statusAria')}
                   onChange={(e) => patchFilters({ status: e.target.value as StatusFilter })}
                 >
-                  {STATUS_FILTERS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                  {STATUS_FILTERS.map((sf) => <option key={sf.value} value={sf.value}>{t(sf.labelKey)}</option>)}
                 </select>
               </label>
             </div>
 
             <div className="ml-toolbar2">
               <label className="ml-field-inline">
-                <span>来源</span>
+                <span>{t('mediaLibrary.filters.source')}</span>
                 <select
                   className="ml-select"
                   value={filters.source}
-                  aria-label="来源筛选"
+                  aria-label={t('mediaLibrary.filters.sourceAria')}
                   onChange={(e) => patchFilters({ source: e.target.value as SourceFilter })}
                 >
-                  {SOURCE_FILTERS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                  {SOURCE_FILTERS.map((sf) => <option key={sf.value} value={sf.value}>{t(sf.labelKey)}</option>)}
                 </select>
               </label>
 
               <label className="ml-field-inline">
-                <span>时间</span>
+                <span>{t('mediaLibrary.filters.time')}</span>
                 <select
                   className="ml-select"
                   value={filters.time}
-                  aria-label="时间筛选"
+                  aria-label={t('mediaLibrary.filters.timeAria')}
                   onChange={(e) => patchFilters({ time: e.target.value as TimeFilter })}
                 >
-                  {TIME_FILTERS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                  {TIME_FILTERS.map((tf) => <option key={tf.value} value={tf.value}>{t(tf.labelKey)}</option>)}
                 </select>
               </label>
 
               <label className="ml-field-inline">
-                <span>排序</span>
+                <span>{t('mediaLibrary.filters.sort')}</span>
                 <select
                   className="ml-select"
                   value={sort}
-                  aria-label="排序"
+                  aria-label={t('mediaLibrary.filters.sortAria')}
                   onChange={(e) => { setSort(e.target.value as MediaLibrarySort); setOffset(0) }}
                 >
-                  {SORT_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                  {SORT_OPTIONS.map((so) => <option key={so.value} value={so.value}>{t(so.labelKey)}</option>)}
                 </select>
               </label>
 
-              <div className="ml-view-toggle" role="group" aria-label="展示模式">
+              <div className="ml-view-toggle" role="group" aria-label={t('mediaLibrary.filters.viewMode')}>
                 <button
                   className={`ml-btn${view === 'grid' ? ' active' : ''}`}
                   aria-pressed={view === 'grid'}
                   onClick={() => setView('grid')}
                 >
-                  <Icon name="grid" size={15} />网格
+                  <Icon name="grid" size={15} />{t('mediaLibrary.filters.grid')}
                 </button>
                 <button
                   className={`ml-btn${view === 'list' ? ' active' : ''}`}
                   aria-pressed={view === 'list'}
                   onClick={() => setView('list')}
                 >
-                  <Icon name="list" size={15} />列表
+                  <Icon name="list" size={15} />{t('mediaLibrary.filters.list')}
                 </button>
               </div>
 
               {hasFilters && (
-                <button className="ml-link ml-clear" onClick={clearFilters}>清除筛选</button>
+                <button className="ml-link ml-clear" onClick={clearFilters}>{t('mediaLibrary.common.clearFilters')}</button>
               )}
             </div>
 
             {/* U11-01 / §10.4：批量操作前始终显示已选数量；只提供导出与删除 */}
-            <div className="ml-batchbar" role="group" aria-label="批量操作">
+            <div className="ml-batchbar" role="group" aria-label={t('mediaLibrary.batch.aria')}>
               <Checkbox
                 checked={allPageSelected}
                 indeterminate={somePageSelected}
                 onChange={selectAllOnPage}
-                label="全选当前页"
+                label={t('mediaLibrary.batch.selectAll')}
               />
               <span className={`ml-batch-count${selectedCount(selected) > 0 ? ' on' : ''}`}>
-                已选 {selectedCount(selected)} 个
+                {t('mediaLibrary.batch.selected', { count: selectedCount(selected) })}
               </span>
               <button
                 className="ml-btn"
                 disabled={busy || selectedCount(selected) === 0}
                 onClick={() => void exportSelected()}
               >
-                <Icon name="delivery" size={14} />批量导出
+                <Icon name="delivery" size={14} />{t('mediaLibrary.batch.export')}
               </button>
               <button
                 className="ml-btn ml-btn-danger"
                 disabled={busy || selectedCount(selected) === 0 || lifecycleView === 'deleted'}
-                title={lifecycleView === 'deleted' ? '回收站里请逐条恢复或物理删除' : '先检查引用，有引用的素材会跳过'}
+                title={lifecycleView === 'deleted'
+                  ? t('mediaLibrary.batch.deleteTitleDeleted')
+                  : t('mediaLibrary.batch.deleteTitle')}
                 onClick={askBatchTrash}
               >
-                <Icon name="trash" size={14} />批量删除
+                <Icon name="trash" size={14} />{t('mediaLibrary.batch.delete')}
               </button>
               {selectedCount(selected) > 0 && (
-                <button className="ml-link" onClick={clearSelection}>清除选择</button>
+                <button className="ml-link" onClick={clearSelection}>{t('mediaLibrary.common.clearSelection')}</button>
               )}
             </div>
 
@@ -1748,53 +1761,53 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
           <Menu
             open
             onClose={() => setContextMenu(null)}
-            ariaLabel="素材操作"
+            ariaLabel={t('mediaLibrary.contextMenu.aria')}
             className="ml-context-menu"
           >
             <MenuItem onClick={() => { setContextMenu(null); openDetail(contextMenu.row) }}>
-              查看详情
+              {t('mediaLibrary.contextMenu.viewDetails')}
             </MenuItem>
             <MenuItem
               disabled={!previewable(contextMenu.row)}
-              title={previewable(contextMenu.row) ? undefined : '素材文件缺失或已删除，无法预览'}
+              title={previewable(contextMenu.row) ? undefined : t('mediaLibrary.contextMenu.previewDisabled')}
               onClick={() => { setContextMenu(null); setPreviewRow(contextMenu.row) }}
             >
-              预览
+              {t('mediaLibrary.contextMenu.preview')}
             </MenuItem>
             <MenuItem
               disabled={!exportableRow(contextMenu.row)}
-              title={exportableRow(contextMenu.row) ? undefined : '素材文件缺失或已删除，无法导出'}
+              title={exportableRow(contextMenu.row) ? undefined : t('mediaLibrary.contextMenu.exportDisabled')}
               onClick={() => { setContextMenu(null); void exportRow(contextMenu.row) }}
             >
-              导出
+              {t('mediaLibrary.contextMenu.export')}
             </MenuItem>
             <MenuItem
               disabled={!previewable(contextMenu.row)}
-              title={previewable(contextMenu.row) ? undefined : '素材文件缺失，无法打开文件位置'}
+              title={previewable(contextMenu.row) ? undefined : t('mediaLibrary.contextMenu.openLocationDisabled')}
               onClick={() => { setContextMenu(null); void locate(contextMenu.row) }}
             >
-              打开文件位置
+              {t('mediaLibrary.contextMenu.openLocation')}
             </MenuItem>
             <MenuItem
               disabled={isMissing(contextMenu.row)}
-              title={isMissing(contextMenu.row) ? '素材文件缺失，无法复制路径' : undefined}
+              title={isMissing(contextMenu.row) ? t('mediaLibrary.contextMenu.copyPathDisabled') : undefined}
               onClick={() => { setContextMenu(null); void copyPath(contextMenu.row) }}
             >
-              复制文件路径
+              {t('mediaLibrary.contextMenu.copyPath')}
             </MenuItem>
             <MenuItem onClick={() => { setContextMenu(null); openRename(contextMenu.row) }}>
-              重命名显示名称
+              {t('mediaLibrary.contextMenu.rename')}
             </MenuItem>
             <MenuItem onClick={() => { setContextMenu(null); openDetail(contextMenu.row) }}>
-              查看引用关系
+              {t('mediaLibrary.contextMenu.viewReferences')}
             </MenuItem>
             <MenuItem
               danger
               disabled={contextMenu.row.lifecycle === 'deleted'}
-              title={contextMenu.row.lifecycle === 'deleted' ? '已在回收站，请到详情里恢复或物理删除' : undefined}
+              title={contextMenu.row.lifecycle === 'deleted' ? t('mediaLibrary.contextMenu.deleteDisabled') : undefined}
               onClick={() => { setContextMenu(null); void askTrash(contextMenu.row) }}
             >
-              删除
+              {t('mediaLibrary.contextMenu.delete')}
             </MenuItem>
           </Menu>
         </div>
@@ -1802,10 +1815,10 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
 
       {drawer && detailRow && (
         <Drawer
-          title={<span className="ml-drawer-title">素材详情 <span className="ml-mono" style={{ color: 'var(--text-secondary)' }}>{detailRow.bizId}</span></span>}
+          title={<span className="ml-drawer-title">{t('mediaLibrary.drawer.title')} <span className="ml-mono" style={{ color: 'var(--text-secondary)' }}>{detailRow.bizId}</span></span>}
           size="complex"
           width={drawerWidth}
-          ariaLabel="素材详情"
+          ariaLabel={t('mediaLibrary.drawer.aria')}
           onClose={closeDrawer}
         >
           {/* U11-09：抽屉宽度可拖拽（持久化） */}
@@ -1813,28 +1826,28 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
             className="ml-drawer-resizer"
             role="separator"
             aria-orientation="vertical"
-            aria-label="调整详情抽屉宽度"
+            aria-label={t('mediaLibrary.drawer.resizeAria')}
             onMouseDown={startDrawerResize}
           />
-          {detailLoading && !detail && <LoadingBlock message="正在读取素材详情…" />}
+          {detailLoading && !detail && <LoadingBlock message={t('mediaLibrary.drawer.loading')} />}
           {detailError && (
             <ErrorBlock
-              title="素材详情加载失败"
+              title={t('mediaLibrary.drawer.loadErrorTitle')}
               description={detailError}
-              action={<button className="ml-link" onClick={reloadDetail}>重新加载</button>}
+              action={<button className="ml-link" onClick={reloadDetail}>{t('mediaLibrary.common.reload')}</button>}
             />
           )}
 
           {detailRow && (
             <>
               <section className="ml-section">
-                <div className="ml-section-head"><h3>预览</h3></div>
+                <div className="ml-section-head"><h3>{t('mediaLibrary.drawer.sections.preview')}</h3></div>
                 <div className="ml-detail-preview">
                   {detailRow.mediaType === 'image' && detail?.exists
                     ? (
                       <button
                         className="ml-detail-thumb"
-                        aria-label="打开大图预览"
+                        aria-label={t('mediaLibrary.drawer.openLargePreview')}
                         onClick={() => setPreviewRow(detailRow)}
                       >
                         <Thumb row={detailRow} size={96} />
@@ -1851,77 +1864,86 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                       disabled={!detail?.exists}
                       onClick={() => setPreviewRow(detailRow)}
                     >
-                      {detailRow.mediaType === 'video' ? '播放视频' : detailRow.mediaType === 'audio' ? '试听音频' : '预览'}
+                      {detailRow.mediaType === 'video'
+                        ? t('mediaLibrary.drawer.playVideo')
+                        : detailRow.mediaType === 'audio'
+                          ? t('mediaLibrary.drawer.playAudio')
+                          : t('mediaLibrary.common.preview')}
                     </button>
                     {!detail?.exists && (
                       <div className="ml-drawer-note">
-                        文件缺失：无法预览。请先「重新定位」找回原文件。
+                        {t('mediaLibrary.drawer.missingPreviewNote')}
                       </div>
                     )}
                     {detailRow.mediaType === 'other' && (
-                      <div className="ml-drawer-note">其他文件只显示类型与基本信息，不提供在线预览。</div>
+                      <div className="ml-drawer-note">{t('mediaLibrary.drawer.otherPreviewNote')}</div>
                     )}
                   </div>
                 </div>
               </section>
 
               <section className="ml-section">
-                <div className="ml-section-head"><h3>基本信息</h3></div>
+                <div className="ml-section-head"><h3>{t('mediaLibrary.drawer.sections.basic')}</h3></div>
                 <div className="ml-field">
-                  <span className="ml-field-label">显示名称</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.displayName')}</span>
                   <span className="ml-field-value">{detailRow.displayName || '—'}</span>
-                  <span className="ml-field-label">原始文件名</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.originalFileName')}</span>
                   <span className="ml-field-value">{detailRow.fileName || '—'}</span>
-                  <span className="ml-field-label">素材 ID</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.mediaId')}</span>
                   <span className="ml-field-value mono">{detailRow.bizId}</span>
-                  <span className="ml-field-label">文件类型</span>
-                  <span className="ml-field-value">{TYPE_LABEL[detailRow.mediaType]}（{detailRow.mime || '未知'}）</span>
-                  <span className="ml-field-label">文件格式</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.mediaType')}</span>
+                  <span className="ml-field-value">{t('mediaLibrary.drawer.mediaTypeWithMime', {
+                    type: typeText(detailRow.mediaType),
+                    mime: detailRow.mime || t('mediaLibrary.values.unknown'),
+                  })}</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.format')}</span>
                   <span className="ml-field-value">{formatOf(detailRow)}</span>
-                  <span className="ml-field-label">文件大小</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.size')}</span>
                   <span className="ml-field-value">{sizeText(detailRow.size)}</span>
-                  <span className="ml-field-label">尺寸</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.dimensions')}</span>
                   <span className="ml-field-value">
                     {detailRow.width && detailRow.height
                       ? `${detailRow.width} × ${detailRow.height}`
-                      : '未知'}
+                      : t('mediaLibrary.values.unknown')}
                   </span>
-                  <span className="ml-field-label">时长</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.duration')}</span>
                   <span className="ml-field-value">
                     {detailRow.mediaType === 'video' || detailRow.mediaType === 'audio'
                       ? durationText(detailRow.durationSec)
                       : '—'}
                   </span>
-                  <span className="ml-field-label">所属项目</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.project')}</span>
                   <span className="ml-field-value">{detailRow.projectName}</span>
-                  <span className="ml-field-label">添加时间</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.addedAt')}</span>
                   <span className="ml-field-value">{timeText(detailRow.createdAt)}</span>
-                  <span className="ml-field-label">生命周期</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.lifecycle')}</span>
                   <span className="ml-field-value">
-                    {MEDIA_LIFECYCLE_LABEL[detailRow.lifecycle as MediaLifecycle] ?? detailRow.lifecycle}
+                    {i18n.exists(`mediaLibrary.lifecycle.${detailRow.lifecycle as MediaLifecycle}`)
+                      ? t(`mediaLibrary.lifecycle.${detailRow.lifecycle as MediaLifecycle}`)
+                      : detailRow.lifecycle}
                   </span>
-                  <span className="ml-field-label">文件状态</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.fileStatus')}</span>
                   <span className="ml-field-value">
                     {detailRow.lifecycle === 'deleted' && detail && !detail.exists
-                      ? '已删除，文件已清理'
+                      ? t('mediaLibrary.drawer.cleanedDeleted')
                       : fileStatusText(detailRow.status)}
                   </span>
-                  <span className="ml-field-label">文件路径</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.filePath')}</span>
                   <span className="ml-field-value mono">{detail?.absPath ?? detailRow.relPath}</span>
                 </div>
                 {detailRow.status === 'file_invalid' && (
                   <p className="ml-drawer-note">
-                    文件无法读取：可能已损坏、权限不足、被其他程序占用，或格式不受支持。
+                    {t('mediaLibrary.drawer.unreadableNote')}
                   </p>
                 )}
               </section>
 
               <section className="ml-section">
-                <div className="ml-section-head"><h3>来源信息</h3></div>
+                <div className="ml-section-head"><h3>{t('mediaLibrary.drawer.sections.source')}</h3></div>
                 <div className="ml-field">
-                  <span className="ml-field-label">来源类型</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.sourceType')}</span>
                   <span className="ml-field-value">{sourceText(detailRow.sourceKind)}</span>
-                  <span className="ml-field-label">来源任务 ID</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.sourceTaskId')}</span>
                   <span className="ml-field-value mono">
                     {detail?.sourceJobBizId || '—'}
                     {detail?.sourceJobBizId && onOpenTask && (
@@ -1929,111 +1951,111 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                         className="ml-link ml-inline-link"
                         onClick={() => onOpenTask(detailRow.projectPath, detail.sourceJobBizId)}
                       >
-                        查看生成任务
+                        {t('mediaLibrary.drawer.viewTask')}
                       </button>
                     )}
                   </span>
-                  <span className="ml-field-label">来源业务模块</span>
-                  <span className="ml-field-value">{detail?.sourceModule || '未知'}</span>
-                  <span className="ml-field-label">导入时间</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.sourceModule')}</span>
+                  <span className="ml-field-value">{detail?.sourceModule || t('mediaLibrary.values.unknown')}</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.importedAt')}</span>
                   <span className="ml-field-value">{timeText(detailRow.createdAt)}</span>
-                  <span className="ml-field-label">导入方式</span>
-                  <span className="ml-field-value">{detail?.importMethod || '未知'}</span>
+                  <span className="ml-field-label">{t('mediaLibrary.drawer.fields.importMethod')}</span>
+                  <span className="ml-field-value">{detail?.importMethod || t('mediaLibrary.values.unknown')}</span>
                 </div>
               </section>
 
               <section className="ml-section" ref={refsRef}>
                 <div className="ml-section-head">
-                  <h3>关联对象</h3>
-                  <button className="ml-link" disabled={detailLoading} onClick={reloadDetail}>刷新引用</button>
+                  <h3>{t('mediaLibrary.drawer.sections.references')}</h3>
+                  <button className="ml-link" disabled={detailLoading} onClick={reloadDetail}>{t('mediaLibrary.drawer.refreshRefs')}</button>
                 </div>
                 {refs.length === 0 ? (
-                  <p className="ml-drawer-note">当前素材尚未关联业务对象。</p>
+                  <p className="ml-drawer-note">{t('mediaLibrary.drawer.refsEmpty')}</p>
                 ) : (
                   <div className="ml-ref-list">
                     {refs.map((ref) => (
                       <div className="ml-ref" key={`${ref.kind}:${ref.bizId}`}>
-                        <span className="ml-ref-kind">{REF_KIND_LABEL[ref.kind]}</span>
+                        <span className="ml-ref-kind">{t(REF_KIND_KEY[ref.kind])}</span>
                         <span className="ml-ref-name" title={ref.name}>{ref.name}</span>
                         <span className="ml-ref-id">{ref.bizId}</span>
                         {(ref.kind === 'shot' || (ref.kind === 'asset' && ref.assetType && ref.assetType !== 'shot')) && (
-                          <button className="ml-ref-jump" onClick={() => refJump(ref)}>打开</button>
+                          <button className="ml-ref-jump" onClick={() => refJump(ref)}>{t('mediaLibrary.drawer.openRef')}</button>
                         )}
                       </div>
                     ))}
                   </div>
                 )}
                 <p className="ml-drawer-note">
-                  引用关系由对应业务模块维护；素材库不在这里改采用或默认图。文件物理位置与业务引用是两回事。
+                  {t('mediaLibrary.drawer.refsNote')}
                 </p>
               </section>
 
               <section className="ml-section">
-                <div className="ml-section-head"><h3>操作</h3></div>
+                <div className="ml-section-head"><h3>{t('mediaLibrary.drawer.sections.actions')}</h3></div>
                 <div className="ml-actions">
                   <button
                     className="ml-btn"
                     disabled={busy || !detail?.exists}
                     onClick={() => void exportRow(detailRow)}
                   >
-                    <Icon name="delivery" size={14} />导出素材
+                    <Icon name="delivery" size={14} />{t('mediaLibrary.drawer.exportMedia')}
                   </button>
                   <button className="ml-btn" disabled={busy} onClick={() => void locate(detailRow)}>
-                    <Icon name="folder" size={14} />打开文件位置
+                    <Icon name="folder" size={14} />{t('mediaLibrary.common.openLocation')}
                   </button>
                   <button
                     className="ml-btn"
                     disabled={busy || !detail?.exists}
                     onClick={() => void copyPath(detailRow)}
                   >
-                    <Icon name="copy" size={14} />复制文件路径
+                    <Icon name="copy" size={14} />{t('mediaLibrary.drawer.copyPath')}
                   </button>
                   <button className="ml-btn" disabled={busy} onClick={() => openRename(detailRow)}>
-                    <Icon name="pencil" size={14} />重命名显示名称
+                    <Icon name="pencil" size={14} />{t('mediaLibrary.drawer.rename')}
                   </button>
                   <button
                     className="ml-btn"
                     disabled={detailLoading}
                     onClick={() => refsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
                   >
-                    查看引用关系
+                    {t('mediaLibrary.drawer.viewRefs')}
                   </button>
                   {!detail?.exists && (
                     <button className="ml-btn" disabled={busy} onClick={() => void relink(detailRow)}>
-                      重新定位
+                      {t('mediaLibrary.drawer.relink')}
                     </button>
                   )}
                   {detailRow.lifecycle !== 'deleted' && (
                     <button className="ml-btn ml-btn-danger" disabled={busy} onClick={() => void askTrash(detailRow)}>
-                      <Icon name="trash" size={14} />删除素材
+                      <Icon name="trash" size={14} />{t('mediaLibrary.drawer.deleteMedia')}
                     </button>
                   )}
                 </div>
 
                 {!detail?.exists && (
                   <p className="ml-drawer-note">
-                    素材文件不存在：导出与复制路径入口已禁用，可先「重新定位」找回文件。
+                    {t('mediaLibrary.drawer.missingActionsNote')}
                   </p>
                 )}
                 {detail?.exists && detailRow.lifecycle === 'deleted' && (
                   <p className="ml-drawer-note">
-                    该素材已删除：默认不提供导出入口，请先「恢复」再导出。
+                    {t('mediaLibrary.drawer.deletedActionsNote')}
                   </p>
                 )}
 
-                <div className="ml-section-head ml-section-sub"><h3>生命周期</h3></div>
+                <div className="ml-section-head ml-section-sub"><h3>{t('mediaLibrary.drawer.sections.lifecycle')}</h3></div>
                 <div className="ml-actions">
                   {detailRow.lifecycle === 'active' ? (
-                    <button className="ml-btn" disabled={busy} onClick={() => void doHide(detailRow)}>隐藏</button>
+                    <button className="ml-btn" disabled={busy} onClick={() => void doHide(detailRow)}>{t('mediaLibrary.drawer.hide')}</button>
                   ) : (
-                    <button className="ml-btn" disabled={busy} onClick={() => void doRestore(detailRow)}>恢复</button>
+                    <button className="ml-btn" disabled={busy} onClick={() => void doRestore(detailRow)}>{t('mediaLibrary.drawer.restore')}</button>
                   )}
                   <button className="ml-btn ml-btn-danger" disabled={busy} onClick={() => void askPurge(detailRow)}>
-                    物理删除
+                    {t('mediaLibrary.drawer.purge')}
                   </button>
                 </div>
                 <p className="ml-drawer-note">
-                  删除 = 逻辑删除（进回收站，可恢复）；物理删除会真正移除磁盘文件，且只在无任何业务引用时允许。
+                  {t('mediaLibrary.drawer.lifecycleNote')}
                 </p>
               </section>
             </>
@@ -2052,7 +2074,7 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
           height={previewRow.height}
           durationSec={previewRow.durationSec}
           exists={previewRow.status !== 'file_missing' && previewRow.lifecycle !== 'deleted'}
-          missingHint={previewRow.status === 'file_missing' ? '素材文件不存在，无法预览。' : undefined}
+          missingHint={previewRow.status === 'file_missing' ? t('mediaLibrary.preview.missing') : undefined}
           busy={busy}
           onClose={() => setPreviewRow(null)}
           onOpenLocation={() => void locate(previewRow)}
@@ -2062,28 +2084,28 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
 
       {rename && (
         <Dialog
-          title="重命名显示名称"
+          title={t('mediaLibrary.renameDialog.title')}
           size="confirm"
-          ariaLabel="重命名显示名称"
+          ariaLabel={t('mediaLibrary.renameDialog.aria')}
           busy={busy}
           onClose={() => { if (!busy) setRename(null) }}
           footer={(
             <>
-              <Button disabled={busy} onClick={() => setRename(null)}>取消</Button>
-              <Button variant="primary" disabled={busy} onClick={() => void submitRename()}>确认</Button>
+              <Button disabled={busy} onClick={() => setRename(null)}>{t('mediaLibrary.common.cancel')}</Button>
+              <Button variant="primary" disabled={busy} onClick={() => void submitRename()}>{t('mediaLibrary.common.confirm')}</Button>
             </>
           )}
         >
           <div className="ml-rename">
             <p className="ml-rename-note">
-              只修改软件里的显示名称，不改物理文件名、不改素材 ID、不影响已有引用。
+              {t('mediaLibrary.renameDialog.note')}
             </p>
             <label className="ml-field-inline">
-              <span>当前名称</span>
+              <span>{t('mediaLibrary.renameDialog.currentName')}</span>
               <span className="ml-field-value">{rename.current || '—'}</span>
             </label>
             <label className="ml-field-inline">
-              <span>新名称（不能为空，最多 100 个字符）</span>
+              <span>{t('mediaLibrary.renameDialog.newName')}</span>
               <TextInput
                 autoFocus
                 value={rename.value}
@@ -2097,17 +2119,17 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
 
       {importState && (
         <Dialog
-          title="导入素材"
+          title={t('mediaLibrary.importDialog.title')}
           size="complex"
-          ariaLabel="导入素材"
+          ariaLabel={t('mediaLibrary.importDialog.aria')}
           maskClosable={!importState.busy}
           busy={importState.busy}
           onClose={() => { if (!importState.busy) setImportState(null) }}
           footer={importResult ? (
-            <Button onClick={() => setImportState(null)}>完成</Button>
+            <Button onClick={() => setImportState(null)}>{t('mediaLibrary.common.done')}</Button>
           ) : (
             <>
-              <Button disabled={importState.busy} onClick={() => setImportState(null)}>取消</Button>
+              <Button disabled={importState.busy} onClick={() => setImportState(null)}>{t('mediaLibrary.common.cancel')}</Button>
               <Button
                 variant="primary"
                 disabled={
@@ -2118,18 +2140,22 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                 }
                 onClick={() => void confirmImport()}
               >
-                {importState.busy ? '导入中…' : `确认导入${importSelectedCount ? `（${importSelectedCount}）` : ''}`}
+                {importState.busy
+                  ? t('mediaLibrary.importDialog.importing')
+                  : importSelectedCount
+                    ? t('mediaLibrary.importDialog.confirmImportCount', { count: importSelectedCount })
+                    : t('mediaLibrary.importDialog.confirmImport')}
               </Button>
             </>
           )}
         >
           <div className="ml-import">
             <label className="ml-field-inline">
-              <span>目标项目</span>
+              <span>{t('mediaLibrary.importDialog.targetProject')}</span>
               <select
                 className="ml-select project"
                 value={importState.targetPath}
-                aria-label="导入目标项目"
+                aria-label={t('mediaLibrary.importDialog.targetAria')}
                 disabled={importState.busy || Boolean(importResult)}
                 onChange={(e) => {
                   const target = e.target.value
@@ -2137,10 +2163,10 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                   if (target && importState.files.length > 0) void runImportCheck(target, importState.files)
                 }}
               >
-                <option value="">请选择目标项目</option>
+                <option value="">{t('mediaLibrary.importDialog.targetPlaceholder')}</option>
                 {projects.map((p) => (
                   <option key={p.path} value={p.path}>
-                    {p.name}{p.health === 'normal' ? '' : '（不可访问）'}
+                    {p.name}{p.health === 'normal' ? '' : t('mediaLibrary.filters.unavailableSuffix')}
                   </option>
                 ))}
               </select>
@@ -2153,24 +2179,25 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                   disabled={importState.busy || importState.checking}
                   onClick={() => void pickImportFiles()}
                 >
-                  <Icon name="plus" size={14} />选择文件…
+                  <Icon name="plus" size={14} />{t('mediaLibrary.importDialog.pickFiles')}
                 </button>
                 <span className="ml-drawer-note">
-                  支持 PNG / JPG / JPEG / WEBP、MP4 / MOV / WEBM、MP3 / WAV / M4A / AAC，以及 txt / md / json。
-                  导入默认「候选 / 未关联」，不会自动采用。
+                  {t('mediaLibrary.importDialog.formatsNote')}
                 </span>
               </div>
             )}
 
             {importState.error && <div className="ml-drawer-error">{importState.error}</div>}
-            {importState.checking && <LoadingBlock message="正在检查文件类型、大小与重复…" />}
+            {importState.checking && <LoadingBlock message={t('mediaLibrary.importDialog.checking')} />}
 
             {importCheck && !importResult && (
               <>
                 {importCheck.items.some((i) => i.duplicate) && (
                   <div className="ml-import-dupe-bar">
                     <span className="muted">
-                      检测到 {importCheck.items.filter((i) => i.duplicate).length} 个重复文件，默认跳过导入。
+                      {t('mediaLibrary.importDialog.duplicatesFound', {
+                        count: importCheck.items.filter((i) => i.duplicate).length,
+                      })}
                     </span>
                     <button
                       className="ml-link"
@@ -2181,7 +2208,7 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                         ),
                       })}
                     >
-                      全部跳过重复
+                      {t('mediaLibrary.importDialog.skipAllDuplicates')}
                     </button>
                     <button
                       className="ml-link"
@@ -2193,20 +2220,21 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                         setImportState({ ...importState, excluded: next })
                       }}
                     >
-                      全部导入重复
+                      {t('mediaLibrary.importDialog.importAllDuplicates')}
                     </button>
                   </div>
                 )}
                 <div className="ml-import-list">
                 {importCheck.items.map((item) => {
                   const excluded = importState.excluded.has(item.file)
-                  const statusText = !item.exists
-                    ? '无法读取'
+                  const statusKind = !item.exists
+                    ? 'unreadable'
                     : item.mediaType === 'unsupported'
-                      ? '不支持'
+                      ? 'unsupported'
                       : item.duplicate
-                        ? '重复'
-                        : '可导入'
+                        ? 'duplicate'
+                        : 'importable'
+                  const statusText = t(`mediaLibrary.importDialog.itemStatus.${statusKind}`)
                   return (
                     <div className={`ml-import-row${excluded ? ' excluded' : ''}`} key={item.file}>
                       <Checkbox
@@ -2221,15 +2249,19 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                         label=""
                       />
                       <span className="ml-import-name" title={item.file}>{item.name}</span>
-                      <span className="ml-import-type">{item.mediaType === 'unsupported' ? '不支持' : TYPE_LABEL[item.mediaType]}</span>
+                      <span className="ml-import-type">
+                        {item.mediaType === 'unsupported'
+                          ? t('mediaLibrary.importDialog.unsupportedType')
+                          : typeText(item.mediaType)}
+                      </span>
                       <span className="ml-import-size">{sizeText(item.size)}</span>
-                      <span className={`ml-badge ${statusText === '可导入' ? 'ml-c-good' : statusText === '重复' ? 'ml-c-warn' : 'ml-c-bad'}`}>
+                      <span className={`ml-badge ${statusKind === 'importable' ? 'ml-c-good' : statusKind === 'duplicate' ? 'ml-c-warn' : 'ml-c-bad'}`}>
                         {statusText}
                       </span>
                       <span className="ml-import-reason">
                         {item.duplicate && item.duplicateOf ? (
                           <>
-                            检测到相同文件。
+                            {t('mediaLibrary.importDialog.duplicateSameFile')}
                             <button
                               className="ml-link"
                               onClick={() => {
@@ -2237,10 +2269,10 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                                 void openDetailById(importCheck.projectPath, item.duplicateOf as string)
                               }}
                             >
-                              查看已有素材
+                              {t('mediaLibrary.importDialog.viewExisting')}
                             </button>
                           </>
-                        ) : item.reason ?? (item.duplicate ? '检测到相同文件。' : '')}
+                        ) : item.reason ?? (item.duplicate ? t('mediaLibrary.importDialog.duplicateSameFile') : '')}
                       </span>
                     </div>
                   )
@@ -2252,24 +2284,34 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
             {importResult && (
               <div className="ml-import-result">
                 <div className="ml-import-summary">
-                  成功 {importResult.imported} · 跳过 {importResult.skipped} · 失败 {importResult.rejected.length}
+                  {t('mediaLibrary.importDialog.summary', {
+                    imported: importResult.imported,
+                    skipped: importResult.skipped,
+                    failed: importResult.rejected.length,
+                  })}
                 </div>
                 <div className="ml-import-list">
                   {importResult.results.map((r) => (
                     <div className="ml-import-row" key={`${r.file}:${r.status}`}>
                       <span className={`ml-badge ${r.status === 'imported' ? 'ml-c-good' : r.status === 'skipped' ? 'ml-c-warn' : 'ml-c-bad'}`}>
-                        {r.status === 'imported' ? '成功' : r.status === 'skipped' ? '跳过' : '失败'}
+                        {r.status === 'imported'
+                          ? t('mediaLibrary.importDialog.resultStatus.imported')
+                          : r.status === 'skipped'
+                            ? t('mediaLibrary.importDialog.resultStatus.skipped')
+                            : t('mediaLibrary.importDialog.resultStatus.failed')}
                       </span>
                       <span className="ml-import-name" title={r.file}>{r.file.split(/[\\/]/).pop() || r.file}</span>
                       <span className="ml-import-reason">
-                        {r.reason ?? (r.bizId ? `素材 ID ${r.bizId}` : '')}
+                        {r.reason ?? (r.bizId ? t('mediaLibrary.importDialog.mediaId', { id: r.bizId }) : '')}
                       </span>
                     </div>
                   ))}
                 </div>
                 {importResult.rejected.length > 0 && (
                   <p className="ml-drawer-note">
-                    失败文件：{importResult.rejected.map((r) => r.file).join('、')}。单个失败不影响其他文件。
+                    {t('mediaLibrary.importDialog.rejectedFiles', {
+                      files: importResult.rejected.map((r) => r.file).join(t('mediaLibrary.listSeparator')),
+                    })}
                   </p>
                 )}
               </div>
@@ -2282,46 +2324,46 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
         <Dialog
           title={
             confirm.kind === 'refs'
-              ? '素材仍被引用'
+              ? t('mediaLibrary.confirm.refsTitle')
               : confirm.kind === 'trash'
-                ? '删除素材'
+                ? t('mediaLibrary.confirm.trashTitle')
                 : confirm.kind === 'batchTrash'
-                  ? '批量删除素材'
-                  : '物理删除文件'
+                  ? t('mediaLibrary.confirm.batchTrashTitle')
+                  : t('mediaLibrary.confirm.purgeTitle')
           }
           size="confirm"
-          ariaLabel="确认操作"
+          ariaLabel={t('mediaLibrary.confirm.aria')}
           busy={busy}
           onClose={() => { if (!busy) setConfirm(null) }}
           footer={confirm.kind === 'refs' ? (
-            <Button onClick={() => setConfirm(null)}>取消</Button>
+            <Button onClick={() => setConfirm(null)}>{t('mediaLibrary.common.cancel')}</Button>
           ) : confirm.kind === 'trash' ? (
             <>
-              <Button disabled={busy} onClick={() => setConfirm(null)}>取消</Button>
+              <Button disabled={busy} onClick={() => setConfirm(null)}>{t('mediaLibrary.common.cancel')}</Button>
               <Button variant="danger" disabled={busy} onClick={() => void doTrash(confirm.row)}>
-                确认删除
+                {t('mediaLibrary.confirm.confirmTrash')}
               </Button>
             </>
           ) : confirm.kind === 'batchTrash' ? (
             <>
-              <Button disabled={busy} onClick={() => setConfirm(null)}>取消</Button>
+              <Button disabled={busy} onClick={() => setConfirm(null)}>{t('mediaLibrary.common.cancel')}</Button>
               <Button
                 variant="danger"
                 disabled={busy || confirm.rows.length === 0}
                 onClick={() => void doBatchTrash()}
               >
-                确认删除 {confirm.rows.length} 个
+                {t('mediaLibrary.confirm.confirmBatchTrash', { count: confirm.rows.length })}
               </Button>
             </>
           ) : (
             <>
-              <Button disabled={busy} onClick={() => setConfirm(null)}>取消</Button>
+              <Button disabled={busy} onClick={() => setConfirm(null)}>{t('mediaLibrary.common.cancel')}</Button>
               <Button
                 variant="danger"
                 disabled={busy || !confirm.checked}
                 onClick={() => void doPurge(confirm.row)}
               >
-                确认物理删除
+                {t('mediaLibrary.confirm.confirmPurge')}
               </Button>
             </>
           )}
@@ -2333,60 +2375,64 @@ export default function MediaLibraryPage({ onOpenShot, onOpenAsset, onOpenTask, 
                 <div className="ml-ref-list">
                   {confirm.refs.map((ref) => (
                     <div className="ml-ref" key={`${ref.kind}:${ref.bizId}`}>
-                      <span className="ml-ref-kind">{REF_KIND_LABEL[ref.kind]}</span>
+                      <span className="ml-ref-kind">{t(REF_KIND_KEY[ref.kind])}</span>
                       <span className="ml-ref-name" title={ref.name}>{ref.name}</span>
                       <span className="ml-ref-id">{ref.bizId}</span>
                     </div>
                   ))}
                 </div>
               )}
-              <p>请在对应业务模块解除引用后再操作。</p>
+              <p>{t('mediaLibrary.confirm.refsAction')}</p>
             </>
           ) : confirm.kind === 'trash' ? (
             <>
-              <p>删除后，该素材将从默认素材列表中隐藏。文件是否立即从磁盘删除，以系统回收策略为准。</p>
+              <p>{t('mediaLibrary.confirm.trashBody')}</p>
               <p className="ml-field-value mono">{confirm.row.displayName || confirm.row.fileName}</p>
             </>
           ) : confirm.kind === 'batchTrash' ? (
             <>
               <p>
-                已选 {confirm.rows.length + confirm.blocked.length} 个素材：可删除{' '}
-                <b>{confirm.rows.length}</b> 个；引用检查未通过 / 已在回收站{' '}
-                <b>{confirm.blocked.length}</b> 个（跳过）。
+                {t('mediaLibrary.confirm.batchPrefix', { total: confirm.rows.length + confirm.blocked.length })}
+                <b>{confirm.rows.length}</b>
+                {t('mediaLibrary.confirm.batchMiddle')}
+                <b>{confirm.blocked.length}</b>
+                {t('mediaLibrary.confirm.batchSuffix')}
               </p>
               {confirm.blocked.length > 0 && (
                 <div className="ml-batch-blocked">
-                  <div className="ml-drawer-note">以下素材仍被业务对象引用，已自动跳过：</div>
+                  <div className="ml-drawer-note">{t('mediaLibrary.confirm.blockedTitle')}</div>
                   <ul>
                     {confirm.blocked.slice(0, 10).map((row) => (
                       <li key={mediaRowKey(row)}>
                         <span className="ml-field-value">{row.displayName}</span>
                         <span className="ml-drawer-note">
-                          {row.lifecycle !== 'active' ? '已在回收站' : `被 ${row.refCount} 个业务对象引用`}
+                          {row.lifecycle !== 'active'
+                            ? t('mediaLibrary.confirm.blockedInTrash')
+                            : t('mediaLibrary.confirm.blockedReferenced', { count: row.refCount })}
                         </span>
                       </li>
                     ))}
                   </ul>
                   {confirm.blocked.length > 10 && (
-                    <div className="ml-drawer-note">…等 {confirm.blocked.length} 个</div>
+                    <div className="ml-drawer-note">{t('mediaLibrary.confirm.blockedMore', { count: confirm.blocked.length })}</div>
                   )}
                 </div>
               )}
               {confirm.rows.length === 0 && (
-                <p className="ml-drawer-error">没有可删除的素材：全部被引用或已在回收站。</p>
+                <p className="ml-drawer-error">{t('mediaLibrary.confirm.nothingToDelete')}</p>
               )}
               <p className="ml-drawer-note">
-                批量删除只做逻辑删除（进回收站，可恢复），不会物理删除文件；物理删除请到素材详情逐条确认。
+                {t('mediaLibrary.confirm.batchNote')}
               </p>
             </>
           ) : (
             <>
-              <p>物理删除会真正从磁盘移除文件，无法撤销。只有没有任何业务引用时才允许。</p>
+              <p>{t('mediaLibrary.confirm.purgeBody')}</p>
               <p className="ml-field-value mono">{confirm.row.displayName || confirm.row.fileName}</p>
               <Checkbox
                 checked={confirm.checked}
                 onChange={(checked) => setConfirm({ ...confirm, checked })}
-                label="我确认要从磁盘永久删除这个文件"
+                label={t('mediaLibrary.confirm.purgeCheckbox')}
               />
             </>
           )}

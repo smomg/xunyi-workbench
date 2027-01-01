@@ -6,6 +6,7 @@
  */
 
 import { useId } from 'react'
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export interface SwitchProps {
@@ -30,6 +31,7 @@ export default function Switch({
   className,
   ariaLabel,
 }: SwitchProps): React.JSX.Element {
+  const { t } = useTranslation()
   const autoId = useId()
   const inputId = id ?? autoId
   return (
@@ -41,7 +43,7 @@ export default function Switch({
         role="switch"
         checked={checked}
         disabled={disabled}
-        aria-label={ariaLabel ?? (label ? undefined : '开关')}
+        aria-label={ariaLabel ?? (label ? undefined : t('ui.switch.aria'))}
         aria-checked={checked}
         onChange={(e) => onChange?.(e.target.checked)}
       />

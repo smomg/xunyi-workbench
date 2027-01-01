@@ -23,6 +23,7 @@ import {
 import { extname, join, resolve } from 'node:path'
 import type { ProjectRegistryRow } from '@shared/ipc-contract'
 import { getProject, setProjectCover } from './store.ts'
+import mainI18n from '../i18n.ts'
 
 /** 封面目录（相对工程根）与文件名前缀 */
 export const COVER_DIR = 'cover'
@@ -60,28 +61,37 @@ function removeStaleCovers(dir: string, keep: string): void {
 export function setCover(input: { path: string; sourceFile: string }): ProjectRegistryRow {
   const projectPath = (input.path ?? '').trim()
   const source = (input.sourceFile ?? '').trim()
-  if (!projectPath) throw new Error('项目路径不能为空')
-  if (!getProject(projectPath)) throw new Error('注册表里没有这个项目：' + projectPath)
-  if (!source) throw new CoverError('coverMissing', '请先选择封面图片文件')
+  if (!projectPath) throw new Error(mainI18n.t('mainRegistry.errors.pathRequired'))
+  if (!getProject(projectPath)) {
+    throw new Error(mainI18n.t('mainRegistry.errors.projectNotFound', { path: projectPath }))
+  }
+  if (!source) throw new CoverError('coverMissing', mainI18n.t('mainRegistry.errors.coverMissing'))
 
   const ext = extname(source).toLowerCase()
   if (!ALLOWED_EXT.has(ext)) {
     throw new CoverError(
       'coverFormat',
-      `封面只支持 png / jpg / webp，当前是 ${ext ? ext.replace('.', '').toUpperCase() : '未知格式'}`,
+      mainI18n.t('mainRegistry.errors.coverFormat', {
+        format: ext ? ext.replace('.', '').toUpperCase() : mainI18n.t('mainRegistry.format.unknown'),
+      }),
     )
   }
   if (!existsSync(source)) {
-    throw new CoverError('coverMissing', '封面文件不存在：' + source)
+    throw new CoverError('coverMissing', mainI18n.t('mainRegistry.errors.coverFileMissing', { path: source }))
   }
   const st = statSync(source)
-  if (!st.isFile()) throw new CoverError('coverMissing', '封面不是文件：' + source)
+  if (!st.isFile()) {
+    throw new CoverError('coverMissing', mainI18n.t('mainRegistry.errors.coverNotFile', { path: source }))
+  }
   if (st.size > MAX_COVER_BYTES) {
     const mb = (st.size / 1024 / 1024).toFixed(1)
-    throw new CoverError('coverTooLarge', `封面不能超过 10MB（当前 ${mb}MB）`)
+    throw new CoverError('coverTooLarge', mainI18n.t('mainRegistry.errors.coverTooLarge', { mb }))
   }
   if (!existsSync(projectPath) || !statSync(projectPath).isDirectory()) {
-    throw new CoverError('projectUnavailable', '项目位置不可用，无法保存封面：' + projectPath)
+    throw new CoverError(
+      'projectUnavailable',
+      mainI18n.t('mainRegistry.errors.projectUnavailable', { path: projectPath }),
+    )
   }
 
   const dir = join(projectPath, COVER_DIR)
@@ -101,8 +111,10 @@ export function setCover(input: { path: string; sourceFile: string }): ProjectRe
  */
 export function clearCover(input: { path: string }): ProjectRegistryRow {
   const projectPath = (input.path ?? '').trim()
-  if (!projectPath) throw new Error('项目路径不能为空')
-  if (!getProject(projectPath)) throw new Error('注册表里没有这个项目：' + projectPath)
+  if (!projectPath) throw new Error(mainI18n.t('mainRegistry.errors.pathRequired'))
+  if (!getProject(projectPath)) {
+    throw new Error(mainI18n.t('mainRegistry.errors.projectNotFound', { path: projectPath }))
+  }
 
   const dir = join(projectPath, COVER_DIR)
   if (existsSync(dir) && statSync(dir).isDirectory()) {

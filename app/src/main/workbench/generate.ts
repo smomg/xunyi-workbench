@@ -29,6 +29,7 @@ import { WorkbenchError } from './shots.ts'
 import { newBatchGroupId } from './job-batch.ts'
 import { assertShotDurationReady } from '../domain/shot-duration.ts'
 import { inferAspectRatioFromText, sizeForAspectRatio } from '../../shared/aspect-ratio.ts'
+import mainI18n from '../i18n.ts'
 
 interface DocShotBrief {
   biz_id: string
@@ -71,7 +72,7 @@ export function resolveTarget(req: {
   if (!hasProvider(providerId)) {
     throw new WorkbenchError(
       'provider_not_found',
-      `没有注册这个服务商：${providerId}（先在设置里配置图片服务商，或显式传 providerId）`,
+      mainI18n.t('mainWorkbenchOps.generate.providerNotRegistered', { providerId }),
     )
   }
 
@@ -82,7 +83,7 @@ export function resolveTarget(req: {
   if (!modelId) {
     throw new WorkbenchError(
       'noModel',
-      `服务商 ${providerId} 没有可用的图片模型：先配置模型，或在参数里显式传 modelId`,
+      mainI18n.t('mainWorkbenchOps.generate.providerNoImageModel', { providerId }),
     )
   }
 
@@ -92,7 +93,11 @@ export function resolveTarget(req: {
   if (explicitAspect && capability && !capability.aspectRatios.includes(explicitAspect)) {
     throw new WorkbenchError(
       'badAspect',
-      `模型 ${capability.modelId} 不支持比例 ${explicitAspect}（支持 ${capability.aspectRatios.join('/') || '无'}）`,
+      mainI18n.t('mainWorkbenchOps.generate.badAspect', {
+        modelId: capability.modelId,
+        aspectRatio: explicitAspect,
+        supported: capability.aspectRatios.join('/') || mainI18n.t('mainWorkbenchOps.shared.none'),
+      }),
     )
   }
   const aspectRatio = explicitAspect
@@ -112,7 +117,7 @@ export function resolveTarget(req: {
   const rawN = req.n ?? 1
   const n = Number(rawN)
   if (!Number.isInteger(n) || n < 1) {
-    throw new WorkbenchError('badN', `数量必须是正整数：${String(rawN)}`)
+    throw new WorkbenchError('badN', mainI18n.t('mainWorkbenchOps.generate.badN', { raw: String(rawN) }))
   }
 
   return {
@@ -151,12 +156,14 @@ export async function generateImage(
       tempRefBizIds?: string[]
   },
 ): Promise<WorkbenchGenerateResult> {
-  if (!String(root ?? '').trim()) throw new WorkbenchError('badRoot', '工程路径不能为空')
+  if (!String(root ?? '').trim()) {
+    throw new WorkbenchError('badRoot', mainI18n.t('mainWorkbenchOps.shared.badRoot'))
+  }
   const prompt = String(req.prompt ?? '').trim()
-  if (!prompt) throw new WorkbenchError('emptyPrompt', '提示词不能为空')
+  if (!prompt) throw new WorkbenchError('emptyPrompt', mainI18n.t('mainWorkbenchOps.shared.emptyPrompt'))
 
   const shotBizId = String(req.shotBizId ?? '').trim()
-  if (!shotBizId) throw new WorkbenchError('badShot', 'shotBizId 不能为空')
+  if (!shotBizId) throw new WorkbenchError('badShot', mainI18n.t('mainWorkbenchOps.generate.badShot'))
 
   const shot = db
     .prepare(
@@ -165,13 +172,21 @@ export async function generateImage(
        FROM doc_shot WHERE biz_id = ? AND deleted_at IS NULL`,
     )
     .get(shotBizId) as DocShotBrief | undefined
-  if (!shot) throw new WorkbenchError('shotNotFound', `没有这个镜头：${shotBizId}`)
+  if (!shot) {
+    throw new WorkbenchError(
+      'shotNotFound',
+      mainI18n.t('mainWorkbenchOps.shared.shotNotFound', { shotBizId }),
+    )
+  }
 
   // 硬约束 1（E-05）：时长没定死的镜头不得进入生成；不按 0 秒或默认值硬跑
   assertShotDurationReady(
     shot.duration,
-    `镜头 ${String(shot.biz_id)}（第 ${Number(shot.shot_number)} 镜）`,
-      '生成首帧',
+    mainI18n.t('mainWorkbenchOps.generate.durationShotLabel', {
+      shotBizId: String(shot.biz_id),
+      shotNumber: Number(shot.shot_number),
+    }),
+    mainI18n.t('mainWorkbenchOps.generate.durationAction'),
   )
 
   const target = resolveTarget({ ...req, prompt })

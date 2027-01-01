@@ -33,6 +33,7 @@ import { strField } from './normalize.ts'
 import { sha256Text } from '../project/hash.ts'
 import { withTransaction } from '../db/change-log.ts'
 import { writeVersion } from '../doc-version/index.ts'
+import mainI18n from '../i18n.ts'
 
 /** SQLITE_CANTOPEN：瞬时打不开临时 / 辅助文件时，对整个事务单元做有限重试。 */
 const CANT_OPEN_RETRY_DELAYS = [20, 60, 150]
@@ -394,12 +395,15 @@ function resolveWriteFields(
         ? resolveId(db, value, mapping)
         : (mapping.get(mapKey(REF_TARGET[field], value)) ?? lookupExistingId(db, REF_TARGET[field], value))
       if (resolved) {
-        if (failed.has(resolved)) missing.push(`${field} 指向的对象写入失败：${value}`)
-        else fields[field] = resolved
+        if (failed.has(resolved)) {
+          missing.push(mainI18n.t('mainDocs.commit.fieldObjectWriteFailed', { field, value }))
+        } else {
+          fields[field] = resolved
+        }
       } else if (OPTIONAL_REF_FIELDS.has(field)) {
         dropped.push(`${field}=${value}`)
       } else {
-        missing.push(`引用不存在：${field}=${value}`)
+        missing.push(mainI18n.t('mainDocs.commit.refMissing', { field, value }))
       }
     } else {
       fields[field] = value
@@ -452,7 +456,7 @@ function commitClear(
     )
     .all(pkg.id) as { id: number; object_type: string; object_biz_id: string | null; action: string; after_json: string | null }[]
   if (recs.length === 0) {
-    throw new Error(`清空批次 ${pkg.biz_id} 没有目标记录，不能提交`)
+    throw new Error(mainI18n.t('mainDocs.commit.clearBatchNoTargets', { packageId: pkg.biz_id }))
   }
 
   const report: ImportReport = {
@@ -470,7 +474,12 @@ function commitClear(
     const type = rec.object_type as DocObjectType
     if (!(type in TABLE_SPEC) || type === 'Project') {
       report.errors++
-      report.details.push({ objectType: type, objectId: rec.object_biz_id ?? '', action: 'error', message: '清空目标类型非法' })
+      report.details.push({
+        objectType: type,
+        objectId: rec.object_biz_id ?? '',
+        action: 'error',
+        message: mainI18n.t('mainDocs.commit.clearBadTargetType'),
+      })
       continue
     }
     let payload: { id?: string } = {}
@@ -480,7 +489,12 @@ function commitClear(
     const bizId = String(payload.id ?? rec.object_biz_id ?? '').trim()
     if (!bizId) {
       report.errors++
-      report.details.push({ objectType: type, objectId: '', action: 'error', message: '清空目标缺少业务 ID' })
+      report.details.push({
+        objectType: type,
+        objectId: '',
+        action: 'error',
+        message: mainI18n.t('mainDocs.commit.clearMissingBizId'),
+      })
       continue
     }
 
@@ -488,19 +502,32 @@ function commitClear(
     const choice = choices.get(key)
     if (choice !== 'clear' && choice !== 'apply') {
       report.skipped++
-      report.details.push({ objectType: type, objectId: bizId, action: 'keep', message: '未确认清空，保留' })
+      report.details.push({
+        objectType: type,
+        objectId: bizId,
+        action: 'keep',
+        message: mainI18n.t('mainDocs.commit.clearNotConfirmed'),
+      })
       continue
     }
 
     const before = readRow(db, type, bizId)
     if (!before) {
       report.errors++
-      report.details.push({ objectType: type, objectId: bizId, action: 'error', message: '资料已不存在或已删除，未执行清空' })
+      report.details.push({
+        objectType: type,
+        objectId: bizId,
+        action: 'error',
+        message: mainI18n.t('mainDocs.commit.clearTargetGone'),
+      })
       continue
     }
 
     try {
-      withCantOpenRetry(() => withTransaction(db, { actor: 'external', note: `清空资料 ${type}` }, (tx) => {
+      withCantOpenRetry(() => withTransaction(db, {
+        actor: 'external',
+        note: mainI18n.t('mainDocs.commit.clearChangeNote', { type }),
+      }, (tx) => {
         const rowId = logicallyDeleteDoc(db, type, bizId)
         tx.record({
           op: 'doc-import-clear',
@@ -512,14 +539,27 @@ function commitClear(
         })
       }))
       report.updated++
-      report.details.push({ objectType: type, objectId: bizId, action: 'clear', message: '已清空（逻辑删除，行与文件保留）' })
+      report.details.push({
+        objectType: type,
+        objectId: bizId,
+        action: 'clear',
+        message: mainI18n.t('mainDocs.commit.cleared'),
+      })
     } catch (err) {
       report.errors++
-      report.details.push({ objectType: type, objectId: bizId, action: 'error', message: `清空失败：${(err as Error).message}` })
+      report.details.push({
+        objectType: type,
+        objectId: bizId,
+        action: 'error',
+        message: mainI18n.t('mainDocs.commit.clearFailed', { error: (err as Error).message }),
+      })
     }
   }
 
-  withCantOpenRetry(() => withTransaction(db, { actor: 'external', note: '资料清空提交' }, (tx) => {
+  withCantOpenRetry(() => withTransaction(db, {
+    actor: 'external',
+    note: mainI18n.t('mainDocs.commit.clearCommitNote'),
+  }, (tx) => {
     db.prepare(
       `UPDATE doc_import_package SET status = 'confirmed', confirmed_at = ?
        WHERE id = ? AND status = 'previewed'`,
@@ -553,12 +593,14 @@ export function commitPreview(
                      clear_scope_json, status, summary_json
               FROM doc_import_package WHERE id = ?`)
     .get(packageId) as PkgRow | undefined
-  if (!pkg) throw new Error(`没有这个导入包：id=${packageId}`)
-  if (pkg.status !== 'previewed') throw new Error(`导入包状态是 ${pkg.status}，不能重复提交`)
+  if (!pkg) throw new Error(mainI18n.t('mainDocs.commit.packageNotFound', { id: packageId }))
+  if (pkg.status !== 'previewed') {
+    throw new Error(mainI18n.t('mainDocs.commit.badStatus', { status: pkg.status }))
+  }
   // E-20：模式在预览时按 YAML operation 判定并落库；提交只接受这两个值。
   // full 的语义是「整包提交」——清空只由各条目已有的 clear 规则决定，不因 full 静默删除未出现的对象。
   if (!isImportMode(pkg.import_mode)) {
-    throw new Error(`未知导入模式：${pkg.import_mode}`)
+    throw new Error(mainI18n.t('mainDocs.commit.unknownMode', { mode: pkg.import_mode }))
   }
 
   const choices = new Map<string, ImportChoiceAction>()
@@ -623,12 +665,18 @@ export function commitPreview(
     const formalId = mapping.get(key) ?? unit.existingId ?? unit.obj.id
     if (decision === 'error') {
       report.errors++
-      detail(unit, 'error', unit.action === 'error' ? (unit.reason ?? '校验未通过，未写入') : undefined)
+      detail(
+        unit,
+        'error',
+        unit.action === 'error'
+          ? (unit.reason ?? mainI18n.t('mainDocs.commit.validationFailed'))
+          : undefined,
+      )
       continue
     }
     if (decision === 'conflict') {
       report.conflicts++
-      detail(unit, 'conflict', unit.reason ?? '存在冲突，需用户选择')
+      detail(unit, 'conflict', unit.reason ?? mainI18n.t('mainDocs.commit.conflictNeedsChoice'))
       continue
     }
     if (decision === 'keep') {
@@ -654,12 +702,18 @@ export function commitPreview(
       if (relDecision === 'error') {
         report.errors++
         failed.add(relFormal)
-        detail(rel, 'error', rel.action === 'error' ? (rel.reason ?? '校验未通过，未写入') : undefined)
+        detail(
+          rel,
+          'error',
+          rel.action === 'error'
+            ? (rel.reason ?? mainI18n.t('mainDocs.commit.validationFailed'))
+            : undefined,
+        )
         continue
       }
       if (relDecision === 'conflict') {
         report.conflicts++
-        detail(rel, 'conflict', rel.reason ?? '存在冲突，需用户选择')
+        detail(rel, 'conflict', rel.reason ?? mainI18n.t('mainDocs.commit.conflictNeedsChoice'))
         continue
       }
       if (relDecision === 'keep') {
@@ -677,7 +731,7 @@ export function commitPreview(
       if (relPrep.missing.length > 0) {
         report.errors++
         failed.add(relFormal)
-        detail(rel, 'error', relPrep.missing.join('；'))
+        detail(rel, 'error', relPrep.missing.join(mainI18n.t('mainDocs.common.sentenceSeparator')))
         continue
       }
       groupPlans.push({
@@ -693,17 +747,19 @@ export function commitPreview(
     const prep = resolveWriteFields(db, unit, decision, mapping, failed)
     if (prep.missing.length > 0) {
       report.errors++
-      detail(unit, 'error', prep.missing.join('；'))
+      detail(unit, 'error', prep.missing.join(mainI18n.t('mainDocs.common.sentenceSeparator')))
       failed.add(formalId)
       for (const plan of groupPlans) {
         report.errors++
         failed.add(plan.formalId)
-        detail(plan.unit, 'error', '主对象写入失败，关系不写入')
+        detail(plan.unit, 'error', mainI18n.t('mainDocs.commit.relationSkippedAfterMainFailure'))
       }
       continue
     }
     const dropNote = prep.dropped.length > 0
-      ? `已忽略无效的可选关联：${prep.dropped.join('；')}`
+      ? mainI18n.t('mainDocs.commit.droppedOptionalRefs', {
+        refs: prep.dropped.join(mainI18n.t('mainDocs.common.sentenceSeparator')),
+      })
       : undefined
 
     // 空数组清空（关系型）
@@ -720,7 +776,12 @@ export function commitPreview(
     // asNew：强制执行「新建」，忽略已有对象；formalId 已由 allocateIds 发新号
     const isCreate = decision === 'asNew' ? true : !unit.existingId
     try {
-      withCantOpenRetry(() => withTransaction(db, { actor: 'external', note: `资料导入 ${isCreate ? '新建' : '更新'}` }, (tx) => {
+      withCantOpenRetry(() => withTransaction(db, {
+        actor: 'external',
+        note: mainI18n.t(
+          isCreate ? 'mainDocs.commit.importNoteCreate' : 'mainDocs.commit.importNoteUpdate',
+        ),
+      }, (tx) => {
         const before = unit.existingId ? readRow(db, unit.type, unit.existingId) : null
         writeRow(db, unit.type, formalId, prep.fields, isCreate)
         // 迁移 32：新建场次没给 name 时按回填规则补（表内 id，与新库回填一致）
@@ -744,7 +805,9 @@ export function commitPreview(
           category: CATEGORY_OF_TYPE[unit.type] as Exclude<DocCategory, 'import'>,
           objectBizId: formalId,
           source: 'import',
-          summary: `导入包 ${pkg.biz_id}${decision === 'asNew' ? '（作为新资料）' : ''}`,
+          summary: decision === 'asNew'
+            ? mainI18n.t('mainDocs.commit.versionSummaryAsNew', { packageId: pkg.biz_id })
+            : mainI18n.t('mainDocs.commit.versionSummary', { packageId: pkg.biz_id }),
           snapshot: after ?? null,
         })
         tx.record({
@@ -753,7 +816,7 @@ export function commitPreview(
           entityId: after ? Number(after.id) : null,
           before,
           after,
-          note: `导入包 ${pkg.biz_id}`,
+          note: mainI18n.t('mainDocs.commit.changeLogNote', { packageId: pkg.biz_id }),
         })
         // 同一事务单元：主对象的关系记录（关系写失败 → 主对象一起回滚，TC-910）
         for (const plan of groupPlans) {
@@ -767,7 +830,7 @@ export function commitPreview(
             category: 'relationship',
             objectBizId: plan.formalId,
             source: 'import',
-            summary: `导入包 ${pkg.biz_id}`,
+            summary: mainI18n.t('mainDocs.commit.versionSummary', { packageId: pkg.biz_id }),
             snapshot: relAfter ?? null,
           })
           tx.record({
@@ -776,28 +839,36 @@ export function commitPreview(
             entityId: relAfter ? Number(relAfter.id) : null,
             before: relBefore,
             after: relAfter,
-            note: `导入包 ${pkg.biz_id}（随主对象事务单元）`,
+            note: mainI18n.t('mainDocs.commit.changeLogNoteRelation', { packageId: pkg.biz_id }),
           })
         }
       }))
       if (isCreate) report.created++
       else report.updated++
       if (unit.type === 'Issue') report.issues++
-      detail(unit, isCreate ? 'create' : 'update', decision === 'asNew' ? '作为新资料导入' : dropNote)
+      detail(
+        unit,
+        isCreate ? 'create' : 'update',
+        decision === 'asNew' ? mainI18n.t('mainDocs.commit.importedAsNew') : dropNote,
+      )
       for (const plan of groupPlans) {
         if (plan.isCreate) report.created++
         else report.updated++
         detail(plan.unit, plan.isCreate ? 'create' : 'update',
-          plan.decision === 'asNew' ? '作为新资料导入' : undefined)
+          plan.decision === 'asNew' ? mainI18n.t('mainDocs.commit.importedAsNew') : undefined)
       }
     } catch (err) {
       report.errors++
       failed.add(formalId)
-      detail(unit, 'error', `写入失败：${(err as Error).message}（主对象与其关系整体回滚）`)
+      detail(
+        unit,
+        'error',
+        mainI18n.t('mainDocs.commit.writeFailed', { error: (err as Error).message }),
+      )
       for (const plan of groupPlans) {
         report.errors++
         failed.add(plan.formalId)
-        detail(plan.unit, 'error', '随主对象事务整体回滚，未写入')
+        detail(plan.unit, 'error', mainI18n.t('mainDocs.commit.relationRolledBack'))
       }
     }
   }
@@ -830,7 +901,10 @@ export function commitPreview(
     conflict: report.conflicts,
     error: report.errors,
   })
-  withCantOpenRetry(() => withTransaction(db, { actor: 'external', note: '资料导入提交' }, (tx) => {
+  withCantOpenRetry(() => withTransaction(db, {
+    actor: 'external',
+    note: mainI18n.t('mainDocs.commit.importCommitNote'),
+  }, (tx) => {
     db.prepare(
       `UPDATE doc_import_package
        SET status = 'confirmed', confirmed_at = ?, summary_json = ?

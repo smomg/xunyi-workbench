@@ -72,6 +72,9 @@ function writePng(name) {
   return path
 }
 const read = (rel) => readFileSync(join(ROOT_DIR, rel), 'utf8')
+/** 产品中文文案已迁入语言包；源码只检查 i18n key，中文值单独核对。 */
+const zhCN = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
+const tr = (key) => key.split('.').reduce((obj, part) => (obj == null ? undefined : obj[part]), zhCN)
 
 try {
   await appApi.project.create({ root: P, name: 'B-04/B-05/B-06 自检' })
@@ -138,11 +141,19 @@ try {
 
   head('B-04 ③ UI 接线（静态）')
   const wbImportUi = read('src/renderer/src/WorkbenchPanel.tsx')
-  ok(/asset\.importPreview/.test(wbImportUi) && /导入镜头图片 · 预览/.test(wbImportUi),
+  ok(/asset\.importPreview/.test(wbImportUi)
+    && wbImportUi.includes("t('workbench.imageImport.title')")
+    && tr('workbench.imageImport.title') === '导入镜头图片 · 预览',
     'UI-08「导入图片」先打开预览弹窗（不直接写库）')
-  ok(/目标镜头 \{imgImp\.targetLabel\}/.test(wbImportUi) && /确认前不会复制文件、不会写库/.test(wbImportUi),
+  ok(wbImportUi.includes("t('workbench.imageImport.target', { label: imgImp.targetLabel })")
+    && wbImportUi.includes("t('workbench.imageImport.note')")
+    && tr('workbench.imageImport.target') === '目标镜头 {{label}}'
+    && tr('workbench.imageImport.note') === '确认前不会复制文件、不会写库',
     '预览显示目标镜头并说明确认前不写库')
-  ok(/确认导入（\$\{okCount\} 张）/.test(wbImportUi) && /取消/.test(wbImportUi),
+  ok(wbImportUi.includes("t('workbench.imageImport.confirm', { count: okCount })")
+    && wbImportUi.includes("t('common.cancel')")
+    && tr('workbench.imageImport.confirm') === '确认导入（{{count}} 张）'
+    && tr('common.cancel') === '取消',
     '弹窗提供确认 / 取消；取消路径不调用 importImages')
   ok(/it\.reason/.test(wbImportUi) && /it\.thumbDataUrl/.test(wbImportUi),
     '逐文件显示缩略图与失败原因（不因一张失败吞掉其它）')
@@ -218,10 +229,11 @@ try {
     'AssetVersionRow 暴露 fileStatus / fileStatusReason')
   ok(/downloadStatus: FileStatus \| null/.test(contractSrc),
     '下载层状态改名 downloadStatus，避免与文件健康混淆')
-  ok(/MEDIA_FILE_STATUS_LABEL\[v\.fileStatus\]/.test(assetPanelSrc)
-    && /重新定位文件/.test(assetPanelSrc),
+  ok(/mediaFileStatusLabel\(v\.fileStatus\)/.test(assetPanelSrc)
+    && assetPanelSrc.includes("t('assets.image.relink')")
+    && tr('assets.image.relink') === '重新定位文件…',
     'UI-06 卡片显示异常徽标 + 重新定位入口')
-  ok(/MEDIA_FILE_STATUS_LABEL\[v\.fileStatus\]/.test(wbPanelSrc)
+  ok(/workbenchFileStatusText\(v\.fileStatus\)/.test(wbPanelSrc)
       && /relinkImage\(v\)/.test(wbPanelSrc)
     && /v\.fileStatusReason/.test(wbPanelSrc),
     'UI-08 候选卡显示异常徽标 / 原因 + 重新定位入口')
@@ -232,11 +244,15 @@ try {
 
   head('B-05 ① 入口与选择器（静态）')
   const genSrc = read('src/renderer/src/AssetGenPage.tsx')
-  ok(/更换资产/.test(genSrc), 'UI-07 左栏有「更换资产」入口')
+  ok(genSrc.includes("t('assetGen.left.switch')") && tr('assetGen.left.switch') === '更换资产',
+    'UI-07 左栏有「更换资产」入口')
   ok(/openAssetPicker/.test(genSrc) && /asset\.list/.test(genSrc),
     '入口打开资产选择器（角色 / 场景 / 道具）')
-  ok(/当前提示词已手动修改/.test(genSrc) && /保留提示词/.test(genSrc)
-    && /放弃修改并重建/.test(genSrc),
+  ok(genSrc.includes("t('assetGen.switch.title')") && genSrc.includes("t('assetGen.switch.keep')")
+    && genSrc.includes("t('assetGen.switch.discard')")
+    && tr('assetGen.switch.title') === '当前提示词已手动修改'
+    && tr('assetGen.switch.keep') === '保留提示词'
+    && tr('assetGen.switch.discard') === '放弃修改并重建',
     '切换前检测手改提示词并给出保留 / 重建选择')
   ok(/applyAssetSwitch/.test(genSrc)
     && /setCurrent\(\{/.test(genSrc)

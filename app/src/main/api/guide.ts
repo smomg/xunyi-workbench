@@ -17,12 +17,16 @@ import {
   guidePackageContents,
   type GuidePackageFileInfo,
 } from '../../shared/guide-package.ts'
+import mainI18n from '../i18n.ts'
 import { buildExcelTemplate } from '../doc-import/excelExport.ts'
 import { projectAppendixEntries } from '../doc-query/appendix.ts'
 import { buildZip } from '../util/zip.ts'
 import { withSession } from './session.ts'
 
 export const guideApi = {
+  packageLanguage(): 'zh-CN' | 'en-US' {
+    return mainI18n.language === 'en-US' ? 'en-US' : 'zh-CN'
+  },
   /** 写模板文件；xlsx 复用资料导入的 12 表模板 */
   async saveTemplate(req: {
     root: string
@@ -44,12 +48,12 @@ export const guideApi = {
 
   /** 规范包：组装 4 个条目并用 zip.ts 打包写盘（保存框在 handlers） */
   async savePackage(req: { root: string; filePath: string }): Promise<{ path: string }> {
-    writeFileSync(req.filePath, buildZip(buildGuidePackageEntries()))
+    writeFileSync(req.filePath, buildZip(buildGuidePackageEntries(guideApi.packageLanguage())))
     return { path: req.filePath }
   },
 
   /** 规范包的文件名与大致字数（内存组装，不读盘） */
   async packageContents(): Promise<GuidePackageFileInfo[]> {
-    return guidePackageContents()
+    return guidePackageContents(guideApi.packageLanguage())
   },
 }

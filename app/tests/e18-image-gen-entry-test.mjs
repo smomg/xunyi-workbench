@@ -20,6 +20,9 @@ import { join } from 'node:path'
 
 const SRC = join(process.cwd(), 'src/renderer/src')
 const read = (p) => readFileSync(join(SRC, p), 'utf8')
+const zhCN = JSON.parse(readFileSync(
+  join(process.cwd(), 'src/shared/i18n/locales/zh-CN.json'), 'utf8',
+))
 
 let pass = 0
 const fails = []
@@ -38,8 +41,10 @@ try {
 
   head('① 入口位置：分镜工作台提供「打开图片生成」')
   ok(wb.includes('打开首帧生成'), '分镜工作台有「打开首帧生成」按钮/入口')
-    ok(wb.includes('onClick={openGenerate}>生成首帧</Button>')
-      && wb.includes('onClick={() => void pickAndPreviewImages()}>导入图片</Button>'),
+    ok(wb.includes("onClick={openGenerate}>{t('workbench.actions.generateFirstFrame')}</Button>")
+      && wb.includes("onClick={() => void pickAndPreviewImages()}>{t('workbench.actions.importImage')}</Button>")
+      && zhCN.workbench.actions.generateFirstFrame === '生成首帧'
+      && zhCN.workbench.actions.importImage === '导入图片',
       '选中镜头的操作页提供「生成首帧 / 导入图片」按钮')
     ok(wb.includes('void openShotDetail(s.shotBizId)') && wb.includes('wb08-shot-detail'),
       '左侧镜头行提供「详情」按钮，右侧详情为按需抽屉')
@@ -50,7 +55,10 @@ try {
   ok(wb.includes('shotBizId: detail.shot.shotBizId'), '打开时把当前镜头 ID 写进工作区上下文')
   ok(wb.includes('shotLabel: current ? shotLabelOf(current.episode, current.shot) : detail.shot.shotBizId'),
     '打开时把当前镜号写进工作区上下文')
-    ok(genModal.includes('生成首帧 · ${shotLabel}'), '弹窗标题显示当前镜头（上下文可见）')
+    ok(genModal.includes("t('shotGen.title', { label: shotLabel })")
+      && genModal.includes('title={')
+      && zhCN.shotGen.title === '生成首帧 · {{label}}',
+      '弹窗标题显示当前镜头（上下文可见）')
     ok(genModal.includes("window.api.cmd('workbench.generateImage'") && genModal.includes('shotBizId,')
       && wb.includes('shotBizId={gen.shotBizId}'), '提交生成仍按当前镜头 ID 建任务（上下文进请求）')
   ok(wb.includes('if (gen.shotBizId !== shotId) setGen(null)'),

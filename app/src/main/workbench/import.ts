@@ -28,6 +28,7 @@ import { isShotDurationMissing } from '../../shared/shot-rules.ts'
 import { parseMarkdown } from '../doc-import/markdown.ts'
 import { parseJson } from '../doc-import/json.ts'
 import type { ExchangeDoc, ExchangeObject } from '../doc-import/types.ts'
+import mainI18n from '../i18n.ts'
 
 const SUPPORTED_EXT = new Set(['.md', '.txt', '.json', '.csv', '.xlsx', '.xls'])
 const MAX_BYTES = 8 * 1024 * 1024
@@ -223,7 +224,9 @@ function parseTable(buffer: Buffer, ext: string): { sheets: string[][][] } {
   try {
     wb = XLSX.read(buffer, { type: 'buffer', bookVBA: false, bookFiles: false })
   } catch (e) {
-    throw new Error(`Excel 解析失败：${(e as Error).message}`)
+    throw new Error(
+      mainI18n.t('mainWorkbenchOps.import.excelParseFailed', { error: (e as Error).message }),
+    )
   }
   const sheets: string[][][] = []
   for (const name of wb.SheetNames) {
@@ -251,7 +254,7 @@ function tableRowsToRecords(rows: string[][]): ParsedTableRow[] {
     if (f) map.set(c, f)
   }
   if (![...map.values()].includes('shotNumber')) {
-    throw new Error('缺少「镜头编号」列（可用中文列名或 shot_number）')
+    throw new Error(mainI18n.t('mainWorkbenchOps.import.missingShotNumberColumn'))
   }
   const out: ParsedTableRow[] = []
   for (let r = 1; r < rows.length; r++) {
@@ -379,7 +382,7 @@ function parseFile(
   const ext = extname(filePath).toLowerCase()
   if (ext === '.csv' || ext === '.xlsx' || ext === '.xls') {
     const { sheets } = parseTable(buffer, ext)
-    if (sheets.length === 0) throw new Error('文件里没有可读的工作表 / 数据行')
+    if (sheets.length === 0) throw new Error(mainI18n.t('mainWorkbenchOps.import.noSheets'))
     const rows: RawDraft[] = []
     for (const sheet of sheets) {
       const records = tableRowsToRecords(sheet)
@@ -404,7 +407,9 @@ function parseFile(
     try {
       root = JSON.parse(text.replace(/^\uFEFF/, ''))
     } catch (e) {
-      throw new Error(`JSON 解析失败：${(e as Error).message}`)
+      throw new Error(
+        mainI18n.t('mainWorkbenchOps.import.jsonParseFailed', { error: (e as Error).message }),
+      )
     }
     const list = Array.isArray(root)
       ? root
@@ -421,13 +426,13 @@ function parseFile(
       }
       rows.push({ sourceRow: i + 1, values })
     })
-    if (rows.length === 0) throw new Error('JSON 里没有识别到镜头（需要 shots 数组或中文键数组）')
+    if (rows.length === 0) throw new Error(mainI18n.t('mainWorkbenchOps.import.jsonNoShots'))
     return { rows, format: 'json' }
   }
 
   const doc = parseMarkdown(text)
   if (doc.shots.length === 0) {
-    throw new Error('Markdown / TXT 里没有识别到镜头（需按 UI-05 结构：## Shot → ### ID → 字段行）')
+    throw new Error(mainI18n.t('mainWorkbenchOps.import.markdownNoShots'))
   }
   return { rows: exchangeRows(doc.shots), format: formatOf(ext) }
 }
@@ -465,7 +470,9 @@ export function previewImport(
   },
 ): WorkbenchImportPreview {
   const paths = [...new Set((req.filePaths ?? []).map((p) => String(p ?? '').trim()).filter(Boolean))]
-  if (paths.length === 0) throw new WorkbenchError('noFiles', '没有选择文件')
+  if (paths.length === 0) {
+    throw new WorkbenchError('noFiles', mainI18n.t('mainWorkbenchOps.import.noFiles'))
+  }
 
   const fallbackEpisode = req.episodeBizId?.trim() ?? ''
   const fallbackScene = req.sceneOccurrenceBizId?.trim() ?? ''
@@ -473,15 +480,30 @@ export function previewImport(
     const ep = db
       .prepare(`SELECT biz_id FROM doc_episode WHERE biz_id = ? AND deleted_at IS NULL`)
       .get(fallbackEpisode)
-    if (!ep) throw new WorkbenchError('episodeNotFound', `当前分集不存在：${fallbackEpisode}`)
+    if (!ep) {
+      throw new WorkbenchError(
+        'episodeNotFound',
+        mainI18n.t('mainWorkbenchOps.import.episodeNotFound', { episodeBizId: fallbackEpisode }),
+      )
+    }
   }
   if (fallbackScene) {
     const sc = db
       .prepare(`SELECT biz_id, episode_biz_id FROM doc_scene_occurrence WHERE biz_id = ? AND deleted_at IS NULL`)
       .get(fallbackScene) as { biz_id: string; episode_biz_id: string } | undefined
-    if (!sc) throw new WorkbenchError('sceneNotFound', `当前场次不存在：${fallbackScene}`)
+    if (!sc) {
+      throw new WorkbenchError(
+        'sceneNotFound',
+        mainI18n.t('mainWorkbenchOps.import.sceneNotFound', {
+          sceneOccurrenceBizId: fallbackScene,
+        }),
+      )
+    }
     if (fallbackEpisode && String(sc.episode_biz_id) !== fallbackEpisode) {
-      throw new WorkbenchError('sceneNotInEpisode', '当前场次不属于当前分集')
+      throw new WorkbenchError(
+        'sceneNotInEpisode',
+        mainI18n.t('mainWorkbenchOps.import.sceneNotInEpisode'),
+      )
     }
   }
 
@@ -501,7 +523,9 @@ export function previewImport(
         format,
         storedRelPath,
         status: 'failed',
-        message: `不支持的格式 ${ext || '（无扩展名）'}；支持 .md / .txt / .json / .csv / .xlsx / .xls`,
+        message: mainI18n.t('mainWorkbenchOps.import.unsupportedFormat', {
+          ext: ext || mainI18n.t('mainWorkbenchOps.shared.noExtension'),
+        }),
       })
       continue
     }
@@ -510,7 +534,15 @@ export function previewImport(
     try {
       buffer = readFileSync(filePath)
     } catch (e) {
-      files.push({ fileName, format, storedRelPath, status: 'failed', message: `读取失败：${(e as Error).message}` })
+      files.push({
+        fileName,
+        format,
+        storedRelPath,
+        status: 'failed',
+        message: mainI18n.t('mainWorkbenchOps.import.readFailed', {
+          error: (e as Error).message,
+        }),
+      })
       continue
     }
     if (buffer.byteLength > MAX_BYTES) {
@@ -519,14 +551,18 @@ export function previewImport(
         format,
         storedRelPath,
         status: 'failed',
-        message: `文件超过 ${MAX_BYTES / 1024 / 1024} MB，拒绝导入`,
+        message: mainI18n.t('mainWorkbenchOps.import.fileTooLarge', {
+          mb: MAX_BYTES / 1024 / 1024,
+        }),
       })
       continue
     }
 
     try {
       const parsed = parseFile(filePath, buffer)
-      if (parsed.rows.length === 0) throw new Error('文件里没有识别到任何镜头数据行')
+      if (parsed.rows.length === 0) {
+        throw new Error(mainI18n.t('mainWorkbenchOps.import.noShotRows'))
+      }
       files.push({ fileName, format: parsed.format, storedRelPath, status: 'parsed' })
       for (const raw of parsed.rows) {
         rows.push(resolveRow(db, raw, {
@@ -546,7 +582,7 @@ export function previewImport(
     const key = `${row.episode.bizId ?? `new:${row.episode.newTitle}:${row.episode.newNumber}`}|${row.shotNumber}`
     if (seen.has(key)) {
       row.status = 'error'
-      row.messages.push('同一批文件里出现了重复的镜头编号')
+      row.messages.push(mainI18n.t('mainWorkbenchOps.import.duplicateShotNumberInBatch'))
     } else {
       seen.add(key)
     }
@@ -604,7 +640,9 @@ function resolveRow(
         newTitle: m ? null : episodeRaw,
         newNumber: m ? Number(m[1]) : null,
       }
-      messages.push(`分集「${episodeRaw}」不存在，将新建`)
+      messages.push(
+        mainI18n.t('mainWorkbenchOps.import.episodeWillBeCreated', { episode: episodeRaw }),
+      )
     }
   } else if (fallback.fallbackEpisode) {
     const hit = findEpisode(db, fallback.fallbackEpisode)
@@ -612,7 +650,7 @@ function resolveRow(
       ? { bizId: hit.bizId, newTitle: null, newNumber: null }
       : { bizId: fallback.fallbackEpisode, newTitle: null, newNumber: null }
   } else {
-    messages.push('未指定分集，且没有选择当前分集')
+    messages.push(mainI18n.t('mainWorkbenchOps.import.episodeUnspecified'))
   }
 
   // ---- 场次 ----
@@ -627,10 +665,12 @@ function resolveRow(
     } else {
       const m = /(\d+)/.exec(sceneKey)
       scene = { bizId: null, newName: sceneNameRaw || sceneRaw, newNumber: m ? Number(m[1]) : null }
-      messages.push(`场次「${sceneKey}」不存在，将新建`)
+      messages.push(
+        mainI18n.t('mainWorkbenchOps.import.sceneWillBeCreated', { scene: sceneKey }),
+      )
     }
   } else if (sceneKey && !episode.bizId) {
-    messages.push('分集待新建，场次将在导入时按列值创建')
+    messages.push(mainI18n.t('mainWorkbenchOps.import.sceneDeferred'))
     const m = /(\d+)/.exec(sceneKey)
     scene = { bizId: null, newName: sceneNameRaw || sceneRaw, newNumber: m ? Number(m[1]) : null }
   } else if (!sceneKey && fallback.fallbackScene) {
@@ -639,27 +679,33 @@ function resolveRow(
       ? { bizId: hit.bizId, newName: null, newNumber: null }
       : { bizId: fallback.fallbackScene, newName: null, newNumber: null }
   } else if (!sceneKey) {
-    messages.push('未指定场次，且没有选择当前场次')
+    messages.push(mainI18n.t('mainWorkbenchOps.import.sceneUnspecified'))
   }
 
   const characters = splitNames(values.characters)
   const props = splitNames(values.props)
   const charResolved = namesToIds(db, 'doc_character', characters)
   const propResolved = namesToIds(db, 'doc_prop', props)
-  for (const name of charResolved.missing) messages.push(`角色「${name}」不在项目里（导入后可在资产引用里补充）`)
-  for (const name of propResolved.missing) messages.push(`道具「${name}」不在项目里（导入后可在资产引用里补充）`)
+  for (const name of charResolved.missing) {
+    messages.push(mainI18n.t('mainWorkbenchOps.import.characterMissing', { name }))
+  }
+  for (const name of propResolved.missing) {
+    messages.push(mainI18n.t('mainWorkbenchOps.import.propMissing', { name }))
+  }
 
   let status: WorkbenchImportRow['status'] = 'new'
   if (!validNumber) {
     status = 'error'
-    messages.push('镜头编号必须是正整数')
+    messages.push(mainI18n.t('mainWorkbenchOps.import.shotNumberMustBePositive'))
   }
   if (durationMissing) {
     status = 'error'
-    messages.push('时长待补：拆镜导入必须同时给出台词与镜头时长（秒，> 0）')
+    messages.push(mainI18n.t('mainWorkbenchOps.import.durationMissing'))
   } else if (invalidDuration) {
     status = 'error'
-    messages.push(`时长必须是大于 0 的数字：${String(values.duration)}`)
+    messages.push(
+      mainI18n.t('mainWorkbenchOps.import.invalidDuration', { raw: String(values.duration) }),
+    )
   }
   if (!episode.bizId && !episode.newTitle && episode.newNumber === null) {
     status = 'error'
@@ -671,7 +717,9 @@ function resolveRow(
     const existing = findShotByNumber(db, episode.bizId, validNumber ? shotNumber : 0)
     if (existing) {
       status = 'conflict'
-      messages.push(`同分集已有镜头编号 ${shotNumber}（${existing}），默认跳过；可选择覆盖导入`)
+      messages.push(
+        mainI18n.t('mainWorkbenchOps.import.shotNumberConflict', { shotNumber, existing }),
+      )
     }
   }
 
@@ -682,18 +730,27 @@ function resolveRow(
         const row = db.prepare(`SELECT episode_number FROM doc_episode WHERE biz_id = ?`).get(episode.bizId) as
           | { episode_number?: number }
           | undefined
-        return `第${String(Number(row?.episode_number ?? 0)).padStart(2, '0')}集`
+        return mainI18n.t('mainWorkbenchOps.shared.episodeLabel', {
+          episode: String(Number(row?.episode_number ?? 0)).padStart(2, '0'),
+        })
       })()
-      : `新分集 ${episode.newTitle ?? (episode.newNumber ?? '')}`,
+      : mainI18n.t('mainWorkbenchOps.import.episodeLabelNew', {
+        label: episode.newTitle ?? (episode.newNumber ?? ''),
+      }),
     sceneLabel: scene.bizId
       ? (() => {
         const row = db.prepare(`SELECT scene_number, name, location_description FROM doc_scene_occurrence WHERE biz_id = ?`).get(scene.bizId) as
           | { scene_number?: number | null; name?: string | null; location_description?: string | null }
           | undefined
         const shown = String(row?.name ?? row?.location_description ?? '')
-        return `第${String(Number(row?.scene_number ?? 0)).padStart(2, '0')}场 ${shown}`.trim()
+        return mainI18n.t('mainWorkbenchOps.import.sceneLabelExisting', {
+          scene: String(Number(row?.scene_number ?? 0)).padStart(2, '0'),
+          name: shown,
+        }).trim()
       })()
-      : `新场次 ${scene.newName ?? (scene.newNumber ?? '')}`,
+      : mainI18n.t('mainWorkbenchOps.import.sceneLabelNew', {
+        label: scene.newName ?? (scene.newNumber ?? ''),
+      }),
     shotNumber: validNumber ? shotNumber : 0,
     description,
     shotSize: values.shotSize || null,
@@ -736,7 +793,10 @@ export function commitImport(
 ): WorkbenchImportReport {
   const state = batches.get(req.batchId)
   if (!state || state.root !== root) {
-    throw new WorkbenchError('importBatchNotFound', '导入预览已失效，请重新选择文件预览')
+    throw new WorkbenchError(
+      'importBatchNotFound',
+      mainI18n.t('mainWorkbenchOps.import.previewExpired'),
+    )
   }
   const mode = req.mode === 'overwrite' ? 'overwrite' : 'skip'
   const report: WorkbenchImportReport = { created: 0, updated: 0, skipped: 0, errors: [] }
@@ -751,7 +811,8 @@ export function commitImport(
       // 预览判错的行在提交时也要明确报出来（不能只显示「跳过」让人以为没这回事）
       report.errors.push({
         row: row.index,
-        message: row.messages.join('；') || '该行未通过校验，未写入',
+        message: row.messages.join(mainI18n.t('mainWorkbenchOps.import.messageJoinSeparator'))
+          || mainI18n.t('mainWorkbenchOps.import.rowRejected'),
       })
       report.skipped += 1
       continue
@@ -760,7 +821,9 @@ export function commitImport(
     if (isShotDurationMissing(row.duration)) {
       report.errors.push({
         row: row.index,
-        message: `镜头 ${row.shotNumber} 时长待补：拆镜导入必须给大于 0 的时长，拒绝写入`,
+        message: mainI18n.t('mainWorkbenchOps.import.durationMissingRow', {
+          shotNumber: row.shotNumber,
+        }),
       })
       report.skipped += 1
       continue
@@ -814,7 +877,13 @@ export function commitImport(
 
       if (row.status === 'conflict' && mode === 'overwrite') {
         const existing = findShotByNumber(db, episodeBizId, row.shotNumber)
-        if (!existing) throw new Error(`冲突行找不到已有镜头编号 ${row.shotNumber}`)
+        if (!existing) {
+          throw new Error(
+            mainI18n.t('mainWorkbenchOps.import.conflictRowMissingExisting', {
+              shotNumber: row.shotNumber,
+            }),
+          )
+        }
         updateShot(db, {
           shotBizId: existing,
           fields: {

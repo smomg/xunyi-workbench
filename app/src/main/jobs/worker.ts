@@ -36,7 +36,7 @@ import { JOB_STATUS_LABEL } from '../../shared/status.ts'
 import { downloadJobResults, type DownloadSummary } from './result-download.ts'
 import { rootOfDb } from './download.ts'
 import { isProviderPaused, isQueuePaused, jobPollIntervalMs, jobPoolConcurrency, pauseProvider } from '../settings/app-settings.ts'
-import { INSUFFICIENT_BALANCE_MESSAGE } from '../providers/error-classify.ts'
+import mainI18n from '../i18n.ts'
 
 /**
  * 旧参数 / 恢复流程的默认并发（恢复过程限制并发，8.6 最后一句）。
@@ -202,7 +202,7 @@ function failJob(db: DatabaseSync, jobId: number, err: ProviderError, phase: 'su
     errorCode: err.errorCode,
     errorType: err.errorType,
     // 任务书规定文案：不改写成服务商原文
-    errorMessage: balance ? INSUFFICIENT_BALANCE_MESSAGE : err.message,
+    errorMessage: balance ? mainI18n.t('mainProviders.openaiImage.insufficientBalance') : err.message,
     retryable: err.retryable,
     finishedAt: Date.now(),
   })
@@ -218,7 +218,16 @@ function pausedSubmitReason(providerId: string): string | null {
   } catch {
     return null
   }
-  return `服务商「${providerId}」因余额不足已暂停提交；请充值后在设置 →「模型与 API」点「恢复」`
+  return mainI18n.t('mainJobs.worker.pausedSubmitReason', { providerId })
+}
+
+/** 任务状态文案按当前语言取；未知状态原样返回（与 JOB_STATUS_LABEL 的兜底一致） */
+function statusLabelOf(status: string): string {
+  if (status in JOB_STATUS_LABEL) {
+    const key = `taskCenter.status.${status}`
+    return mainI18n.t(key as never) as string
+  }
+  return status
 }
 
 // ---------- 取结果 ----------
@@ -276,7 +285,7 @@ async function doFetch(
       errorType: pe.errorType,
       providerJobId,
       startedAt: started,
-      note: `取结果失败，保留 fetch 阶段：${pe.message}`,
+      note: mainI18n.t('mainJobs.worker.fetchFailedNote', { message: pe.message }),
     })
     // 8.5：下载失败 → 恢复原任务结果获取，不直接重新生成（状态停 generating）
     return
@@ -284,7 +293,7 @@ async function doFetch(
 
   if (results.length === 0) {
     const pe = new ProviderError({
-      message: '服务商返回成功，但没有任何结果地址',
+      message: mainI18n.t('mainJobs.worker.emptyResultAddresses'),
       errorCode: 'empty_result',
       errorType: 'generation_failed',
       retryable: false,
@@ -310,9 +319,19 @@ async function doFetch(
     providerJobId,
     startedAt: started,
     note: summary.total === 0
-      ? `登记 ${rows.length} 条结果（没有图片结果需要下载）`
-      : `登记 ${rows.length} 条结果，下载成功 ${summary.downloaded} / 失败 ${summary.failed}`
-        + (summary.failed > 0 && summary.lastError ? `；最后一条失败：${summary.lastError}` : ''),
+      ? mainI18n.t('mainJobs.worker.fetchRegisteredNoDownload', { count: rows.length })
+      : summary.failed > 0 && summary.lastError
+        ? mainI18n.t('mainJobs.worker.fetchSummaryWithError', {
+          count: rows.length,
+          downloaded: summary.downloaded,
+          failed: summary.failed,
+          lastError: summary.lastError,
+        })
+        : mainI18n.t('mainJobs.worker.fetchSummary', {
+          count: rows.length,
+          downloaded: summary.downloaded,
+          failed: summary.failed,
+        }),
   })
   // 下载失败**不重新生成**：任务按"结果已取到"结束（succeeded），失败只记在 result 上（R-004）
   updateJob(db, jobId, {
@@ -351,7 +370,8 @@ function autoRetryUsed(db: DatabaseSync, jobId: number): number {
   const row = db
     .prepare(
       `SELECT COUNT(*) AS n FROM doc_job_attempt
-        WHERE job_id = ? AND phase = 'generate' AND ok = 0 AND note LIKE '%自动重试%'`,
+        WHERE job_id = ? AND phase = 'generate' AND ok = 0
+          AND (note LIKE '%自动重试%' OR note LIKE '%auto-retry %/%')`,
     )
     .get(jobId) as { n?: number } | undefined
   return Number(row?.n ?? 0)
@@ -382,7 +402,7 @@ async function autoRetryGeneration(
       ok: false,
       errorType: pe.errorType,
       startedAt: started,
-      note: `自动重试提交失败（明确未接受），不再自动重试：${pe.message}`,
+      note: mainI18n.t('mainJobs.worker.autoRetrySubmitFailedNote', { message: pe.message }),
     })
     failJob(db, jobId, pe, 'submit')
     return
@@ -392,7 +412,7 @@ async function autoRetryGeneration(
   if (submit.accepted !== 'unknown' && !hasImmediate
     && (submit.accepted === 'rejected' || !submit.providerJobId)) {
     const pe = new ProviderError({
-      message: submit.note ?? '自动重试时服务商拒绝受理',
+      message: submit.note ?? mainI18n.t('mainJobs.worker.autoRetryRejected'),
       errorCode: 'submit_rejected',
       errorType: 'submit_rejected',
       retryable: false,
@@ -442,7 +462,7 @@ async function queryAndAdvance(
       errorType: pe.errorType,
       providerJobId,
       startedAt: started,
-      note: `查询失败，保留原状态待下次恢复：${pe.message}`,
+      note: mainI18n.t('mainJobs.worker.queryFailedNote', { message: pe.message }),
     })
     // 连查询都没成功 → 不能断言失败；下次 recover / runOnce 再查
     return
@@ -450,7 +470,7 @@ async function queryAndAdvance(
 
   if (q.state === 'failed') {
     const err = q.error ?? new ProviderError({
-      message: '服务商报告生成失败（未给原因）',
+      message: mainI18n.t('mainJobs.worker.generationFailedNoReason'),
       errorCode: 'generation_failed',
       errorType: 'generation_failed',
       retryable: false,
@@ -463,7 +483,12 @@ async function queryAndAdvance(
         errorType: err.errorType,
         providerJobId,
         startedAt: started,
-        note: `云端生成失败（可重试：${err.errorType}，${err.message}）；自动重试 ${retryNo}/${AUTO_RETRY_MAX}`,
+        note: mainI18n.t('mainJobs.worker.autoRetryScheduledNote', {
+          errorType: err.errorType,
+          message: err.message,
+          retryNo,
+          max: AUTO_RETRY_MAX,
+        }),
       })
       await autoRetryGeneration(db, jobId, adapter, retryNo)
       return
@@ -474,7 +499,7 @@ async function queryAndAdvance(
       errorType: err.errorType,
       providerJobId,
       startedAt: started,
-      note: `云端生成失败：${err.message}`,
+      note: mainI18n.t('mainJobs.worker.generationFailedNote', { message: err.message }),
     })
     failJob(db, jobId, err, 'generate')
     return
@@ -488,7 +513,9 @@ async function queryAndAdvance(
       errorType: 'unknown_state',
       providerJobId,
       startedAt: started,
-      note: `服务商返回未知状态，转「状态未知」待下次查询${q.error ? `：${q.error.message}` : ''}`,
+      note: q.error
+        ? mainI18n.t('mainJobs.worker.unknownStateNoteWithError', { message: q.error.message })
+        : mainI18n.t('mainJobs.worker.unknownStateNote'),
     })
     updateJob(db, jobId, { status: 'unknown', phase: 'generate' })
     return
@@ -497,12 +524,20 @@ async function queryAndAdvance(
   if (q.state === 'pending' || q.state === 'running') {
     // 排队中 / 生成中 是两态：服务商已受理但还没开始 → queued
     const next = q.state === 'pending' ? 'queued' : 'generating'
+    const stateLabel = q.state === 'pending'
+      ? mainI18n.t('mainJobs.worker.cloudQueued')
+      : mainI18n.t('mainJobs.worker.cloudGenerating')
     addAttempt(db, jobId, {
       phase: 'generate',
       ok: true,
       providerJobId,
       startedAt: started,
-      note: `云端${q.state === 'pending' ? '排队中' : '生成中'}${typeof q.progress === 'number' ? `（${q.progress}%）` : ''}`,
+      note: typeof q.progress === 'number'
+        ? mainI18n.t('mainJobs.worker.cloudProgressNoteWithProgress', {
+          state: stateLabel,
+          progress: q.progress,
+        })
+        : mainI18n.t('mainJobs.worker.cloudProgressNote', { state: stateLabel }),
     })
     updateJob(db, jobId, { status: next, phase: 'generate' })
     return
@@ -514,7 +549,7 @@ async function queryAndAdvance(
     ok: true,
     providerJobId,
     startedAt: started,
-    note: '云端完成，开始取结果',
+    note: mainI18n.t('mainJobs.worker.cloudCompletedNote'),
   })
   updateJob(db, jobId, { status: 'generating', phase: 'fetch' })
   await doFetch(db, jobId, adapter, providerJobId)
@@ -528,14 +563,18 @@ export async function continueJob(db: DatabaseSync, jobBizId: string): Promise<J
   const found = db.prepare(`SELECT id FROM doc_job WHERE biz_id = ?`).get(jobBizId) as
     | { id?: number }
     | undefined
-  if (!found) throw new JobError('jobNotFound', `没有这个任务：${jobBizId}`)
+  if (!found) throw new JobError('jobNotFound', mainI18n.t('mainJobs.common.jobNotFound', { jobBizId }))
   return continueJobById(db, Number(found.id))
 }
 
 /** 按本地 id 续跑一条已提交任务（不重新提交） */
 export async function continueJobById(db: DatabaseSync, jobId: number): Promise<JobRow> {
   const row = getJobById(db, jobId)
-  if (!row.providerJobId) throw new JobError('noProviderJobId', `任务 ${row.bizId} 没有服务商任务号，不能续跑`)
+  if (!row.providerJobId) {
+    throw new JobError('noProviderJobId', mainI18n.t('mainJobs.worker.noProviderJobIdContinue', {
+      bizId: row.bizId,
+    }))
+  }
   const adapter = getProvider(row.providerId)
   if (row.phase === 'fetch') await doFetch(db, jobId, adapter, row.providerJobId)
   else await queryAndAdvance(db, jobId, adapter, row.providerJobId)
@@ -555,7 +594,7 @@ async function processRunningJob(db: DatabaseSync, jobId: number): Promise<void>
 
   if (!hasProvider(row.providerId)) {
     const pe = new ProviderError({
-      message: `没有注册这个服务商：${row.providerId}`,
+      message: mainI18n.t('mainJobs.common.providerNotRegistered', { providerId: row.providerId }),
       errorCode: 'provider_not_found',
       errorType: 'unsupported',
       retryable: false,
@@ -565,7 +604,7 @@ async function processRunningJob(db: DatabaseSync, jobId: number): Promise<void>
       ok: false,
       errorType: pe.errorType,
       providerJobId: row.providerJobId,
-      note: `轮询失败：${pe.message}`,
+      note: mainI18n.t('mainJobs.worker.pollFailedNote', { message: pe.message }),
     })
     failJob(db, jobId, pe, row.phase)
     return
@@ -580,7 +619,7 @@ async function processRunningJob(db: DatabaseSync, jobId: number): Promise<void>
       ok: false,
       errorType: pe.errorType,
       providerJobId: row.providerJobId,
-      note: `轮询异常，保留原状态待下次：${pe.message}`,
+      note: mainI18n.t('mainJobs.worker.pollExceptionRetainedNote', { message: pe.message }),
     })
   }
 }
@@ -641,7 +680,7 @@ async function processPendingJob(db: DatabaseSync, jobId: number): Promise<void>
       ok: false,
       errorType: pe.errorType,
       startedAt: started,
-      note: `提交失败（明确未接受）：${pe.message}`,
+      note: mainI18n.t('mainJobs.worker.submitFailedNote', { message: pe.message }),
     })
     failJob(db, jobId, pe, 'submit')
     return
@@ -653,7 +692,7 @@ async function processPendingJob(db: DatabaseSync, jobId: number): Promise<void>
   if (submit.accepted !== 'unknown' && !hasImmediate
     && (submit.accepted === 'rejected' || !submit.providerJobId)) {
     const pe = new ProviderError({
-      message: submit.note ?? '服务商拒绝受理',
+      message: submit.note ?? mainI18n.t('mainJobs.worker.providerRejected'),
       errorCode: 'submit_rejected',
       errorType: 'submit_rejected',
       retryable: false,
@@ -687,7 +726,7 @@ async function completeAcceptedSubmission(
   opts: { retryNo?: number } = {},
 ): Promise<void> {
   if (submit.accepted === 'unknown') {
-    const note = submit.note ?? '提交结果未知'
+    const note = submit.note ?? mainI18n.t('mainJobs.worker.submitUnknownNote')
     addAttempt(db, jobId, {
       phase: 'submit',
       ok: false,
@@ -722,9 +761,16 @@ async function completeAcceptedSubmission(
     // 拆单请求的部分失败：成功结果保留、任务仍成功，失败逐条落在 attempt / 任务错误字段
     const partialFailures = submit.partialFailures ?? []
     const partialSummary = partialFailures.length > 0
-      ? `部分失败：${partialFailures.length} 次单图请求失败（`
-        + partialFailures.map((f) => `第 ${f.index} 次：${f.message}`).join('；')
-        + `），已保留 ${rows.length} 张成功结果`
+      ? mainI18n.t('mainJobs.worker.partialFailureSummary', {
+        count: partialFailures.length,
+        details: partialFailures
+          .map((f) => mainI18n.t('mainJobs.worker.partialFailureItem', {
+            index: f.index,
+            message: f.message,
+          }))
+          .join(mainI18n.t('mainJobs.common.listSeparator')),
+        rows: rows.length,
+      })
       : null
     if (partialSummary) {
       addAttempt(db, jobId, {
@@ -739,10 +785,15 @@ async function completeAcceptedSubmission(
       phase: 'submit',
       ok: true,
       startedAt: started,
-      note: `同步返回 ${rows.length} 条结果，跳过 generate/fetch`
+      note: mainI18n.t('mainJobs.worker.syncReturnNote', { count: rows.length })
         + (summary.total > 0
-          ? `；下载成功 ${summary.downloaded} / 失败 ${summary.failed}`
-            + (summary.failed > 0 && summary.lastError ? `（${summary.lastError}）` : '')
+          ? mainI18n.t('mainJobs.worker.syncReturnDownloadSummary', {
+            downloaded: summary.downloaded,
+            failed: summary.failed,
+          })
+            + (summary.failed > 0 && summary.lastError
+              ? mainI18n.t('mainJobs.worker.syncReturnLastError', { lastError: summary.lastError })
+              : '')
           : ''),
     })
     updateJob(db, jobId, {
@@ -762,18 +813,28 @@ async function completeAcceptedSubmission(
   }
 
   if (!submit.providerJobId) {
-    throw new Error('内部错误：受理结果缺少服务商任务号')
+    throw new Error(mainI18n.t('mainJobs.worker.missingProviderJobIdInternal'))
   }
   const providerJobId = submit.providerJobId
-  const retrying = opts.retryNo !== undefined
+  const retryNo = opts.retryNo
+  const retrying = retryNo !== undefined
   addAttempt(db, jobId, {
     phase: 'submit',
     ok: true,
     providerJobId,
     startedAt: started,
-    note: retrying
-      ? `第 ${opts.retryNo}/${AUTO_RETRY_MAX} 次自动重试已受理${submit.note ? `：${submit.note}` : ''}`
-      : submit.note ?? '已受理',
+    note: retrying && retryNo !== undefined
+      ? submit.note
+        ? mainI18n.t('mainJobs.worker.autoRetryAcceptedWithNote', {
+          retryNo,
+          max: AUTO_RETRY_MAX,
+          note: submit.note,
+        })
+        : mainI18n.t('mainJobs.worker.autoRetryAccepted', {
+          retryNo,
+          max: AUTO_RETRY_MAX,
+        })
+      : submit.note ?? mainI18n.t('mainJobs.worker.accepted'),
   })
   // 自动重试时任务已经处于 generating，不能再经 queued（R-028 不允许 generating→queued）
   updateJob(db, jobId, {
@@ -802,13 +863,17 @@ export async function submitPendingJob(db: DatabaseSync, jobBizId: string): Prom
   if (row.status !== 'pending') {
     throw new JobError(
       'badState',
-      `只有「待提交」的任务能提交，当前是「${JOB_STATUS_LABEL[row.status] ?? row.status}」`,
+      mainI18n.t('mainJobs.worker.submitBadState', { status: statusLabelOf(row.status) }),
     )
   }
 
   // 余额不足暂停：任务保持待提交，不建请求、不扣费（任务书 2）
   const paused = pausedSubmitReason(row.providerId)
-  if (paused) throw new JobError('providerPaused', `任务保持待提交：${paused}`)
+  if (paused) {
+    throw new JobError('providerPaused', mainI18n.t('mainJobs.worker.providerPausedPending', {
+      reason: paused,
+    }))
+  }
 
   // 应用级队列暂停：同样不提交（V1 验收清单 G）
   let queuePaused = false
@@ -820,7 +885,7 @@ export async function submitPendingJob(db: DatabaseSync, jobBizId: string): Prom
   if (queuePaused) {
     throw new JobError(
       'queuePaused',
-      '队列已暂停后续提交；在任务中心点「恢复队列」后再提交（任务保持待提交）',
+      mainI18n.t('mainJobs.worker.queuePaused'),
     )
   }
 
@@ -833,9 +898,11 @@ export async function submitPendingJob(db: DatabaseSync, jobBizId: string): Prom
       phase: 'submit',
       ok: false,
       errorType: 'provider_not_found',
-      note: `服务商不可用，任务保持待提交：${message}`,
+      note: mainI18n.t('mainJobs.worker.providerUnavailablePending', { message }),
     })
-    throw new JobError('provider_not_found', `服务商不可用，任务保持待提交：${message}`)
+    throw new JobError('provider_not_found', mainI18n.t('mainJobs.worker.providerUnavailablePending', {
+      message,
+    }))
   }
 
   const req = jobRequestOf(row, db)
@@ -847,9 +914,11 @@ export async function submitPendingJob(db: DatabaseSync, jobBizId: string): Prom
       ok: false,
       errorType: 'unsupported',
       startedAt: started,
-      note: `请求校验未通过，任务保持待提交：${v.message}`,
+      note: mainI18n.t('mainJobs.worker.invalidRequestPending', { message: v.message }),
     })
-    throw new JobError('invalidRequest', `请求校验未通过，任务保持待提交：${v.message}`)
+    throw new JobError('invalidRequest', mainI18n.t('mainJobs.worker.invalidRequestPending', {
+      message: v.message,
+    }))
   }
 
   let submit: Awaited<ReturnType<ProviderAdapter['submitJob']>>
@@ -862,23 +931,27 @@ export async function submitPendingJob(db: DatabaseSync, jobBizId: string): Prom
       ok: false,
       errorType: pe.errorType,
       startedAt: started,
-      note: `提交失败（明确未接受），任务保持待提交：${pe.message}`,
+      note: mainI18n.t('mainJobs.worker.submitFailedPendingNote', { message: pe.message }),
     })
-    throw new JobError('submitFailed', `提交失败，任务保持待提交：${pe.message}`)
+    throw new JobError('submitFailed', mainI18n.t('mainJobs.worker.submitFailedPending', {
+      message: pe.message,
+    }))
   }
 
   const hasImmediate = Array.isArray(submit.immediate) && submit.immediate.length > 0
   if (submit.accepted !== 'unknown' && !hasImmediate
     && (submit.accepted === 'rejected' || !submit.providerJobId)) {
-    const message = submit.note ?? '服务商拒绝受理'
+    const message = submit.note ?? mainI18n.t('mainJobs.worker.providerRejected')
     addAttempt(db, row.id, {
       phase: 'submit',
       ok: false,
       errorType: 'submit_rejected',
       startedAt: started,
-      note: `提交失败（明确未接受），任务保持待提交：${message}`,
+      note: mainI18n.t('mainJobs.worker.submitFailedPendingNote', { message }),
     })
-    throw new JobError('submit_rejected', `提交失败，任务保持待提交：${message}`)
+    throw new JobError('submit_rejected', mainI18n.t('mainJobs.worker.submitFailedPending', {
+      message,
+    }))
   }
 
   // 服务商已受理（含 unknown / 同步返回）：先写提交中，再按结果落状态
@@ -1080,7 +1153,7 @@ export async function runOnce(db: DatabaseSync, opts: RunOnceOptions = {}): Prom
           phase: 'submit',
           ok: false,
           errorType: pe.errorType,
-          note: `执行器异常：${pe.message}`,
+          note: mainI18n.t('mainJobs.worker.executorExceptionNote', { message: pe.message }),
         })
         failJob(db, id, pe, 'submit')
       } catch { /* 库都写不进去就没办法了 */ }
@@ -1105,7 +1178,7 @@ export async function runOnce(db: DatabaseSync, opts: RunOnceOptions = {}): Prom
           phase: 'generate',
           ok: false,
           errorType: pe.errorType,
-          note: `轮询异常：${pe.message}`,
+          note: mainI18n.t('mainJobs.worker.pollExceptionNote', { message: pe.message }),
         })
       } catch { /* ignore */ }
     }

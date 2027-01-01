@@ -27,6 +27,7 @@ import { getProject, rememberProject } from '../registry/store.ts'
 import { withSession } from './session.ts'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
+import mainI18n from '../i18n.ts'
 
 /**
  * 注册表写入失败不能拖垮工程本身：
@@ -66,7 +67,7 @@ function registryFields(
  */
 function assertOpenable(root: string): void {
   const check = checkProjectOpen(root)
-  if (!check.ok) throw new Error(check.reason ?? '项目无法打开')
+  if (!check.ok) throw new Error(check.reason ?? mainI18n.t('mainApi.project.cannotOpen'))
 }
 
 export const projectApi = {
@@ -89,9 +90,9 @@ export const projectApi = {
   async info(req: { root: string }): Promise<ProjectInfo> {
     // 打开前校验同时读工程锁：占用时只返回 warning，不拒绝打开
     const check = checkProjectOpen(req.root)
-    if (!check.ok) throw new Error(check.reason ?? '项目无法打开')
+    if (!check.ok) throw new Error(check.reason ?? mainI18n.t('mainApi.project.cannotOpen'))
     const dbPath = join(req.root, FILES.db)
-    if (!existsSync(dbPath)) throw new Error('不是工程目录，找不到 project.db：' + req.root)
+    if (!existsSync(dbPath)) throw new Error(mainI18n.t('mainApi.project.missingProjectDb', { root: req.root }))
     const info = withSession(req.root, (db) => {
       const read = readProjectInfo(req.root, db)
       // 打开工程即跑只读诊断（设计 §4 第 3、4 步）：有孤儿 / 重复哈希只写诊断日志，
@@ -137,7 +138,7 @@ export const projectApi = {
   async refCheck(req: { root: string }): Promise<RefCheckResult> {
     assertOpenable(req.root)
     const dbPath = join(req.root, FILES.db)
-    if (!existsSync(dbPath)) throw new Error('不是工程目录，找不到 project.db：' + req.root)
+    if (!existsSync(dbPath)) throw new Error(mainI18n.t('mainApi.project.missingProjectDb', { root: req.root }))
     return withSession(req.root, (db) => refCheck(db))
   },
 
@@ -148,7 +149,7 @@ export const projectApi = {
   async hashAudit(req: { root: string }): Promise<HashAuditResult> {
     assertOpenable(req.root)
     const dbPath = join(req.root, FILES.db)
-    if (!existsSync(dbPath)) throw new Error('不是工程目录，找不到 project.db：' + req.root)
+    if (!existsSync(dbPath)) throw new Error(mainI18n.t('mainApi.project.missingProjectDb', { root: req.root }))
     return withSession(req.root, (db) => hashAudit(db))
   },
 
@@ -156,7 +157,7 @@ export const projectApi = {
   async overview(req: { root: string }): Promise<ProjectOverview> {
     assertOpenable(req.root)
     const dbPath = join(req.root, FILES.db)
-    if (!existsSync(dbPath)) throw new Error('不是工程目录，找不到 project.db：' + req.root)
+    if (!existsSync(dbPath)) throw new Error(mainI18n.t('mainApi.project.missingProjectDb', { root: req.root }))
     const base = withSession(req.root, (db) => readProjectOverview(db, req.root))
     // 简介 / 最近打开 / 封面来自全局注册表（UI-04 §4.1 / §4.2）
     return { ...base, ...registryFields(req.root) }
@@ -175,7 +176,7 @@ export const projectApi = {
   async maintain(req: ProjectMaintainInput): Promise<ProjectMaintainResult> {
     assertOpenable(req.root)
     const dbPath = join(req.root, FILES.db)
-    if (!existsSync(dbPath)) throw new Error('不是工程目录，找不到 project.db：' + req.root)
+    if (!existsSync(dbPath)) throw new Error(mainI18n.t('mainApi.project.missingProjectDb', { root: req.root }))
     return withSession(req.root, (db) =>
       maintainProject(db, req, { docVersionKeep: readAppSettingsSafe().docVersionKeep }),
     )

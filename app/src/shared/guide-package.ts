@@ -15,6 +15,22 @@
 
 import { VALIDATE_PY } from './guide-validator.ts'
 import { V23_BASELINE_TEMPLATE, V23_EPISODE_TEMPLATE } from './guide-templates.ts'
+import { packageReadmeTextEn, organizeInstructionTextEn } from './guide-en/readme-and-instructions.ts'
+import { fieldContractTextEn } from './guide-en/field-contract.ts'
+import { V23_BASELINE_TEMPLATE_EN, V23_EPISODE_TEMPLATE_EN } from './guide-en/templates.ts'
+import { VALIDATE_PY_EN } from './guide-en/validator.ts'
+
+export type GuidePackageLanguage = 'zh-CN' | 'en-US'
+
+/** 英文规范包使用英文文件名；01 正文仍以编号 01/02/03/04 互相引用。 */
+export const GUIDE_PACKAGE_FILE_NAMES_EN = {
+  readme: 'README.md',
+  instructions: '01_organizing_instructions.md',
+  contract: '02_field_contract.md',
+  baseline: '03_shared_baseline_template.md',
+  episode: '04_episode_template.md',
+  validator: 'validate.py',
+} as const
 
 /** zip 内一个条目；文本用 string，二进制用 Buffer */
 export interface GuidePackageEntry {
@@ -987,7 +1003,17 @@ export function episodeTemplateText(): string {
 }
 
 /** 规范包的全部条目（顺序即 zip 内顺序） */
-export function buildGuidePackageEntries(): GuidePackageEntry[] {
+export function buildGuidePackageEntries(language: GuidePackageLanguage = 'zh-CN'): GuidePackageEntry[] {
+  if (language === 'en-US') {
+    return [
+      { name: GUIDE_PACKAGE_FILE_NAMES_EN.readme, data: packageReadmeTextEn() },
+      { name: GUIDE_PACKAGE_FILE_NAMES_EN.instructions, data: organizeInstructionTextEn() },
+      { name: GUIDE_PACKAGE_FILE_NAMES_EN.contract, data: fieldContractTextEn() },
+      { name: GUIDE_PACKAGE_FILE_NAMES_EN.baseline, data: V23_BASELINE_TEMPLATE_EN },
+      { name: GUIDE_PACKAGE_FILE_NAMES_EN.episode, data: V23_EPISODE_TEMPLATE_EN },
+      { name: GUIDE_PACKAGE_FILE_NAMES_EN.validator, data: VALIDATE_PY_EN },
+    ]
+  }
   return [
     { name: 'README.md', data: packageReadmeText() },
     { name: '01_整理指令.md', data: organizeInstructionText() },
@@ -999,8 +1025,8 @@ export function buildGuidePackageEntries(): GuidePackageEntry[] {
 }
 
 /** 文件名与大致字数（不读盘，供界面展示） */
-export function guidePackageContents(): GuidePackageFileInfo[] {
-  return buildGuidePackageEntries().map((entry) => ({
+export function guidePackageContents(language: GuidePackageLanguage = 'zh-CN'): GuidePackageFileInfo[] {
+  return buildGuidePackageEntries(language).map((entry) => ({
     name: entry.name,
     chars: entry.data.length,
   }))

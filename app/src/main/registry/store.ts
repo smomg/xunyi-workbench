@@ -14,6 +14,7 @@ import type { ProjectRegistryRow } from '@shared/ipc-contract'
 import { getAppMeta } from '../app-meta.ts'
 import { openDb } from '../db/connection.ts'
 import { migrateApp } from '../db/app-migrations.ts'
+import mainI18n from '../i18n.ts'
 
 export const REGISTRY_FILE = 'app.db'
 
@@ -35,7 +36,7 @@ CREATE TABLE IF NOT EXISTS app_state (key TEXT PRIMARY KEY, value TEXT);
 
 export function registryDbPath(dir?: string): string {
   const base = dir ?? getAppMeta().dataDir
-  if (!base) throw new Error('没有应用数据目录 —— 先 setAppMeta({ dataDir })')
+  if (!base) throw new Error(mainI18n.t('mainRegistry.errors.dataDirMissing'))
   return join(base, REGISTRY_FILE)
 }
 
@@ -129,7 +130,7 @@ export interface RememberProjectInput {
  */
 export function rememberProject(input: RememberProjectInput): ProjectRegistryRow {
   const path = input.path.trim()
-  if (!path) throw new Error('项目路径不能为空')
+  if (!path) throw new Error(mainI18n.t('mainRegistry.errors.pathRequired'))
   const givenName = input.name?.trim() ?? ''
   const givenEntity = input.entityId?.trim() || null
   const now = Date.now()
@@ -158,12 +159,14 @@ export function rememberProject(input: RememberProjectInput): ProjectRegistryRow
 export function renameProject(path: string, name: string): ProjectRegistryRow {
   const p = path.trim()
   const n = name.trim()
-  if (!p) throw new Error('项目路径不能为空')
-  if (!n) throw new Error('项目名称不能为空')
+  if (!p) throw new Error(mainI18n.t('mainRegistry.errors.pathRequired'))
+  if (!n) throw new Error(mainI18n.t('mainRegistry.errors.nameRequired'))
 
   return withDb((db) => {
     const r = db.prepare('UPDATE project_registry SET name = ? WHERE path = ?').run(n, p)
-    if (Number(r.changes) === 0) throw new Error('注册表里没有这个项目：' + p)
+    if (Number(r.changes) === 0) {
+      throw new Error(mainI18n.t('mainRegistry.errors.projectNotFound', { path: p }))
+    }
     return readRow(db, p) as ProjectRegistryRow
   })
 }
@@ -171,13 +174,15 @@ export function renameProject(path: string, name: string): ProjectRegistryRow {
 /** 归档 / 取消归档 */
 export function archiveProject(path: string, archived: boolean): ProjectRegistryRow {
   const p = path.trim()
-  if (!p) throw new Error('项目路径不能为空')
+  if (!p) throw new Error(mainI18n.t('mainRegistry.errors.pathRequired'))
 
   return withDb((db) => {
     const r = db
       .prepare('UPDATE project_registry SET archived = ? WHERE path = ?')
       .run(archived ? 1 : 0, p)
-    if (Number(r.changes) === 0) throw new Error('注册表里没有这个项目：' + p)
+    if (Number(r.changes) === 0) {
+      throw new Error(mainI18n.t('mainRegistry.errors.projectNotFound', { path: p }))
+    }
     return readRow(db, p) as ProjectRegistryRow
   })
 }
@@ -190,15 +195,19 @@ export function archiveProject(path: string, archived: boolean): ProjectRegistry
 export function relocateProject(path: string, newRoot: string): ProjectRegistryRow {
   const from = path.trim()
   const to = newRoot.trim()
-  if (!from) throw new Error('项目路径不能为空')
-  if (!to) throw new Error('新的项目位置不能为空')
-  if (from === to) throw new Error('新的项目位置与原位置相同')
+  if (!from) throw new Error(mainI18n.t('mainRegistry.errors.pathRequired'))
+  if (!to) throw new Error(mainI18n.t('mainRegistry.errors.newRootRequired'))
+  if (from === to) throw new Error(mainI18n.t('mainRegistry.errors.sameLocation'))
 
   return withDb((db) => {
     // 不覆盖别的记录：新位置已经被登记过时直接拒绝（path 是主键，硬写会撞约束）
-    if (readRow(db, to)) throw new Error('该位置已经是项目列表里的另一个项目：' + to)
+    if (readRow(db, to)) {
+      throw new Error(mainI18n.t('mainRegistry.errors.locationTaken', { path: to }))
+    }
     const r = db.prepare('UPDATE project_registry SET path = ? WHERE path = ?').run(to, from)
-    if (Number(r.changes) === 0) throw new Error('注册表里没有这个项目：' + from)
+    if (Number(r.changes) === 0) {
+      throw new Error(mainI18n.t('mainRegistry.errors.projectNotFound', { path: from }))
+    }
     // 「上次打开」指向老路径时一并改，避免下次启动去开一个已经不存在的位置
     db.prepare('UPDATE app_state SET value = ? WHERE key = ? AND value = ?')
       .run(to, LAST_OPENED_KEY, from)
@@ -212,13 +221,15 @@ export function relocateProject(path: string, newRoot: string): ProjectRegistryR
  */
 export function setProjectCover(path: string, relPath: string | null): ProjectRegistryRow {
   const p = path.trim()
-  if (!p) throw new Error('项目路径不能为空')
+  if (!p) throw new Error(mainI18n.t('mainRegistry.errors.pathRequired'))
 
   return withDb((db) => {
     const r = db
       .prepare('UPDATE project_registry SET cover_rel_path = ? WHERE path = ?')
       .run(relPath, p)
-    if (Number(r.changes) === 0) throw new Error('注册表里没有这个项目：' + p)
+    if (Number(r.changes) === 0) {
+      throw new Error(mainI18n.t('mainRegistry.errors.projectNotFound', { path: p }))
+    }
     return readRow(db, p) as ProjectRegistryRow
   })
 }
@@ -226,7 +237,7 @@ export function setProjectCover(path: string, relPath: string | null): ProjectRe
 /** 从列表移除 —— 只删注册表，**不删目录、不删 project.db** */
 export function removeProject(path: string): { removed: boolean } {
   const p = path.trim()
-  if (!p) throw new Error('项目路径不能为空')
+  if (!p) throw new Error(mainI18n.t('mainRegistry.errors.pathRequired'))
 
   return withDb((db) => {
     const r = db.prepare('DELETE FROM project_registry WHERE path = ?').run(p)

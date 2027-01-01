@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { useTranslation } from 'react-i18next'
 import type {
   DocCategory,
   DocDetailResult,
@@ -28,13 +29,13 @@ import {
   relationEndCategory,
   type EditField,
 } from '@shared/doc-fields'
-import { promptPurposeLabel, promptShortTypeLabel } from '@shared/prompt-draft'
 import {
   DOC_IMPORT_MAX_BYTES_DEFAULT,
   formatDocImportMaxBytes,
 } from '@shared/doc-import-limits'
 import { issueScrollTop, resolveIssueField } from './validation-focus'
 import { useUnsavedChanges } from './unsaved'
+import i18n from './i18n'
 import {
   blockingConflicts,
   decideAll,
@@ -42,7 +43,6 @@ import {
   explicitDecisionOf,
   needsDecision,
   notImportedCount,
-  statsLine,
   statsOfReport,
   statsOfSummary,
 } from '@shared/import-confirm'
@@ -67,6 +67,16 @@ import {
 } from './ui'
 import './doc-panel.css'
 
+function docFieldLabel(category: string, key: string, fallback: string): string {
+  const path = `docFields.fields.${category}.${key}`
+  return i18n.exists(path) ? i18n.t(path) : fallback
+}
+
+function docOptionLabel(fieldKey: string, value: string, fallback: string): string {
+  const path = `docFields.options.${fieldKey}.${value}`
+  return i18n.exists(path) ? i18n.t(path) : fallback
+}
+
 /**
  * UI-05 资料管理：
  *   标题栏（导入资料 112×36 / 导入记录 96×36）
@@ -79,31 +89,41 @@ import './doc-panel.css'
  * Renderer 不碰 fs；原文件位置由 packageDetail 给出绝对路径，再交 system.openPath。
  */
 
-const CATS: { id: DocUiCategory; label: string; icon: IconName }[] = [
-  { id: 'all', label: '全部资料', icon: 'docs' },
-  { id: 'script', label: '剧本', icon: 'docs' },
-  { id: 'character', label: '角色', icon: 'assets' },
-  { id: 'scene', label: '场景', icon: 'image' },
-  { id: 'prop', label: '道具', icon: 'library' },
-  { id: 'shot', label: '分镜', icon: 'storyboard' },
-  { id: 'prompt', label: '提示词', icon: 'docs' },
+const CATS: { id: DocUiCategory; labelKey: string; icon: IconName }[] = [
+  { id: 'all', labelKey: 'docs.categories.all', icon: 'docs' },
+  { id: 'script', labelKey: 'docs.categories.script', icon: 'docs' },
+  { id: 'character', labelKey: 'docs.categories.character', icon: 'assets' },
+  { id: 'scene', labelKey: 'docs.categories.scene', icon: 'image' },
+  { id: 'prop', labelKey: 'docs.categories.prop', icon: 'library' },
+  { id: 'shot', labelKey: 'docs.categories.shot', icon: 'storyboard' },
+  { id: 'prompt', labelKey: 'docs.categories.prompt', icon: 'docs' },
 ]
+
+/** 空态文案里分类名词（小写单数，英文用） */
+const CATEGORY_NOUN_KEYS: Record<Exclude<DocUiCategory, 'all'>, string> = {
+  script: 'docs.nouns.script',
+  character: 'docs.nouns.character',
+  scene: 'docs.nouns.scene',
+  prop: 'docs.nouns.prop',
+  shot: 'docs.nouns.shot',
+  prompt: 'docs.nouns.prompt',
+}
 
 /** 检查结果按资料类型展示条目数（UI-05 §9.2；顺序固定，数值来自解析结果） */
 const TYPE_COUNT_ORDER = [
-  { type: 'Script', label: '剧本', unit: '份' },
-  { type: 'Character', label: '角色', unit: '条' },
-  { type: 'Scene', label: '场景', unit: '条' },
-  { type: 'Prop', label: '道具', unit: '条' },
-  { type: 'Shot', label: '分镜', unit: '条' },
-  { type: 'Prompt', label: '提示词', unit: '条' },
+  { type: 'Script', labelKey: 'docs.import.typeCount.script' },
+  { type: 'Character', labelKey: 'docs.import.typeCount.character' },
+  { type: 'Scene', labelKey: 'docs.import.typeCount.scene' },
+  { type: 'Prop', labelKey: 'docs.import.typeCount.prop' },
+  { type: 'Shot', labelKey: 'docs.import.typeCount.shot' },
+  { type: 'Prompt', labelKey: 'docs.import.typeCount.prompt' },
 ] as const
 
-const STATUS_LABEL: Record<DocUiStatus, string> = {
-  normal: '正常',
-  warning: '有警告',
-  error: '有错误',
-  pending: '待确认',
+const STATUS_LABEL_KEYS: Record<DocUiStatus, string> = {
+  normal: 'docs.status.normal',
+  warning: 'docs.status.warning',
+  error: 'docs.status.error',
+  pending: 'docs.status.pending',
 }
 
 const STATUS_CLASS: Record<DocUiStatus, string> = {
@@ -113,7 +133,11 @@ const STATUS_CLASS: Record<DocUiStatus, string> = {
   pending: 'c-conflict',
 }
 
-const TYPE_LABEL: Record<string, string> = {
+/**
+ * 预览条目与问题分类的匹配标签（只用于 previewItemOf 的等值判断，不展示给用户）。
+ * 展示统一走 docs.types.*，避免界面语言影响匹配结果。
+ */
+const TYPE_MATCH_LABEL: Record<string, string> = {
   Project: '项目',
   Episode: '分集',
   Script: '剧本',
@@ -127,7 +151,7 @@ const TYPE_LABEL: Record<string, string> = {
   Issue: '待确认',
 }
 
-const CATEGORY_LABEL: Record<string, string> = {
+const CATEGORY_MATCH_LABEL: Record<string, string> = {
   script: '剧本',
   character: '角色',
   scene: '场景',
@@ -136,6 +160,83 @@ const CATEGORY_LABEL: Record<string, string> = {
   prompt: '提示词',
   episode: '分集',
   project: '项目',
+}
+
+/** 对象类型（英文枚举）→ docs.types.* 展示 key */
+const TYPE_LABEL_KEYS: Record<string, string> = {
+  Project: 'docs.types.project',
+  Episode: 'docs.types.episode',
+  Script: 'docs.types.script',
+  SceneOccurrence: 'docs.types.sceneOccurrence',
+  Character: 'docs.types.character',
+  Scene: 'docs.types.scene',
+  Prop: 'docs.types.prop',
+  Shot: 'docs.types.shot',
+  Prompt: 'docs.types.prompt',
+  Relationship: 'docs.types.relationship',
+  Issue: 'docs.types.issue',
+}
+
+/** 资料分类 id → docs.types.* 展示 key */
+const CATEGORY_LABEL_KEYS: Record<string, string> = {
+  script: 'docs.types.script',
+  character: 'docs.types.character',
+  scene: 'docs.types.scene',
+  prop: 'docs.types.prop',
+  shot: 'docs.types.shot',
+  prompt: 'docs.types.prompt',
+  episode: 'docs.types.episode',
+  project: 'docs.types.project',
+  scene_occurrence: 'docs.types.sceneOccurrence',
+  relationship: 'docs.types.relationship',
+  issue: 'docs.types.issue',
+}
+
+function typeText(type: string): string {
+  const key = TYPE_LABEL_KEYS[type]
+  return key ? i18n.t(key) : type
+}
+
+function categoryText(category: string): string {
+  const key = CATEGORY_LABEL_KEYS[category]
+  return key ? i18n.t(key) : category
+}
+
+/** 与旧逻辑一致：先查分类标签，再查对象类型标签，都查不到用原值 */
+function categoryOrTypeText(raw: string): string {
+  const key = CATEGORY_LABEL_KEYS[raw] ?? TYPE_LABEL_KEYS[raw]
+  return key ? i18n.t(key) : raw
+}
+
+function statusText(status: DocUiStatus): string {
+  return i18n.t(STATUS_LABEL_KEYS[status])
+}
+
+function issueLevelText(level: string): string {
+  return level === 'error'
+    ? i18n.t('docs.import.level.error')
+    : level === 'warning'
+      ? i18n.t('docs.import.level.warning')
+      : i18n.t('docs.import.level.info')
+}
+
+/** 提示词类型标签（@shared/prompt-draft 的中文标签在页面内按当前语言映射） */
+function promptTypeText(promptType: string): string {
+  const v = (promptType ?? '').trim()
+  if (!v) return i18n.t('docs.promptTypes.prompt')
+  if (v.toLowerCase() === 'image') return i18n.t('docs.promptTypes.image')
+  if (v.toLowerCase() === 'video') return i18n.t('docs.promptTypes.video')
+  return v
+}
+
+/** 提示词用途标签（同上） */
+function promptPurposeText(purpose: string | null | undefined): string {
+  const v = (purpose ?? '').trim()
+  if (!v) return i18n.t('docs.promptPurposes.unlabeled')
+  if (v === 'anchor') return i18n.t('docs.promptPurposes.anchor')
+  if (v === 'shot_image') return i18n.t('docs.promptPurposes.shotImage')
+  if (v === 'shot_video') return i18n.t('docs.promptPurposes.shotVideo')
+  return v
 }
 
 const SUPPORTED = new Set(['md', 'markdown', 'txt', 'json', 'csv', 'xlsx', 'xls'])
@@ -151,7 +252,7 @@ function previewItemOf(
   return preview.items.find((it) =>
     it.objectId === issue.objectBizId &&
     (it.objectType.toLowerCase().replace(/_/g, '') === issue.category.replace(/_/g, '') ||
-      TYPE_LABEL[it.objectType] === (CATEGORY_LABEL[issue.category] ?? ''))) ?? null
+      TYPE_MATCH_LABEL[it.objectType] === (CATEGORY_MATCH_LABEL[issue.category] ?? ''))) ?? null
 }
 
 /**
@@ -165,13 +266,18 @@ const DOC_LEFT_KEY = 'wb.ui05.left'
 const DOC_DETAIL_KEY = 'wb.ui05.detail'
 const DOC_DETAIL_OPEN_KEY = 'wb.ui05.detailOpen'
 
-const ACTION_LABEL: Record<string, string> = {
-  create: '新增',
-  update: '有变化',
-  skip: '无变化',
-  conflict: '冲突',
-  clear: '清空',
-  error: '错误',
+const ACTION_LABEL_KEYS: Record<string, string> = {
+  create: 'docs.import.action.create',
+  update: 'docs.import.action.update',
+  skip: 'docs.import.action.skip',
+  conflict: 'docs.import.action.conflict',
+  clear: 'docs.import.action.clear',
+  error: 'docs.import.action.error',
+}
+
+function actionText(action: string): string {
+  const key = ACTION_LABEL_KEYS[action]
+  return key ? i18n.t(key) : action
 }
 
 const ACTION_CLASS: Record<string, string> = {
@@ -228,7 +334,12 @@ interface PickFile {
 
 type WizardStage = 'files' | 'parsing' | 'check' | 'confirm' | 'result'
 
-const PARSE_PHASES = ['正在读取文件', '正在识别资料结构', '正在解析内容', '正在检查数据']
+const PARSE_PHASE_KEYS = [
+  'docs.import.parsePhases.read',
+  'docs.import.parsePhases.structure',
+  'docs.import.parsePhases.content',
+  'docs.import.parsePhases.check',
+]
 
 function refTargetFor(field: EditField, ctx: Record<string, string>): DocCategory | null {
   if (field.ref) return field.ref
@@ -249,7 +360,8 @@ function rawOf(detail: DocDetailResult): Record<string, string> {
 function timeText(ts: number): string {
   if (!Number.isFinite(ts) || ts <= 0) return '—'
   try {
-    return new Date(ts).toLocaleString()
+    const locale = i18n.language === 'en-US' ? 'en-US' : 'zh-CN'
+    return new Date(ts).toLocaleString(locale)
   } catch {
     return '—'
   }
@@ -291,25 +403,32 @@ function errText(e: unknown): string {
  * A-23：数据库保存失败必须显示固定文案，不得把 SQLite 原文直接当作成功以外的
  * 用户提示（原始信息折叠到「详情」里）。其它失败仍显示主进程返回的原因。
  */
-const DOC_SAVE_FAILED_TEXT = '资料未能保存，请检查项目文件状态后重试。'
-
 function docSaveFailure(e: unknown): string | null {
   const code = typeof (e as { code?: unknown })?.code === 'string' ? String((e as { code: string }).code) : ''
-  if (code === 'dbWriteFailed' || code === 'dbError') return DOC_SAVE_FAILED_TEXT
+  if (code === 'dbWriteFailed' || code === 'dbError') return i18n.t('docs.errors.saveFailed')
   const msg = errText(e)
   if (/SQLITE_|database is locked|disk I\/O error|database disk image is malformed|constraint failed/i.test(msg)) {
-    return DOC_SAVE_FAILED_TEXT
+    return i18n.t('docs.errors.saveFailed')
   }
   return null
 }
 
 /** 导入记录状态（UI-05 §12.2：成功 / 部分成功 / 失败） */
 function recordStatus(p: DocImportPackageRow): { label: string; cls: string } {
-  if (p.status !== 'confirmed') return { label: p.status === 'previewed' ? '预览中' : '未完成', cls: 'c-orphan' }
+  if (p.status !== 'confirmed') {
+    return {
+      label: p.status === 'previewed' ? i18n.t('docs.records.status.previewing') : i18n.t('docs.records.status.incomplete'),
+      cls: 'c-orphan',
+    }
+  }
   const failed = Number(p.summary?.error ?? 0)
   const done = Number(p.summary?.create ?? 0) + Number(p.summary?.update ?? 0)
-  if (failed > 0) return done > 0 ? { label: '部分成功', cls: 'c-pending' } : { label: '失败', cls: 'c-missing' }
-  return { label: '成功', cls: 'c-ok' }
+  if (failed > 0) {
+    return done > 0
+      ? { label: i18n.t('docs.records.status.partial'), cls: 'c-pending' }
+      : { label: i18n.t('docs.records.status.failed'), cls: 'c-missing' }
+  }
+  return { label: i18n.t('docs.records.status.succeeded'), cls: 'c-ok' }
 }
 
 /** 全局搜索 / 资产来源跳转定位：切到资料管理并带关键词或直接打开某条资料（token 每次变化都重新应用） */
@@ -322,6 +441,7 @@ export interface DocPanelFocus {
 }
 
 export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {}): React.JSX.Element {
+  const { t } = useTranslation()
   const { root } = useProject()
   const [category, setCategory] = useState<DocUiCategory>('all')
   const [keyword, setKeyword] = useState('')
@@ -446,7 +566,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
     setLeftWidth(defaultPanelWidth(DOC_LEFT_SPEC, compact, 200))
     setDetailWidth(DOC_DETAIL_SPEC.def)
     setDetailOpen(!compact)
-    setNotice('已恢复默认布局')
+    setNotice(i18n.t('docs.notices.layoutReset'))
   }
 
   const loadCenter = useCallback(async (): Promise<void> => {
@@ -649,7 +769,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
    */
   function startCreate(cat: DocCategory): void {
     if (!EDIT_FIELDS[cat] || EDIT_FIELDS[cat].length === 0) {
-      setNotice('这一类资料不支持手动新增')
+      setNotice(i18n.t('docs.notices.createUnsupported'))
       return
     }
     const values: Record<string, string> = {}
@@ -671,7 +791,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
 
   /** 分类栏底部「+ 新增」：当前分类已选就按它建；在「全部资料」先选类型 */
   function openCreate(): void {
-    if (!root.trim()) { setNotice('先选一个工程'); return }
+    if (!root.trim()) { setNotice(i18n.t('docs.notices.selectProject')); return }
     if (category === 'all') { setTypePickOpen(true); return }
     startCreate(category)
   }
@@ -689,7 +809,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
           fields: editor.values,
         })
         setEditor(null)
-        setNotice('已新增')
+        setNotice(i18n.t('docs.notices.created'))
         await loadCenter()
         setSelected({ id: res.bizId, category: editor.category as Exclude<DocUiCategory, 'all'> })
       } catch (e) {
@@ -701,7 +821,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
     for (const [k, v] of Object.entries(editor.values)) {
       if ((editor.orig[k] ?? '') !== v) changed[k] = v
     }
-    if (Object.keys(changed).length === 0) { setEditor(null); setNotice('没有改动'); return }
+    if (Object.keys(changed).length === 0) { setEditor(null); setNotice(i18n.t('docs.notices.noChanges')); return }
     try {
       await window.api.cmd('doc.update', {
         root: r,
@@ -711,7 +831,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
         expectedUpdatedAt: editor.updatedAt,
       })
       setEditor(null)
-      setNotice('已保存')
+      setNotice(i18n.t('docs.notices.saved'))
       await loadCenter()
       setSelected({ id: editor.bizId, category: editor.category as Exclude<DocUiCategory, 'all'> })
     } catch (e) {
@@ -789,13 +909,13 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
       if (quickIdRef.current === mine) {
         quickIdRef.current = null
         setQuick((cur) => (cur && cur.id === mine ? null : cur))
-        setNotice('已保存')
+        setNotice(i18n.t('docs.notices.saved'))
         setSelected({ id: quick.id, category: quick.category })
       }
     } catch (e) {
       // 冲突时保留输入框：旧 updatedAt 还在，重试仍会冲突，不会被静默覆盖
       if (quickIdRef.current === mine) setQuickError(errText(e))
-      else setNotice('上一条名称未保存：' + errText(e))
+      else setNotice(i18n.t('docs.notices.previousRenameFailed', { error: errText(e) }))
     } finally {
       quickBusy.current = false
     }
@@ -811,7 +931,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
       setDeleteAsk(null)
       setSelected(null)
       setDetail(null)
-      setNotice('已删除（逻辑删除；版本与原始文件保留）')
+      setNotice(i18n.t('docs.notices.deleted'))
       await loadCenter()
     } catch (e) {
       setDeleteAsk({ ...deleteAsk, busy: false, error: errText(e) })
@@ -838,14 +958,14 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
   // ---------- 整理创作资料 ----------
 
   function openGuide(): void {
-    if (!root.trim()) { setNotice('先选一个工程'); return }
+    if (!root.trim()) { setNotice(i18n.t('docs.notices.selectProject')); return }
     setGuideOpen(true)
   }
 
   // ---------- 导入向导 ----------
 
   function openWizard(): void {
-    if (!root.trim()) { setNotice('先选一个工程'); return }
+    if (!root.trim()) { setNotice(i18n.t('docs.notices.selectProject')); return }
     setWizardOpen(true)
     setStage('files')
     setFiles([])
@@ -876,7 +996,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
       : Object.entries(editor.values).some(([k, v]) => (editor.orig[k] ?? '') !== v)
   )
   const quickDirty = quick !== null && quick.value !== quick.orig
-  useUnsavedChanges('docs', editorDirty || quickDirty || wizardDirty, '资料管理（编辑 / 导入草稿）')
+  useUnsavedChanges('docs', editorDirty || quickDirty || wizardDirty, t('docs.unsavedChanges'))
 
   function requestCloseWizard(): void {
     if (wizardDirty) { setDiscardAsk(true); return }
@@ -935,7 +1055,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
           supported: SUPPORTED.has(format),
           size: 0,
           parsed: 'pending',
-          ...(SUPPORTED.has(format) ? {} : { message: '该文件格式暂不支持。' }),
+          ...(SUPPORTED.has(format) ? {} : { message: i18n.t('docs.import.unsupportedFormat') }),
         })
       }
       return next
@@ -961,11 +1081,11 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
       if (p) paths.push(p)
     }
     if (paths.length === 0) {
-      setWizardError('当前版本无法读取拖拽文件的路径，请点击选择文件。')
+      setWizardError(i18n.t('docs.import.drop.noPath'))
       return
     }
     if (paths.length < all.length) {
-      setWizardError(`有 ${all.length - paths.length} 个文件取不到路径，已跳过；其余已加入。`)
+      setWizardError(i18n.t('docs.import.drop.someSkipped', { count: all.length - paths.length }))
     } else {
       setWizardError(null)
     }
@@ -1051,6 +1171,8 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
     () => blockingConflicts(preview?.items ?? [], decisions),
     [preview, decisions],
   )
+  /** 门槛提示原文由 @shared/import-confirm 生成中文；界面按当前语言用同一计数重排 */
+  const gateText = gate.count > 0 ? t('docs.import.gateBlocked', { count: gate.count }) : null
 
   function setDecision(it: DocImportPreviewItem, action: DocImportChoiceAction): void {
     setWizardError(null)
@@ -1071,7 +1193,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
     // 防御：按钮虽然 disabled，键盘 / 竞态仍可能走到这里 —— 有未处理冲突一律中止
     const gateNow = blockingConflicts(preview.items, decisions)
     if (gateNow.message) {
-      setWizardError(gateNow.message)
+      setWizardError(i18n.t('docs.import.gateBlocked', { count: gateNow.count }))
       return
     }
     setBusy(true)
@@ -1105,7 +1227,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
 
   async function openRecords(): Promise<void> {
     const r = root.trim()
-    if (!r) { setNotice('先选一个工程'); return }
+    if (!r) { setNotice(i18n.t('docs.notices.selectProject')); return }
     setRecordsOpen(true)
     setPkgDetail(null)
     setRecordsError(null)
@@ -1132,7 +1254,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
     if (!absPath) return
     try {
       const r = await window.api.cmd('system.openPath', { path: absPath })
-      if (!r.ok) setRecordsError(r.error ?? '打开失败')
+      if (!r.ok) setRecordsError(r.error ?? i18n.t('docs.errors.openFailed'))
     } catch (e) {
       setRecordsError(errText(e))
     }
@@ -1140,18 +1262,16 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
 
   // ---------- 渲染 ----------
 
-  const currentCatLabel = CATS.find((c) => c.id === category)?.label ?? '资料'
-
   return (
     <div className="doc-page">
       <PageTitleBar
-        title="资料管理"
-        subtitle="管理项目剧本及制作资料。"
+        title={t('docs.title')}
+        subtitle={t('docs.subtitle')}
         actions={
           <>
-            <button className="primary doc-btn-import" onClick={openWizard}>导入资料</button>
-            <button className="ghost doc-btn-records" onClick={() => void openRecords()}>导入记录</button>
-            <button className="ghost doc-btn-guide" onClick={openGuide}>整理创作资料</button>
+            <button className="primary doc-btn-import" onClick={openWizard}>{t('docs.actions.import')}</button>
+            <button className="ghost doc-btn-records" onClick={() => void openRecords()}>{t('docs.actions.records')}</button>
+            <button className="ghost doc-btn-guide" onClick={openGuide}>{t('docs.actions.organize')}</button>
           </>
         }
       />
@@ -1173,18 +1293,18 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
               >
                 <span className="doc-cat-main">
                   <Icon name={c.icon} size={18} />
-                  <span className="doc-cat-label">{c.label}</span>
+                  <span className="doc-cat-label">{t(c.labelKey)}</span>
                 </span>
                 <span className="doc-cat-count">{counts[c.id]}</span>
               </button>
             ))}
           </div>
           <div className="doc-cats-foot">
-            <button className="ghost doc-add" onClick={openCreate}>+ 新增</button>
+            <button className="ghost doc-add" onClick={openCreate}>+ {t('docs.actions.add')}</button>
             <button className={`doc-cat${recordsOpen ? ' on' : ''}`} onClick={() => void openRecords()}>
               <span className="doc-cat-main">
                 <Icon name="refresh" size={18} />
-                <span className="doc-cat-label">导入历史</span>
+                <span className="doc-cat-label">{t('docs.actions.importHistory')}</span>
               </span>
               <span className="doc-cat-count">{counts.import}</span>
             </button>
@@ -1192,7 +1312,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
         </aside>
 
         <PanelSplitter
-          label="拖动调整分类栏宽度"
+          label={t('docs.splitter.categories')}
           side="left"
           width={leftWidth}
           spec={DOC_LEFT_SPEC}
@@ -1204,61 +1324,63 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
           <div className="doc-list-toolbar">
             <input
               className="doc-search"
-              placeholder="搜索资料名称 / 编号 / 正文"
+              placeholder={t('docs.search.placeholder')}
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
             />
             <select className="doc-select" value={status} onChange={(e) => setStatus(e.target.value as DocUiStatusFilter)}>
-              <option value="all">全部状态</option>
-              <option value="normal">正常</option>
-              <option value="warning">有警告</option>
-              <option value="error">有错误</option>
-              <option value="pending">待确认</option>
+              <option value="all">{t('docs.filter.allStatus')}</option>
+              <option value="normal">{t('docs.status.normal')}</option>
+              <option value="warning">{t('docs.status.warning')}</option>
+              <option value="error">{t('docs.status.error')}</option>
+              <option value="pending">{t('docs.status.pending')}</option>
             </select>
             <select className="doc-select" value={sort} onChange={(e) => setSort(e.target.value as DocUiSort)}>
-              <option value="updated_desc">更新时间（新→旧）</option>
-              <option value="updated_asc">更新时间（旧→新）</option>
-              <option value="name_asc">名称排序</option>
+              <option value="updated_desc">{t('docs.sort.updatedDesc')}</option>
+              <option value="updated_asc">{t('docs.sort.updatedAsc')}</option>
+              <option value="name_asc">{t('docs.sort.nameAsc')}</option>
             </select>
-            <button className="ghost doc-refresh" onClick={() => void loadCenter()} title="刷新列表">刷新</button>
+            <button className="ghost doc-refresh" onClick={() => void loadCenter()} title={t('docs.actions.refreshTitle')}>{t('docs.actions.refresh')}</button>
             <button
               className="ghost doc-refresh"
               onClick={resetLayout}
-              title="恢复默认布局：分类栏 220、详情 360，并按窗口宽度恢复详情展开"
+              title={t('docs.actions.resetLayoutTitle')}
             >
-              恢复默认布局
+              {t('docs.actions.resetLayout')}
             </button>
             {!detailOpen && (
-              <button className="ghost doc-refresh" onClick={() => setDetailOpen(true)}>展开详情</button>
+              <button className="ghost doc-refresh" onClick={() => setDetailOpen(true)}>{t('docs.actions.expandDetails')}</button>
             )}
           </div>
 
           <div className="doc-table-head">
-            <span className="col-name">名称</span>
-            <span className="col-type">类型</span>
-            <span className="col-source">来源</span>
-            <span className="col-status">状态</span>
-            <span className="col-time">更新时间</span>
-            <span className="col-action">操作</span>
+            <span className="col-name">{t('docs.columns.name')}</span>
+            <span className="col-type">{t('docs.columns.type')}</span>
+            <span className="col-source">{t('docs.columns.source')}</span>
+            <span className="col-status">{t('docs.columns.status')}</span>
+            <span className="col-time">{t('docs.columns.updatedAt')}</span>
+            <span className="col-action">{t('docs.columns.actions')}</span>
           </div>
 
           <div className="doc-table-body">
-            {listLoading && <p className="muted doc-pane-msg">正在读取…</p>}
+            {listLoading && <p className="muted doc-pane-msg">{t('docs.list.loading')}</p>}
             {listError && <p className="err doc-pane-msg">{listError}</p>}
             {quickError && <p className="err doc-pane-msg">{quickError}</p>}
             {notice && <p className="muted doc-pane-msg">{notice}</p>}
             {!listLoading && !listError && rows.length === 0 && (
               <EmptyState
                 title={keyword.trim()
-                  ? '没有找到匹配的资料。'
+                  ? t('docs.empty.noMatch')
                   : counts.all === 0
-                    ? '当前项目还没有资料。'
-                    : `当前还没有${currentCatLabel === '全部资料' ? '' : currentCatLabel}资料。`}
+                    ? t('docs.empty.noDocs')
+                    : category === 'all'
+                      ? t('docs.empty.noDocuments')
+                      : t('docs.empty.noCategoryDocs', { category: t(CATEGORY_NOUN_KEYS[category]) })}
                 description={!keyword.trim() && counts.all === 0
-                  ? '可以使用免费 AI 整理剧本、角色、场景、道具和分镜资料，然后导入标准资料包。'
+                  ? t('docs.empty.noDocsHint')
                   : undefined}
                 action={!keyword.trim()
-                  ? <Button variant="ghost" onClick={openWizard}>导入资料</Button>
+                  ? <Button variant="ghost" onClick={openWizard}>{t('docs.actions.import')}</Button>
                   : undefined}
               />
             )}
@@ -1285,7 +1407,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                         className="doc-quick-input"
                         value={quick.value}
                         autoFocus
-                        aria-label={`编辑${row.typeLabel}名称`}
+                        aria-label={t('docs.quickEdit.aria', { type: row.typeLabel })}
                         onChange={(e) => setQuick((cur) => (cur ? { ...cur, value: e.target.value } : cur))}
                         onClick={(e) => e.stopPropagation()}
                         onDoubleClick={(e) => e.stopPropagation()}
@@ -1298,7 +1420,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                     ) : (
                       <>
                         <b
-                          title={quickEditFieldOf(row.category) ? `${row.name}（双击编辑名称）` : row.name}
+                          title={quickEditFieldOf(row.category) ? t('docs.quickEdit.title', { name: row.name }) : row.name}
                           onDoubleClick={(e) => {
                             if (!quickEditFieldOf(row.category)) return
                             e.stopPropagation()
@@ -1312,7 +1434,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                   <span className="col-type">{row.typeLabel}</span>
                   <span className="col-source">{row.source}</span>
                   <span className="col-status">
-                    <span className={`chip ${STATUS_CLASS[row.status]}`}>{STATUS_LABEL[row.status]}</span>
+                    <span className={`chip ${STATUS_CLASS[row.status]}`}>{statusText(row.status)}</span>
                   </span>
                   <span className="col-time">{timeText(row.updatedAt)}</span>
                   <span className="col-action">
@@ -1320,13 +1442,13 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                       className="ghost doc-row-btn"
                       onClick={(e) => { e.stopPropagation(); setSelected({ id: row.id, category: row.category }); setDetailOpen(true) }}
                     >
-                      详情
+                      {t('docs.row.details')}
                     </button>
                     <span className="doc-row-more-wrap">
-                      <Tooltip content="更多操作">
+                      <Tooltip content={t('docs.row.more')}>
                         <button
                           className="ghost doc-row-more"
-                          aria-label={`${row.name} 的更多操作`}
+                          aria-label={t('docs.row.moreAria', { name: row.name })}
                           aria-haspopup="menu"
                           aria-expanded={rowMenuId === `${row.category}:${row.id}`}
                           onClick={(e) => {
@@ -1348,7 +1470,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                               setRowMenuId(null)
                             }}
                           >
-                            查看详情
+                            {t('docs.row.viewDetails')}
                           </button>
                           <button
                             role="menuitem"
@@ -1363,7 +1485,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                               })
                             }}
                           >
-                            编辑资料
+                            {t('docs.row.edit')}
                           </button>
                           <button
                             role="menuitem"
@@ -1378,7 +1500,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                               })
                             }}
                           >
-                            查看版本
+                            {t('docs.row.versions')}
                           </button>
                           <button
                             role="menuitem"
@@ -1394,7 +1516,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                               })
                             }}
                           >
-                            删除资料
+                            {t('docs.row.delete')}
                           </button>
                         </div>
                       )}
@@ -1408,7 +1530,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
 
         {detailOpen && (
           <PanelSplitter
-            label="拖动调整详情面板宽度"
+            label={t('docs.splitter.details')}
             side="right"
             width={detailWidth}
             spec={DOC_DETAIL_SPEC}
@@ -1420,12 +1542,12 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
         {detailOpen && (
           <section className="doc-detail-pane">
             <div className="doc-detail-top">
-              <span className="doc-detail-title">资料详情</span>
-              <Tooltip content="折叠详情面板">
-                <button className="ghost doc-collapse" onClick={() => setDetailOpen(false)} aria-label="折叠详情面板">⟩</button>
+              <span className="doc-detail-title">{t('docs.detail.title')}</span>
+              <Tooltip content={t('docs.detail.collapse')}>
+                <button className="ghost doc-collapse" onClick={() => setDetailOpen(false)} aria-label={t('docs.detail.collapse')}>⟩</button>
               </Tooltip>
             </div>
-            {!selected && <EmptyState title="在左边选一条资料，这里显示它的字段。" />}
+            {!selected && <EmptyState title={t('docs.detail.selectHint')} />}
             {detailError && <p className="err doc-pane-msg">{detailError}</p>}
             {detail && selected && (
               <>
@@ -1435,16 +1557,20 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                     <span className="doc-detail-id mono">{selected.id}</span>
                   </div>
                   <span className={`chip ${STATUS_CLASS[detail.status ?? 'normal']}`}>
-                    {STATUS_LABEL[detail.status ?? 'normal']}
+                    {t(`docs.status.${detail.status ?? 'normal'}`)}
                   </span>
                 </div>
                 <p className="doc-detail-meta">
-                  {detail.type} · 当前版本 v{String(detail.currentVersion ?? 0).padStart(3, '0')} · {detail.source ?? '未知来源'}
+                  {t('docs.detail.meta', {
+                    type: detail.type,
+                    version: String(detail.currentVersion ?? 0).padStart(3, '0'),
+                    source: detail.source ?? t('docs.detail.unknownSource'),
+                  })}
                 </p>
                 <div className="doc-detail-actions">
-                  <button className="ghost" onClick={startEdit}>编辑</button>
+                  <button className="ghost" onClick={startEdit}>{t('docs.detail.edit')}</button>
                   <button className="ghost" onClick={() => void showVersions()}>
-                    {versions ? '收起版本历史' : '版本历史'}
+                    {versions ? t('docs.detail.hideVersions') : t('docs.detail.versions')}
                   </button>
                   <button
                     className="ghost danger"
@@ -1456,14 +1582,14 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                       busy: false,
                     })}
                   >
-                    删除
+                    {t('docs.detail.delete')}
                   </button>
                 </div>
 
                 {versionError && <p className="err">{versionError}</p>}
                 {versions && (
                   <div className="doc-versions">
-                    {versions.length === 0 && <p className="muted">还没有版本记录。</p>}
+                    {versions.length === 0 && <p className="muted">{t('docs.detail.noVersions')}</p>}
                     {versions.map((v) => (
                       <div className="doc-version" key={v.versionNo}>
                         <span className="doc-version-no">v{String(v.versionNo).padStart(3, '0')}</span>
@@ -1472,7 +1598,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                         <span className="doc-version-summary">{v.summary || '—'}</span>
                         {v.snapshot && (
                           <details className="doc-version-snap">
-                            <summary>查看这一版内容</summary>
+                            <summary>{t('docs.detail.viewSnapshot')}</summary>
                             <pre>{JSON.stringify(v.snapshot, null, 2)}</pre>
                           </details>
                         )}
@@ -1484,7 +1610,9 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                 <div className="doc-fields">
                   {detail.fields.map((f) => (
                     <div className="doc-field" key={f.key}>
-                      <span className="doc-field-label">{f.label}</span>
+                      <span className="doc-field-label">
+                        {selected ? docFieldLabel(selected.category, f.key, f.label) : f.label}
+                      </span>
                       <span className={`doc-field-value${f.value.length > 120 ? ' long' : ''}`}>{f.value}</span>
                     </div>
                   ))}
@@ -1493,12 +1621,12 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                 {RELATED_PROMPT_CATEGORIES.has(selected.category) && (
                   <div className="doc-related-prompts">
                     <div className="doc-related-head">
-                      相关提示词
+                      {t('docs.detail.relatedPrompts')}
                       <span className="doc-related-count">{relatedPrompts.length}</span>
                     </div>
                     {relatedError && <p className="err doc-related-empty">{relatedError}</p>}
                     {!relatedError && relatedPrompts.length === 0 && (
-                      <p className="muted doc-related-empty">暂无关联提示词</p>
+                      <p className="muted doc-related-empty">{t('docs.detail.noRelatedPrompts')}</p>
                     )}
                     {relatedPrompts.map((p) => (
                       <button
@@ -1510,8 +1638,8 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                       >
                         <span className="doc-related-line">
                           <span className="mono doc-related-id">{p.bizId}</span>
-                          <span className="chip">{promptShortTypeLabel(p.promptType)}</span>
-                          <span className="muted">{promptPurposeLabel(p.purpose)}</span>
+                          <span className="chip">{promptTypeText(p.promptType)}</span>
+                          <span className="muted">{promptPurposeText(p.purpose)}</span>
                         </span>
                         <span className="doc-related-content">{cutOneLine(p.content)}</span>
                       </button>
@@ -1526,19 +1654,24 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
 
       {/* ---------- 导入向导 ---------- */}
       {wizardOpen && (
-        <div className="modal" role="dialog" aria-label="导入资料">
+        <div className="modal" role="dialog" aria-label={t('docs.import.title')}>
           <div className="modal-box doc-wizard">
             <header className="doc-wizard-head">
-              <h3>导入资料</h3>
+              <h3>{t('docs.import.title')}</h3>
               <div className="doc-steps">
-                {['选择文件', '解析资料', '检查结果', '确认导入'].map((label, i) => {
+                {[
+                  'docs.import.steps.files',
+                  'docs.import.steps.parse',
+                  'docs.import.steps.check',
+                  'docs.import.steps.confirm',
+                ].map((labelKey, i) => {
                   // A-22：结果页不是「第 5 步」，而是流程结束后的成功页：4 步全部打勾
                   const idx = stage === 'files' ? 0 : stage === 'parsing' ? 1 : stage === 'check' ? 2 : 3
                   const on = stage !== 'result' && i === idx
                   const done = stage === 'result' || i < idx
                   return (
-                    <span key={label} className={`doc-step${on ? ' on' : ''}${done ? ' done' : ''}`}>
-                      <i>{done ? '✓' : i + 1}</i>{label}
+                    <span key={labelKey} className={`doc-step${on ? ' on' : ''}${done ? ' done' : ''}`}>
+                      <i>{done ? '✓' : i + 1}</i>{t(labelKey)}
                     </span>
                   )
                 })}
@@ -1551,7 +1684,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                   <p>{wizardError}</p>
                   {wizardErrorRaw && (
                     <details className="doc-error-detail">
-                      <summary>查看详情</summary>
+                      <summary>{t('docs.import.errorDetail')}</summary>
                       <pre>{wizardErrorRaw}</pre>
                     </details>
                   )}
@@ -1573,33 +1706,35 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                       onDropFiles(e.dataTransfer.files)
                     }}
                   >
-                    <strong>将资料文件拖到这里，或点击选择文件</strong>
+                    <strong>{t('docs.import.drop.primary')}</strong>
                     <span className="muted">
-                      支持 .md / .txt / .json / .csv / .xlsx / .xls；优先推荐 Markdown 或 JSON 标准资料包
+                      {t('docs.import.drop.formats')}
                     </span>
                     <span className="muted">
-                      单个文件最大 {formatDocImportMaxBytes(maxFileBytes)}（可在 设置 → 通用设置 修改）
+                      {t('docs.import.drop.maxSize', { size: formatDocImportMaxBytes(maxFileBytes) })}
                     </span>
                   </div>
 
-                  {files.length === 0 && <p className="muted">还没有选择文件。</p>}
+                  {files.length === 0 && <p className="muted">{t('docs.import.noFiles')}</p>}
                   {files.length > 0 && (
                     <>
                       <div className="doc-file-list">
                         {files.map((f) => (
                           <div className="doc-file-row" key={f.path}>
                             <span className="doc-file-name" title={f.path}>{f.name}</span>
-                            <span className="doc-file-cell">{f.format.toUpperCase() || '未知'}</span>
+                            <span className="doc-file-cell">{f.format.toUpperCase() || t('docs.import.unknownFormat')}</span>
                             <span className="doc-file-cell">{sizeText(f.size)}</span>
                             <span className={`doc-file-cell ${f.supported ? '' : 'err'}`}>
-                              {f.supported ? (f.size ? '待解析' : '已选择') : '该文件格式暂不支持。'}
+                              {f.supported
+                                ? (f.size ? t('docs.import.fileStatus.pendingParse') : t('docs.import.fileStatus.selected'))
+                                : t('docs.import.unsupportedFormat')}
                             </span>
-                            <button className="ghost doc-file-remove" onClick={() => removeFile(f.path)}>移除</button>
+                            <button className="ghost doc-file-remove" onClick={() => removeFile(f.path)}>{t('docs.import.remove')}</button>
                           </div>
                         ))}
                       </div>
                       <div className="row-actions">
-                        <button className="ghost" onClick={() => setFiles([])}>清空全部</button>
+                        <button className="ghost" onClick={() => setFiles([])}>{t('docs.import.clearAll')}</button>
                       </div>
                     </>
                   )}
@@ -1612,12 +1747,14 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                   <div
                     className="doc-parse-indeterminate"
                     role="progressbar"
-                    aria-label="正在解析资料"
-                    aria-valuetext={`正在解析 ${files.length} 个文件`}
+                    aria-label={t('docs.import.parsing.aria')}
+                    aria-valuetext={t('docs.import.parsing.valueText', { count: files.length })}
                   />
-                  <p>正在解析 {files.length} 个文件…</p>
+                  <p>{t('docs.import.parsing.title', { count: files.length })}</p>
                   <p className="muted">
-                    解析会依次执行：{PARSE_PHASES.join(' → ')}。界面不显示无法确认的百分比或伪造阶段进度。
+                    {t('docs.import.parsing.phases', {
+                      phases: PARSE_PHASE_KEYS.map((key) => t(key)).join(' → '),
+                    })}
                   </p>
                 </div>
               )}
@@ -1626,25 +1763,25 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                 <div className="doc-check-stage">
                   <div className="doc-check-left">
                     <div className="doc-check-summary">
-                      <span className="chip">文件 {preview.files.length}</span>
-                      <span className="chip">类型 {typeCount}</span>
-                      <span className="chip">条目 {preview.summary.total}</span>
-                      <span className="chip c-missing">错误 {issueCounts.error}</span>
-                      <span className="chip c-pending">警告 {issueCounts.warning}</span>
-                      <span className="chip c-orphan">提示 {issueCounts.info}</span>
+                      <span className="chip">{t('docs.import.summary.files', { count: preview.files.length })}</span>
+                      <span className="chip">{t('docs.import.summary.types', { count: typeCount })}</span>
+                      <span className="chip">{t('docs.import.summary.items', { count: preview.summary.total })}</span>
+                      <span className="chip c-missing">{t('docs.import.summary.errors', { count: issueCounts.error })}</span>
+                      <span className="chip c-pending">{t('docs.import.summary.warnings', { count: issueCounts.warning })}</span>
+                      <span className="chip c-orphan">{t('docs.import.summary.notes', { count: issueCounts.info })}</span>
                     </div>
                     {/* UI-05 §9.2：按资料类型给出条目数（数值来自本次解析结果） */}
                     <div className="doc-check-types">
-                      {TYPE_COUNT_ORDER.map((t) => {
-                        const n = preview.byType?.[t.type] ?? 0
+                      {TYPE_COUNT_ORDER.map((tc) => {
+                        const n = preview.byType?.[tc.type] ?? 0
                         if (n === 0) return null
                         return (
-                          <span className="chip" key={t.type}>{t.label} {n} {t.unit}</span>
+                          <span className="chip" key={tc.type}>{t(tc.labelKey, { count: n })}</span>
                         )
                       })}
                     </div>
                     <div className="doc-issues">
-                      {preview.issues.length === 0 && <p className="muted">没有发现问题。</p>}
+                      {preview.issues.length === 0 && <p className="muted">{t('docs.import.noIssues')}</p>}
                       {preview.issues.map((issue) => (
                         <button
                           key={issue.id}
@@ -1652,11 +1789,11 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                           onClick={() => setIssueSel(issue.id)}
                         >
                           <span className={`chip ${issue.level === 'error' ? 'c-missing' : issue.level === 'warning' ? 'c-pending' : 'c-orphan'}`}>
-                            {issue.level === 'error' ? '错误' : issue.level === 'warning' ? '警告' : '提示'}
+                            {issueLevelText(issue.level)}
                           </span>
                           <span className="doc-issue-file">{issue.fileName || '—'}</span>
                           <span className="doc-issue-obj">
-                            {CATEGORY_LABEL[issue.category] ?? TYPE_LABEL[issue.category] ?? issue.category}
+                            {categoryOrTypeText(issue.category)}
                             {issue.objectBizId ? ` / ${issue.objectBizId}` : ''}
                           </span>
                           <span className="doc-issue-msg">{issue.message}</span>
@@ -1665,21 +1802,21 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                     </div>
                   </div>
                   <div className="doc-check-right" ref={checkRightRef}>
-                    {issueSel === null && <p className="muted">点击左侧问题，查看对应资料内容。</p>}
+                    {issueSel === null && <p className="muted">{t('docs.import.selectIssue')}</p>}
                     {issueFocus && (() => {
                       const { issue, item, target } = issueFocus
                       return (
                         <div className="doc-check-content">
                           <div className="doc-check-content-head">
-                            <b>{CATEGORY_LABEL[issue.category] ?? issue.category} {issue.objectBizId}</b>
+                            <b>{categoryText(issue.category)} {issue.objectBizId}</b>
                             <span className="muted">{issue.fileName}</span>
                           </div>
                           <p className={issue.level === 'error' ? 'err' : 'muted'}>
-                            {issue.fieldPath ? `字段 ${issue.fieldPath}：` : ''}{issue.message}
+                            {issue.fieldPath ? t('docs.import.fieldPrefix', { field: issue.fieldPath }) : ''}{issue.message}
                           </p>
                           {item && !target.found && (
                             <p className="muted doc-field-hint" role="status">
-                              这条问题没有对应的字段差异，已定位到条目顶部。
+                              {t('docs.import.noFieldDiff')}
                             </p>
                           )}
                           {item && (
@@ -1694,15 +1831,15 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                                   >
                                     <span className="doc-field-label">{f.path}</span>
                                     <span className="doc-field-value">
-                                      {f.before ?? '（空）'} → {f.after ?? '（空）'}
+                                      {f.before ?? t('docs.import.emptyValue')} → {f.after ?? t('docs.import.emptyValue')}
                                     </span>
                                   </div>
                                 )
                               })}
-                              {item.fields.length === 0 && <p className="muted">这条资料没有字段变化。</p>}
+                              {item.fields.length === 0 && <p className="muted">{t('docs.import.noFieldChanges')}</p>}
                             </div>
                           )}
-                          {!item && <p className="muted">该问题属于文件级检查，没有对应的资料条目。</p>}
+                          {!item && <p className="muted">{t('docs.import.fileLevelIssue')}</p>}
                         </div>
                       )
                     })()}
@@ -1712,28 +1849,27 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
 
               {stage === 'confirm' && preview && (
                 <div className="doc-confirm-stage">
-                  {gate.message && (
+                  {gateText && (
                     <div className="doc-gate" role="alert">
-                      <b>{gate.message}</b>
+                      <b>{gateText}</b>
                       <span className="muted">
-                        同 ID 有变化 / 冲突 / 清空，都必须逐条表态：跳过、作为新资料，或更新。
-                        系统不会替你选新或旧。
+                        {t('docs.import.gateExplain')}
                       </span>
                     </div>
                   )}
                   <div className="doc-confirm-summary">
-                    <div><b>{preview.files.length}</b><span>文件数量</span></div>
-                    <div><b>{typeCount}</b><span>资料类型</span></div>
-                    <div><b>{preview.summary.total}</b><span>资料总条目</span></div>
-                    <div className={issueCounts.error ? 'bad' : ''}><b>{issueCounts.error}</b><span>错误</span></div>
-                    <div className={issueCounts.warning ? 'warn' : ''}><b>{issueCounts.warning}</b><span>警告</span></div>
-                    <div className={gate.count ? 'bad' : ''}><b>{gate.count}</b><span>待处理冲突</span></div>
+                    <div><b>{preview.files.length}</b><span>{t('docs.import.summary.filesCount')}</span></div>
+                    <div><b>{typeCount}</b><span>{t('docs.import.summary.typesCount')}</span></div>
+                    <div><b>{preview.summary.total}</b><span>{t('docs.import.summary.totalItems')}</span></div>
+                    <div className={issueCounts.error ? 'bad' : ''}><b>{issueCounts.error}</b><span>{t('docs.import.level.error')}</span></div>
+                    <div className={issueCounts.warning ? 'warn' : ''}><b>{issueCounts.warning}</b><span>{t('docs.import.level.warning')}</span></div>
+                    <div className={gate.count ? 'bad' : ''}><b>{gate.count}</b><span>{t('docs.import.summary.pendingConflicts')}</span></div>
                   </div>
 
                   {issueCounts.warning > 0 && (
                     <label className="doc-warn-confirm">
                       <input type="checkbox" checked={warningsOk} onChange={(e) => setWarningsOk(e.target.checked)} />
-                      我已查看并确认 {issueCounts.warning} 条警告，继续导入。
+                      {t('docs.import.warningsConfirm', { count: issueCounts.warning })}
                     </label>
                   )}
 
@@ -1741,10 +1877,10 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                     <div className="doc-duplicates">
                       <div className="doc-bulk">
                         <span className="muted">
-                          以下 {duplicateItems.length} 条与项目里已有资料重复，必须逐条选择处理方式（更新会展示差异）。
+                          {t('docs.import.duplicatesIntro', { count: duplicateItems.length })}
                         </span>
-                        <button className="ghost doc-bulk-skip" onClick={() => applyBulk('skip')}>全部跳过</button>
-            <button className="ghost doc-bulk-update" onClick={() => applyBulk('update')}>全部更新（仅更新或冲突项）</button>
+                        <button className="ghost doc-bulk-skip" onClick={() => applyBulk('skip')}>{t('docs.import.skipAll')}</button>
+            <button className="ghost doc-bulk-update" onClick={() => applyBulk('update')}>{t('docs.import.updateAll')}</button>
                       </div>
                       {duplicateItems.map((it) => {
                         const k = decisionKey(it.objectType, it.objectId)
@@ -1753,27 +1889,31 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                         return (
                           <div className={`doc-dup${pending ? ' pending' : ''}`} key={k}>
                             <div className="doc-dup-head">
-                              <span className={`chip ${ACTION_CLASS[it.action]}`}>{ACTION_LABEL[it.action] ?? it.action}</span>
-                              <span>{TYPE_LABEL[it.objectType] ?? it.objectType} {it.objectId}</span>
+                              <span className={`chip ${ACTION_CLASS[it.action]}`}>{actionText(it.action)}</span>
+                              <span>{typeText(it.objectType)} {it.objectId}</span>
                               <span className={`chip ${pending ? 'c-missing' : 'c-ok'}`}>
-                                {pending ? '未处理' : '已处理'}
+                                {pending ? t('docs.import.unhandled') : t('docs.import.handled')}
                               </span>
                             </div>
                             {it.fields.length > 0 && (
                               <ul className="doc-diff">
                                 {it.fields.slice(0, 6).map((f, i) => (
-                                  <li key={i}>{f.path}：{f.before ?? '（空）'} → {f.after ?? '（空）'}</li>
+                                  <li key={i}>{t('docs.import.diffLine', {
+                                    path: f.path,
+                                    before: f.before ?? t('docs.import.emptyValue'),
+                                    after: f.after ?? t('docs.import.emptyValue'),
+                                  })}</li>
                                 ))}
                               </ul>
                             )}
                             <div className="row-actions">
-                              <button className={choice === 'skip' ? 'primary' : 'ghost'} onClick={() => setDecision(it, 'skip')}>跳过</button>
+                              <button className={choice === 'skip' ? 'primary' : 'ghost'} onClick={() => setDecision(it, 'skip')}>{t('docs.import.decide.skip')}</button>
                               {it.action === 'clear' ? (
-                                <button className={choice === 'clear' ? 'primary' : 'ghost'} onClick={() => setDecision(it, 'clear')}>清空</button>
+                                <button className={choice === 'clear' ? 'primary' : 'ghost'} onClick={() => setDecision(it, 'clear')}>{t('docs.import.decide.clear')}</button>
                               ) : (
                                 <>
-                                  <button className={choice === 'asNew' ? 'primary' : 'ghost'} onClick={() => setDecision(it, 'asNew')}>作为新资料</button>
-                                  <button className={choice === 'apply' ? 'primary' : 'ghost'} onClick={() => setDecision(it, 'apply')}>更新</button>
+                                  <button className={choice === 'asNew' ? 'primary' : 'ghost'} onClick={() => setDecision(it, 'asNew')}>{t('docs.import.decide.asNew')}</button>
+                                  <button className={choice === 'apply' ? 'primary' : 'ghost'} onClick={() => setDecision(it, 'apply')}>{t('docs.import.decide.update')}</button>
                                 </>
                               )}
                             </div>
@@ -1784,7 +1924,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                   )}
 
                   <div className="doc-confirm-opts">
-                    <span className="muted">无变化条目会自动跳过；错误条目不会写入。</span>
+                    <span className="muted">{t('docs.import.confirmNote')}</span>
                   </div>
                 </div>
               )}
@@ -1797,21 +1937,19 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                 )
                 return (
                   <div className="doc-result-stage">
-                    <h4>{stats.error > 0 ? '资料导入完成（部分失败）' : '资料导入完成'}</h4>
+                    <h4>{stats.error > 0 ? t('docs.import.resultTitlePartial') : t('docs.import.resultTitle')}</h4>
                     <div className="doc-confirm-summary">
-                      <div className="good"><b>{stats.create}</b><span>创建</span></div>
-                      <div className="good"><b>{stats.update}</b><span>更新</span></div>
-                      <div><b>{stats.skip}</b><span>跳过</span></div>
-                      <div className={stats.conflict ? 'warn' : ''}><b>{stats.conflict}</b><span>冲突未导入</span></div>
-                      <div className={stats.error ? 'bad' : ''}><b>{stats.error}</b><span>错误</span></div>
+                      <div className="good"><b>{stats.create}</b><span>{t('docs.import.stats.create')}</span></div>
+                      <div className="good"><b>{stats.update}</b><span>{t('docs.import.stats.update')}</span></div>
+                      <div><b>{stats.skip}</b><span>{t('docs.import.stats.skip')}</span></div>
+                      <div className={stats.conflict ? 'warn' : ''}><b>{stats.conflict}</b><span>{t('docs.import.stats.conflict')}</span></div>
+                      <div className={stats.error ? 'bad' : ''}><b>{stats.error}</b><span>{t('docs.import.stats.error')}</span></div>
                     </div>
                     {missing > 0 && (
                       <div className="doc-gate warn" role="alert">
-                        <b>有 {missing} 条未导入</b>
+                        <b>{t('docs.import.missing.title', { count: missing })}</b>
                         <span className="muted">
-                          跳过 {stats.skip} 条（无变化 / 保留旧值 / 你选择了跳过）；
-                          冲突未导入 {stats.conflict} 条（同 ID 内容不同，没有明确选择就保留旧值）。
-                          需要这些内容时，请回到「检查结果」重新选择后再导入一次。
+                          {t('docs.import.missing.body', { skip: stats.skip, conflict: stats.conflict })}
                         </span>
                       </div>
                     )}
@@ -1819,15 +1957,17 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                       <ul className="doc-diff">
                         {notWritten.slice(0, 8).map((d, i) => (
                           <li key={i}>
-                            {TYPE_LABEL[d.objectType] ?? d.objectType} {d.objectId}：
-                            {d.action === 'error'
-                              ? (d.message ?? '未写入')
-                              : d.action === 'conflict'
-                                ? '冲突未导入（同 ID 内容不同，未明确选择）'
-                                : '跳过（未导入）'}
+                            {t('docs.import.notWrittenDetail', {
+                              item: `${typeText(d.objectType)} ${d.objectId}`,
+                              reason: d.action === 'error'
+                                ? (d.message ?? t('docs.import.notWritten'))
+                                : d.action === 'conflict'
+                                  ? t('docs.import.notWrittenConflict')
+                                  : t('docs.import.notWrittenSkipped'),
+                            })}
                           </li>
                         ))}
-                        {notWritten.length > 8 && <li>…等 {notWritten.length} 条未导入明细</li>}
+                        {notWritten.length > 8 && <li>{t('docs.import.moreNotWritten', { count: notWritten.length })}</li>}
                       </ul>
                     )}
                   </div>
@@ -1838,38 +1978,38 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
             <footer className="doc-wizard-foot">
               {stage === 'files' && (
                 <>
-                  <button className="ghost" onClick={requestCloseWizard}>取消</button>
+                  <button className="ghost" onClick={requestCloseWizard}>{t('common.cancel')}</button>
                   <button className="primary" onClick={() => void startParse()} disabled={files.length === 0}>
-                    开始解析
+                    {t('docs.import.startParse')}
                   </button>
                 </>
               )}
-              {stage === 'parsing' && <button className="ghost" disabled>解析中…</button>}
+              {stage === 'parsing' && <button className="ghost" disabled>{t('docs.import.parsingButton')}</button>}
               {stage === 'check' && (
                 <>
-                  <button className="ghost" onClick={() => setStage('files')}>上一步</button>
-                  <button className="primary" onClick={() => setStage('confirm')}>下一步</button>
-                  {issueCounts.error > 0 && <span className="err">存在错误，确认导入将不可用。</span>}
+                  <button className="ghost" onClick={() => setStage('files')}>{t('docs.import.prevStep')}</button>
+                  <button className="primary" onClick={() => setStage('confirm')}>{t('docs.import.nextStep')}</button>
+                  {issueCounts.error > 0 && <span className="err">{t('docs.import.errorsBlockConfirm')}</span>}
                 </>
               )}
               {stage === 'confirm' && (
                 <>
-                  <button className="ghost" onClick={() => setStage('check')} disabled={busy}>上一步</button>
-                  {gate.message && <span className="err doc-gate-hint">{gate.message}</span>}
+                  <button className="ghost" onClick={() => setStage('check')} disabled={busy}>{t('docs.import.prevStep')}</button>
+                  {gateText && <span className="err doc-gate-hint">{gateText}</span>}
                   <button
                     className="primary"
                     onClick={() => void doCommit()}
                     disabled={busy || gate.count > 0 || issueCounts.error > 0 || (issueCounts.warning > 0 && !warningsOk)}
-                    title={gate.message ?? undefined}
+                    title={gateText ?? undefined}
                   >
-                    {busy ? '写入中…' : '确认导入'}
+                    {busy ? t('docs.import.committing') : t('docs.import.confirmImport')}
                   </button>
                 </>
               )}
               {stage === 'result' && (
                 <>
-                  <button className="ghost" onClick={() => { closeWizard(); void loadCenter() }}>查看资料</button>
-                  <button className="primary" onClick={closeWizard}>完成</button>
+                  <button className="ghost" onClick={() => { closeWizard(); void loadCenter() }}>{t('docs.actions.viewDocuments')}</button>
+                  <button className="primary" onClick={closeWizard}>{t('docs.actions.done')}</button>
                 </>
               )}
             </footer>
@@ -1880,35 +2020,35 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
       {/* 关闭导入向导前的未保存确认（Esc / 取消） */}
       {discardAsk && (
         <Dialog
-          title="放弃本次导入？"
+          title={t('docs.import.discard.title')}
           size="confirm"
-          ariaLabel="放弃本次导入"
+          ariaLabel={t('docs.import.discard.aria')}
           onClose={() => setDiscardAsk(false)}
           footer={(
             <>
-              <Button variant="ghost" onClick={() => setDiscardAsk(false)}>继续编辑</Button>
-              <Button variant="danger" onClick={closeWizard}>放弃并关闭</Button>
+              <Button variant="ghost" onClick={() => setDiscardAsk(false)}>{t('docs.import.discard.keepEditing')}</Button>
+              <Button variant="danger" onClick={closeWizard}>{t('docs.import.discard.discardClose')}</Button>
             </>
           )}
         >
           <p className="muted">
-            已选择 {files.length} 个文件，解析结果尚未写入项目。关闭后需要重新选择文件并解析。
+            {t('docs.import.discard.body', { count: files.length })}
           </p>
         </Dialog>
       )}
 
       {/* ---------- 导入记录 ---------- */}
       {recordsOpen && (
-        <div className="modal" role="dialog" aria-label="导入记录">
+        <div className="modal" role="dialog" aria-label={t('docs.records.title')}>
           <div className="modal-box doc-records">
             <header className="doc-records-head">
-              <h3>导入记录</h3>
-              <button className="ghost" onClick={() => { setRecordsOpen(false); setPkgDetail(null) }}>关闭</button>
+              <h3>{t('docs.records.title')}</h3>
+              <button className="ghost" onClick={() => { setRecordsOpen(false); setPkgDetail(null) }}>{t('common.close')}</button>
             </header>
             {recordsError && <p className="err">{recordsError}</p>}
             <div className="doc-records-body">
               <div className="doc-records-list">
-                {packages.length === 0 && <p className="muted">还没有导入记录。</p>}
+                {packages.length === 0 && <p className="muted">{t('docs.records.empty')}</p>}
                 {packages.map((p) => {
                   const st = recordStatus(p)
                   return (
@@ -1919,14 +2059,14 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                     >
                       <span className="doc-record-file" title={p.fileName ?? ''}>{p.fileName || p.bizId}</span>
                       <span className="doc-record-cell">{timeText(p.confirmedAt ?? p.createdAt)}</span>
-                      <span className="doc-record-stats">{statsLine(statsOfSummary(p.summary))}</span>
+                      <span className="doc-record-stats">{t('docs.records.statsLine', { ...statsOfSummary(p.summary) })}</span>
                       <span className={`chip ${st.cls}`}>{st.label}</span>
                     </button>
                   )
                 })}
               </div>
               <div className="doc-records-detail">
-                {!pkgDetail && <p className="muted">选择左侧批次查看原始文件、解析结果、校验结果与关联资料。</p>}
+                {!pkgDetail && <p className="muted">{t('docs.records.selectBatch')}</p>}
                 {pkgDetail && (() => {
                   const pkgStats = statsOfSummary(pkgDetail.summary)
                   return (
@@ -1937,45 +2077,48 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                         {recordStatus(pkgDetail.package).label}
                       </span>
                     </div>
-                    <p className="muted">批次 {pkgDetail.package.bizId} · {timeText(pkgDetail.package.createdAt)}</p>
+                    <p className="muted">{t('docs.records.batchLine', {
+                      batch: pkgDetail.package.bizId,
+                      time: timeText(pkgDetail.package.createdAt),
+                    })}</p>
 
-                    <h4>原始文件</h4>
+                    <h4>{t('docs.records.sourceFiles')}</h4>
                     {pkgDetail.files.map((f) => (
                       <div className="doc-record-file-row" key={`${f.fileName}-${f.storedRelPath ?? ''}`}>
                         <span>{f.fileName}</span>
-                        <span className="muted">{f.format.toUpperCase()} · {sizeText(f.size)} · {f.status === 'failed' ? '解析失败' : '已解析'}</span>
+                        <span className="muted">{f.format.toUpperCase()} · {sizeText(f.size)} · {f.status === 'failed' ? t('docs.records.fileFailed') : t('docs.records.fileParsed')}</span>
                         <button
                           className="ghost"
                           disabled={!f.absPath}
                           onClick={() => void openLocation(f.absPath)}
                         >
-                          打开文件位置
+                          {t('docs.records.openLocation')}
                         </button>
                         {f.message && <span className="err">{f.message}</span>}
                       </div>
                     ))}
 
-                    <h4>解析与导入摘要</h4>
+                    <h4>{t('docs.records.summaryTitle')}</h4>
                     <div className="doc-confirm-summary small">
-                      <div><b>{Number(pkgDetail.summary.total ?? 0)}</b><span>条目</span></div>
-                      <div className="good"><b>{pkgStats.create}</b><span>创建</span></div>
-                      <div className="good"><b>{pkgStats.update}</b><span>更新</span></div>
-                      <div><b>{pkgStats.skip}</b><span>跳过</span></div>
+                      <div><b>{Number(pkgDetail.summary.total ?? 0)}</b><span>{t('docs.records.totalItems')}</span></div>
+                      <div className="good"><b>{pkgStats.create}</b><span>{t('docs.import.stats.create')}</span></div>
+                      <div className="good"><b>{pkgStats.update}</b><span>{t('docs.import.stats.update')}</span></div>
+                      <div><b>{pkgStats.skip}</b><span>{t('docs.import.stats.skip')}</span></div>
                       <div className={pkgStats.conflict ? 'warn' : ''}>
-                        <b>{pkgStats.conflict}</b><span>冲突未导入</span>
+                        <b>{pkgStats.conflict}</b><span>{t('docs.import.stats.conflict')}</span>
                       </div>
                       <div className={pkgStats.error ? 'bad' : ''}>
-                        <b>{pkgStats.error}</b><span>错误</span>
+                        <b>{pkgStats.error}</b><span>{t('docs.import.stats.error')}</span>
                       </div>
                     </div>
 
-                    <h4>校验结果</h4>
-                    {pkgDetail.issues.length === 0 && <p className="muted">没有记录问题。</p>}
+                    <h4>{t('docs.records.validationTitle')}</h4>
+                    {pkgDetail.issues.length === 0 && <p className="muted">{t('docs.records.noIssues')}</p>}
                     <div className="doc-issues compact">
                       {pkgDetail.issues.map((i: DocImportIssueRow) => (
                         <div key={i.id} className={`doc-issue lv-${i.level}`}>
                           <span className={`chip ${i.level === 'error' ? 'c-missing' : i.level === 'warning' ? 'c-pending' : 'c-orphan'}`}>
-                            {i.level === 'error' ? '错误' : i.level === 'warning' ? '警告' : '提示'}
+                            {issueLevelText(i.level)}
                           </span>
                           <span className="doc-issue-file">{i.fileName || '—'}</span>
                           <span className="doc-issue-msg">{i.message}</span>
@@ -1983,12 +2126,12 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                       ))}
                     </div>
 
-                    <h4>关联资料</h4>
-                    {pkgDetail.objects.length === 0 && <p className="muted">没有关联资料。</p>}
+                    <h4>{t('docs.records.relatedTitle')}</h4>
+                    {pkgDetail.objects.length === 0 && <p className="muted">{t('docs.records.noRelated')}</p>}
                     <div className="doc-record-objects">
                       {pkgDetail.objects.map((o, i) => (
                         <span className="chip" key={`${o.category}:${o.objectBizId}:${i}`}>
-                          {CATEGORY_LABEL[o.category] ?? o.category} · {o.name}
+                          {categoryText(o.category)} · {o.name}
                         </span>
                       ))}
                     </div>
@@ -2004,13 +2147,13 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
       {/* ---------- 新增：先选类型（当前分类是「全部资料」时） ---------- */}
       {typePickOpen && (
         <Dialog
-          title="新增资料"
+          title={t('docs.editor.addTitle')}
           size="confirm"
-          ariaLabel="选择资料类型"
+          ariaLabel={t('docs.editor.typePickAria')}
           onClose={() => setTypePickOpen(false)}
-          footer={<Button variant="ghost" onClick={() => setTypePickOpen(false)}>取消</Button>}
+          footer={<Button variant="ghost" onClick={() => setTypePickOpen(false)}>{t('common.cancel')}</Button>}
         >
-          <p className="muted">当前是「全部资料」，先选要新增哪一类。</p>
+          <p className="muted">{t('docs.editor.typePickHint')}</p>
           <div className="doc-type-pick">
             {CATS.filter((c) => c.id !== 'all').map((c) => (
               <Button
@@ -2018,7 +2161,7 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
                 variant="ghost"
                 onClick={() => startCreate(c.id as DocCategory)}
               >
-                {c.label}
+                {t(c.labelKey)}
               </Button>
             ))}
           </div>
@@ -2028,29 +2171,29 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
       {/* ---------- 编辑 / 新增 ---------- */}
       {editor && (
         <Dialog
-          title={editor.mode === 'create' ? '新增资料' : '编辑资料'}
+          title={editor.mode === 'create' ? t('docs.editor.addTitle') : t('docs.editor.editTitle')}
           size="normal"
-          ariaLabel={editor.mode === 'create' ? '新增资料' : '编辑资料'}
+          ariaLabel={editor.mode === 'create' ? t('docs.editor.addTitle') : t('docs.editor.editTitle')}
           onClose={() => setEditor(null)}
           busy={editor.busy}
           footer={(
             <>
-              <Button variant="ghost" onClick={() => setEditor(null)} disabled={editor.busy}>取消</Button>
+              <Button variant="ghost" onClick={() => setEditor(null)} disabled={editor.busy}>{t('common.cancel')}</Button>
               <Button variant="primary" onClick={() => void saveEditor()} loading={editor.busy}>
-                {editor.busy ? '保存中…' : '保存'}
+                {editor.busy ? t('docs.editor.saving') : t('docs.editor.save')}
               </Button>
             </>
           )}
         >
           <p className="doc-detail-id mono">
-            {editor.mode === 'create' ? CATEGORY_LABEL[editor.category] ?? editor.category : editor.bizId}
+            {editor.mode === 'create' ? categoryText(editor.category) : editor.bizId}
           </p>
           {editor.error && <p className="err">{editor.error}</p>}
           <div className="doc-form">
             {EDIT_FIELDS[editor.category].map((f) => (
               <FormField
                 key={f.key}
-                label={f.label}
+                label={docFieldLabel(editor.category, f.key, f.label)}
                 required={f.required}
                 htmlFor={`doc-edit-${f.key}`}
                 className="doc-form-field"
@@ -2074,26 +2217,25 @@ export default function DocPanel({ focus }: { focus?: DocPanelFocus | null } = {
       {/* ---------- 删除二次确认（UI-15 危险确认：对象 / 影响 / 可撤销性 / 是否删除覆盖） ---------- */}
       {deleteAsk && (
         <Dialog
-          title="删除这一条？"
+          title={t('docs.delete.title')}
           size="confirm"
-          ariaLabel="确认删除"
+          ariaLabel={t('docs.delete.aria')}
           onClose={() => setDeleteAsk(null)}
           footer={(
             <>
               <Button variant="ghost" onClick={() => setDeleteAsk(null)} disabled={deleteAsk.busy}>
-                {deleteAsk.error ? '知道了' : '取消'}
+                {deleteAsk.error ? t('docs.delete.dismiss') : t('common.cancel')}
               </Button>
               {!deleteAsk.error && (
                 <Button variant="danger" onClick={() => void confirmDelete()} loading={deleteAsk.busy}>
-                  {deleteAsk.busy ? '删除中…' : '确认删除'}
+                  {deleteAsk.busy ? t('docs.delete.deleting') : t('docs.delete.confirm')}
                 </Button>
               )}
             </>
           )}
         >
           <p className="muted">
-            {deleteAsk.label} {deleteAsk.bizId}：删除为逻辑删除，资料不再显示；版本与原始文件保留。
-            若被其他资料引用，会提示并拒绝删除。
+            {t('docs.delete.body', { item: `${deleteAsk.label} ${deleteAsk.bizId}` })}
           </p>
           {deleteAsk.error && <p className="err">{deleteAsk.error}</p>}
         </Dialog>
@@ -2119,9 +2261,11 @@ function renderControl(
   if (f.options && f.options.length > 0) {
     return (
       <select id={id} className="doc-form-input" value={value} onChange={(e) => onChange(f.key, e.target.value)}>
-        <option value="">（不选）</option>
+        <option value="">{i18n.t('docs.editor.noneOption')}</option>
         {f.options.map((o) => (
-          <option key={o} value={o}>{f.optionLabels?.[o] ?? o}</option>
+          <option key={o} value={o}>
+            {docOptionLabel(f.key, o, f.optionLabels?.[o] ?? o)}
+          </option>
         ))}
       </select>
     )
@@ -2132,12 +2276,16 @@ function renderControl(
     const list = refCat ? (options[refCat] ?? []) : []
     return (
       <select id={id} className="doc-form-input" value={value} onChange={(e) => onChange(f.key, e.target.value)}>
-        <option value="">{value && f.refFrom ? `（找不到：${value}）` : '（不选）'}</option>
+        <option value="">
+          {value && f.refFrom
+            ? i18n.t('docs.editor.missingRef', { value })
+            : i18n.t('docs.editor.noneOption')}
+        </option>
         {list.map((r) => (
-          <option key={r.id} value={r.id}>{`${r.name}（${r.id}）`}</option>
+          <option key={r.id} value={r.id}>{i18n.t('docs.editor.optionWithId', { name: r.name, id: r.id })}</option>
         ))}
         {value && !list.some((r) => r.id === value) && (
-          <option value={value}>{`${value}（当前值）`}</option>
+          <option value={value}>{i18n.t('docs.editor.currentValue', { value })}</option>
         )}
       </select>
     )

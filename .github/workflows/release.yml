@@ -56,7 +56,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Acceptance tests (103 scripts)
+      - name: Acceptance tests (105 scripts)
         working-directory: app
         env:
           FFMPEG_PATH: ${{ github.workspace }}/app/vendor/ffmpeg/ffmpeg.exe

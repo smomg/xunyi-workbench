@@ -13,6 +13,7 @@ import { withTransaction } from '../db/change-log.ts'
 import { allocateId } from '../doc-edit/ids.ts'
 import { metaOf } from '../doc-edit/meta.ts'
 import { WorkbenchError } from './shots.ts'
+import mainI18n from '../i18n.ts'
 
 const TABLE_OF: Record<AssetType, string> = {
   character: 'doc_character',
@@ -25,18 +26,28 @@ function getShot(db: DatabaseSync, shotBizId: string): Record<string, unknown> {
   const row = db
     .prepare(`SELECT * FROM doc_shot WHERE biz_id = ? AND deleted_at IS NULL LIMIT 1`)
     .get(shotBizId) as Record<string, unknown> | undefined
-  if (!row) throw new WorkbenchError('shotNotFound', `没有这个镜头：${shotBizId}`)
+  if (!row) {
+    throw new WorkbenchError(
+      'shotNotFound',
+      mainI18n.t('mainWorkbenchOps.shared.shotNotFound', { shotBizId }),
+    )
+  }
   return row
 }
 
 function assertAsset(db: DatabaseSync, kind: AssetType, assetBizId: string): void {
   if (kind === 'shot') {
-    throw new WorkbenchError('badRefKind', '镜头不能作为资产引用；只能引用角色 / 场景 / 道具')
+    throw new WorkbenchError('badRefKind', mainI18n.t('mainWorkbenchOps.refs.shotNotRefKind'))
   }
   const row = db
     .prepare(`SELECT name FROM ${TABLE_OF[kind]} WHERE biz_id = ? AND deleted_at IS NULL LIMIT 1`)
     .get(assetBizId) as { name?: string } | undefined
-  if (!row) throw new WorkbenchError('assetNotFound', `没有这个资产：${kind}/${assetBizId}`)
+  if (!row) {
+    throw new WorkbenchError(
+      'assetNotFound',
+      mainI18n.t('mainWorkbenchOps.refs.assetNotFound', { kind, assetBizId }),
+    )
+  }
 }
 
 export function addRef(
@@ -49,7 +60,7 @@ export function addRef(
 
   if (req.kind === 'scene') {
     if (String(shot.scene_biz_id ?? '') === req.assetBizId) return { added: true }
-    withTransaction(db, { actor: 'user', note: '关联镜头场景' }, (tx) => {
+    withTransaction(db, { actor: 'user', note: mainI18n.t('mainWorkbenchOps.refs.noteLinkScene') }, (tx) => {
       db.prepare(`UPDATE doc_shot SET scene_biz_id = ?, updated_at = ? WHERE biz_id = ?`)
         .run(req.assetBizId, Date.now(), shotBizId)
       tx.record({
@@ -57,7 +68,7 @@ export function addRef(
         entity: 'doc_shot',
         before: { scene_biz_id: shot.scene_biz_id ?? null },
         after: { scene_biz_id: req.assetBizId },
-        note: '镜头关联场景资产',
+        note: mainI18n.t('mainWorkbenchOps.refs.recordLinkScene'),
       })
     })
     return { added: true }
@@ -75,7 +86,7 @@ export function addRef(
 
   if (existing && existing.deleted_at === null) return { added: true }
 
-  withTransaction(db, { actor: 'user', note: '关联镜头资产' }, (tx) => {
+  withTransaction(db, { actor: 'user', note: mainI18n.t('mainWorkbenchOps.refs.noteLinkAsset') }, (tx) => {
     if (existing) {
       db.prepare(`UPDATE doc_relationship SET deleted_at = NULL WHERE biz_id = ?`)
         .run(String(existing.biz_id))
@@ -92,7 +103,7 @@ export function addRef(
       op: 'workbench-add-ref',
       entity: 'doc_relationship',
       after: { relation_kind: relationKind, source_biz_id: shotBizId, target_biz_id: req.assetBizId },
-      note: '新增资产引用（只建关系，不复制资产）',
+      note: mainI18n.t('mainWorkbenchOps.refs.recordAddRef'),
     })
   })
   return { added: true }
@@ -107,7 +118,7 @@ export function removeRef(
 
   if (req.kind === 'scene') {
     if (!shot.scene_biz_id) return { removed: true }
-    withTransaction(db, { actor: 'user', note: '解除镜头场景引用' }, (tx) => {
+    withTransaction(db, { actor: 'user', note: mainI18n.t('mainWorkbenchOps.refs.noteUnlinkScene') }, (tx) => {
       db.prepare(`UPDATE doc_shot SET scene_biz_id = NULL, updated_at = ? WHERE biz_id = ?`)
         .run(Date.now(), shotBizId)
       tx.record({
@@ -115,14 +126,14 @@ export function removeRef(
         entity: 'doc_shot',
         before: { scene_biz_id: shot.scene_biz_id },
         after: { scene_biz_id: null },
-        note: '解除场景引用；不删资产、不删图片、不改历史任务',
+        note: mainI18n.t('mainWorkbenchOps.refs.recordUnlinkScene'),
       })
     })
     return { removed: true }
   }
 
   const relationKind = req.kind === 'character' ? 'shot_character' : 'shot_prop'
-  withTransaction(db, { actor: 'user', note: '解除镜头资产引用' }, (tx) => {
+  withTransaction(db, { actor: 'user', note: mainI18n.t('mainWorkbenchOps.refs.noteUnlinkAsset') }, (tx) => {
     db.prepare(
       `UPDATE doc_relationship SET deleted_at = ?
        WHERE relation_kind = ? AND source_biz_id = ? AND target_biz_id = ? AND deleted_at IS NULL`,
@@ -132,7 +143,7 @@ export function removeRef(
       entity: 'doc_relationship',
       before: { relation_kind: relationKind, source_biz_id: shotBizId, target_biz_id: req.assetBizId },
       after: { deleted_at: Date.now() },
-      note: '解除引用（只删关系）',
+      note: mainI18n.t('mainWorkbenchOps.refs.recordUnlinkRef'),
     })
   })
   return { removed: true }

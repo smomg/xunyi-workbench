@@ -13,6 +13,7 @@ import type { DocCategory } from '@shared/ipc-contract'
 import { categoryOfObjectType, relationEndCategory } from '../../shared/doc-fields.ts'
 import { metaOf, type CategoryMeta, type DbRow } from './meta.ts'
 import { notFound, refNotFound } from './errors.ts'
+import mainI18n from '../i18n.ts'
 
 /** 目标分类固定的引用列 */
 const FIXED_REF: Record<string, DocCategory> = {
@@ -76,86 +77,89 @@ export function assertRefs(db: DatabaseSync, meta: CategoryMeta, row: DbRow): vo
   }
 }
 
-/** 被引用的一条规则：label 是给人看的中文，sql 只有 1–2 个 `?`（都是 bizId） */
+/** 被引用的一条规则：labelKey 是主进程语言包的 key，sql 只有 1–2 个 `?`（都是 bizId） */
 interface RefRule {
-  label: string
+  labelKey: string
   sql: string
   params?: number
 }
 
 const RULES: Partial<Record<DocCategory, RefRule[]>> = {
   episode: [
-    { label: '剧本', sql: `SELECT COUNT(*) AS n FROM doc_script WHERE episode_biz_id = ?` },
+    { labelKey: 'mainDocEdit.refs.script', sql: `SELECT COUNT(*) AS n FROM doc_script WHERE episode_biz_id = ?` },
     {
-      label: '场次',
+      labelKey: 'mainDocEdit.refs.sceneOccurrence',
       sql: `SELECT COUNT(*) AS n FROM doc_scene_occurrence WHERE episode_biz_id = ?`,
     },
-    { label: '镜头', sql: `SELECT COUNT(*) AS n FROM doc_shot WHERE episode_biz_id = ?` },
-    { label: '任务', sql: `SELECT COUNT(*) AS n FROM doc_job WHERE episode_biz_id = ?` },
+    { labelKey: 'mainDocEdit.refs.shot', sql: `SELECT COUNT(*) AS n FROM doc_shot WHERE episode_biz_id = ?` },
+    { labelKey: 'mainDocEdit.refs.job', sql: `SELECT COUNT(*) AS n FROM doc_job WHERE episode_biz_id = ?` },
   ],
   scene_occurrence: [
-    { label: '镜头', sql: `SELECT COUNT(*) AS n FROM doc_shot WHERE scene_occurrence_biz_id = ?` },
+    {
+      labelKey: 'mainDocEdit.refs.shot',
+      sql: `SELECT COUNT(*) AS n FROM doc_shot WHERE scene_occurrence_biz_id = ?`,
+    },
   ],
   scene: [
-    { label: '镜头', sql: `SELECT COUNT(*) AS n FROM doc_shot WHERE scene_biz_id = ?` },
+    { labelKey: 'mainDocEdit.refs.shot', sql: `SELECT COUNT(*) AS n FROM doc_shot WHERE scene_biz_id = ?` },
     {
-      label: '场次',
+      labelKey: 'mainDocEdit.refs.sceneOccurrence',
       sql: `SELECT COUNT(*) AS n FROM doc_scene_occurrence WHERE scene_biz_id = ?`,
     },
     {
-      label: '参考图版本',
+      labelKey: 'mainDocEdit.refs.mediaVersion',
       sql: `SELECT COUNT(*) AS n FROM doc_media_version WHERE asset_type = 'scene' AND asset_biz_id = ? AND deleted_at IS NULL`,
     },
     {
-      label: '提示词',
+      labelKey: 'mainDocEdit.refs.prompt',
       sql: `SELECT COUNT(*) AS n FROM doc_prompt WHERE owner_type = 'scene' AND owner_biz_id = ?`,
     },
   ],
   character: [
     {
-      label: '关系',
+      labelKey: 'mainDocEdit.refs.relationship',
       sql: `SELECT COUNT(*) AS n FROM doc_relationship WHERE source_biz_id = ? OR target_biz_id = ?`,
       params: 2,
     },
     {
-      label: '参考图版本',
+      labelKey: 'mainDocEdit.refs.mediaVersion',
       sql: `SELECT COUNT(*) AS n FROM doc_media_version WHERE asset_type = 'character' AND asset_biz_id = ? AND deleted_at IS NULL`,
     },
     {
-      label: '提示词',
+      labelKey: 'mainDocEdit.refs.prompt',
       sql: `SELECT COUNT(*) AS n FROM doc_prompt WHERE owner_type = 'character' AND owner_biz_id = ?`,
     },
   ],
   prop: [
     {
-      label: '关系',
+      labelKey: 'mainDocEdit.refs.relationship',
       sql: `SELECT COUNT(*) AS n FROM doc_relationship WHERE source_biz_id = ? OR target_biz_id = ?`,
       params: 2,
     },
     {
-      label: '参考图版本',
+      labelKey: 'mainDocEdit.refs.mediaVersion',
       sql: `SELECT COUNT(*) AS n FROM doc_media_version WHERE asset_type = 'prop' AND asset_biz_id = ? AND deleted_at IS NULL`,
     },
     {
-      label: '提示词',
+      labelKey: 'mainDocEdit.refs.prompt',
       sql: `SELECT COUNT(*) AS n FROM doc_prompt WHERE owner_type = 'prop' AND owner_biz_id = ?`,
     },
   ],
   shot: [
     {
-      label: '关系',
+      labelKey: 'mainDocEdit.refs.relationship',
       sql: `SELECT COUNT(*) AS n FROM doc_relationship WHERE source_biz_id = ? OR target_biz_id = ?`,
       params: 2,
     },
     {
-      label: '参考图版本',
+      labelKey: 'mainDocEdit.refs.mediaVersion',
       sql: `SELECT COUNT(*) AS n FROM doc_media_version WHERE asset_type = 'shot' AND asset_biz_id = ? AND deleted_at IS NULL`,
     },
     {
-      label: '提示词',
+      labelKey: 'mainDocEdit.refs.prompt',
       sql: `SELECT COUNT(*) AS n FROM doc_prompt WHERE owner_type = 'shot' AND owner_biz_id = ?`,
     },
-    { label: '任务', sql: `SELECT COUNT(*) AS n FROM doc_job WHERE shot_biz_id = ?` },
+    { labelKey: 'mainDocEdit.refs.job', sql: `SELECT COUNT(*) AS n FROM doc_job WHERE shot_biz_id = ?` },
   ],
 }
 
@@ -176,7 +180,9 @@ export function countReferences(
     const n = rule.params === 2 ? [bizId, bizId] : [bizId]
     const row = db.prepare(rule.sql).get(...(n as never[])) as { n?: number } | undefined
     const count = Number(row?.n ?? 0)
-    if (count > 0) out.push({ label: rule.label, count })
+    if (count > 0) {
+      out.push({ label: mainI18n.t(rule.labelKey as never) as string, count })
+    }
   }
   return out
 }

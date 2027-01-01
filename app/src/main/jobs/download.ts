@@ -46,7 +46,8 @@ import { sha256Buffer } from '../project/hash.ts'
 import { withTransaction } from '../db/change-log.ts'
 import { allocateReadableId } from '../domain/readable-id.ts'
 import { relPathTaken } from '../domain/media-file-identity.ts'
-import { checkDownloadSpace, DISK_FULL_MESSAGE } from './disk-space.ts'
+import { checkDownloadSpace, diskFullMessage } from './disk-space.ts'
+import mainI18n from '../i18n.ts'
 
 export class DownloadError extends Error {
   readonly code: string
@@ -92,7 +93,7 @@ export type DownloadProgressHandler = (progress: DownloadProgress) => void
  */
 function assertDownloadSpace(root: string): void {
   const check = checkDownloadSpace(root)
-  if (!check.ok) throw new DownloadError('disk_full', DISK_FULL_MESSAGE)
+  if (!check.ok) throw new DownloadError('disk_full', diskFullMessage())
 }
 
 /** 结果行上的 error_type：磁盘满 / 结果过期（有 retention 时）/ 其它下载失败 */
@@ -222,27 +223,33 @@ function checkUrl(raw: string): URL {
   try {
     url = new URL(raw)
   } catch {
-    throw new DownloadError('badUrl', `结果地址不是合法 URL：${raw.slice(0, 120)}`)
+    throw new DownloadError('badUrl', mainI18n.t('mainJobs.download.invalidUrl', {
+      url: raw.slice(0, 120),
+    }))
   }
   if (url.protocol === 'https:') return url
   if (url.protocol === 'http:') {
     if (HTTP_LOCAL_HOSTS.has(url.hostname)) return url
     throw new DownloadError(
       'insecure',
-      `只允许 https；http 仅放行本机（127.0.0.1 / localhost）：${url.hostname}`,
+      mainI18n.t('mainJobs.download.insecureProtocol', { hostname: url.hostname }),
     )
   }
-  throw new DownloadError('badProtocol', `不支持的协议 ${url.protocol}（只接 data: / https: / 本机 http:）`)
+  throw new DownloadError('badProtocol', mainI18n.t('mainJobs.download.unsupportedProtocol', {
+    protocol: url.protocol,
+  }))
 }
 
 function decodeDataUrl(raw: string, kind: 'image' | 'video'): { buf: Buffer; mime: string } {
   const m = /^data:([^;,]+)?(;[^,]*)?,([\s\S]*)$/i.exec(raw)
-  if (!m) throw new DownloadError('badDataUrl', 'data URL 格式不对')
+  if (!m) throw new DownloadError('badDataUrl', mainI18n.t('mainJobs.download.badDataUrl'))
   const mime = normalizeMime(m[1]) ?? (kind === 'video' ? 'video/mp4' : 'image/png')
   if (!mime.startsWith(`${kind}/`)) {
     throw new DownloadError(
       kind === 'video' ? 'notVideo' : 'notImage',
-      `data URL 不是${kind === 'video' ? '视频' : '图片'}：${mime}`,
+      kind === 'video'
+        ? mainI18n.t('mainJobs.download.dataUrlNotVideo', { mime })
+        : mainI18n.t('mainJobs.download.dataUrlNotImage', { mime }),
     )
   }
   const isBase64 = /;base64/i.test(m[2] ?? '')
@@ -252,9 +259,11 @@ function decodeDataUrl(raw: string, kind: 'image' | 'video'): { buf: Buffer; mim
       ? Buffer.from(m[3]!, 'base64')
       : Buffer.from(decodeURIComponent(m[3]!), 'utf8')
   } catch (e) {
-    throw new DownloadError('badBase64', `data URL 解码失败：${(e as Error).message}`)
+    throw new DownloadError('badBase64', mainI18n.t('mainJobs.download.dataUrlDecodeFailed', {
+      message: (e as Error).message,
+    }))
   }
-  if (buf.byteLength === 0) throw new DownloadError('empty', '结果内容为空')
+  if (buf.byteLength === 0) throw new DownloadError('empty', mainI18n.t('mainJobs.download.emptyResult'))
   return { buf, mime }
 }
 
@@ -488,7 +497,10 @@ async function writeBodyToPart(
       existing += (chunk as Buffer).byteLength
     }
     if (existing !== dest.existingBytes) {
-      throw new DownloadError('resumeMismatch', `续传文件大小变化：${dest.existingBytes} → ${existing}`)
+      throw new DownloadError('resumeMismatch', mainI18n.t('mainJobs.download.resumeSizeChanged', {
+        from: dest.existingBytes,
+        to: existing,
+      }))
     }
     bytes = existing
   }
@@ -511,7 +523,10 @@ async function writeBodyToPart(
         bytes += value.byteLength
         if (bytes > opts.maxBytes) {
           await reader.cancel().catch(() => undefined)
-          throw new DownloadError('tooLarge', `${opts.label}超过 ${opts.maxBytes / 1024 / 1024}MB`)
+          throw new DownloadError('tooLarge', mainI18n.t('mainJobs.download.tooLarge', {
+            label: opts.label,
+            mb: opts.maxBytes / 1024 / 1024,
+          }))
         }
         const chunk = Buffer.from(value)
         writeSync(fd, chunk)
@@ -529,7 +544,10 @@ async function writeBodyToPart(
       const buf = Buffer.from(await res.arrayBuffer())
       bytes += buf.byteLength
       if (bytes > opts.maxBytes) {
-        throw new DownloadError('tooLarge', `${opts.label}超过 ${opts.maxBytes / 1024 / 1024}MB`)
+        throw new DownloadError('tooLarge', mainI18n.t('mainJobs.download.tooLarge', {
+          label: opts.label,
+          mb: opts.maxBytes / 1024 / 1024,
+        }))
       }
       writeSync(fd, buf)
       hash.update(buf)
@@ -539,7 +557,7 @@ async function writeBodyToPart(
     closeSync(fd)
   }
 
-  if (bytes === 0) throw new DownloadError('empty', '下载到的文件是空的')
+  if (bytes === 0) throw new DownloadError('empty', mainI18n.t('mainJobs.download.emptyDownload'))
   return { size: bytes, sha256: hash.digest('hex') }
 }
 
@@ -587,7 +605,9 @@ async function downloadHttpMedia(
   url: URL,
   policy: HttpMediaPolicy,
 ): Promise<DownloadedMedia> {
-  const label = policy.kind === 'video' ? '视频' : '图片'
+  const label = policy.kind === 'video'
+    ? mainI18n.t('mainJobs.download.mediaVideo')
+    : mainI18n.t('mainJobs.download.mediaImage')
   let dest = planResume(db, root, policy.resumePartRelPath)
   if (dest && policy.kind === 'video' && !VIDEO_EXTS.has(dest.ext)) dest = null
 
@@ -611,7 +631,9 @@ async function downloadHttpMedia(
       const timeout = err?.name === 'TimeoutError' || err?.name === 'AbortError'
       throw new DownloadError(
         timeout ? 'timeout' : 'network',
-        timeout ? `下载超时（${policy.timeoutMs}ms）` : `下载失败：${err?.message ?? String(e)}`,
+        timeout
+          ? mainI18n.t('mainJobs.download.timeout', { timeoutMs: policy.timeoutMs })
+          : mainI18n.t('mainJobs.download.networkFailed', { message: err?.message ?? String(e) }),
       )
     }
 
@@ -626,7 +648,9 @@ async function downloadHttpMedia(
   }
 
   if (!res.ok) {
-    throw new DownloadError('http', `下载失败：HTTP ${res.status}`, res.status)
+    throw new DownloadError('http', mainI18n.t('mainJobs.download.httpFailed', {
+      status: res.status,
+    }), res.status)
   }
 
   const headerMime = normalizeMime(res.headers.get('content-type'))
@@ -634,14 +658,22 @@ async function downloadHttpMedia(
   if (!mime.startsWith(`${policy.kind}/`)) {
     throw new DownloadError(
       policy.kind === 'video' ? 'notVideo' : 'notImage',
-      `下载到的不是${label}：${headerMime ?? '未知类型'}`,
+      policy.kind === 'video'
+        ? mainI18n.t('mainJobs.download.notVideoDownloaded', {
+          mime: headerMime ?? mainI18n.t('mainJobs.download.unknownMime'),
+        })
+        : mainI18n.t('mainJobs.download.notImageDownloaded', {
+          mime: headerMime ?? mainI18n.t('mainJobs.download.unknownMime'),
+        }),
     )
   }
   const ext = policy.resolveExt(mime)
   if (!ext) {
     throw new DownloadError(
       'notVideo',
-      `只支持 mp4 / webm 视频，收到 ${mime}${rawExt ? `（${rawExt}）` : ''}`,
+      rawExt
+        ? mainI18n.t('mainJobs.download.unsupportedVideoWithExt', { mime, ext: rawExt })
+        : mainI18n.t('mainJobs.download.unsupportedVideo', { mime }),
     )
   }
 
@@ -678,14 +710,20 @@ async function downloadHttpMedia(
   }
 
   if (dest.existingBytes > maxBytes) {
-    throw new DownloadError('tooLarge', `${label}超过 ${maxBytes / 1024 / 1024}MB`)
+    throw new DownloadError('tooLarge', mainI18n.t('mainJobs.download.tooLarge', {
+      label,
+      mb: maxBytes / 1024 / 1024,
+    }))
   }
 
   const totalBytes = res.status === 206
     ? contentRangeTotal(res, dest.existingBytes)
     : contentLengthOf(res)
   if (totalBytes !== null && totalBytes > maxBytes) {
-    throw new DownloadError('tooLarge', `${label}超过 ${maxBytes / 1024 / 1024}MB`)
+    throw new DownloadError('tooLarge', mainI18n.t('mainJobs.download.tooLarge', {
+      label,
+      mb: maxBytes / 1024 / 1024,
+    }))
   }
 
   const finalAbs = dest.finalAbs
@@ -707,7 +745,11 @@ async function downloadHttpMedia(
   if (totalBytes !== null && written.size !== totalBytes) {
     throw new DownloadError(
       'sizeMismatch',
-      `${label}大小校验失败：收到 ${written.size} 字节，服务端声明 ${totalBytes} 字节`,
+      mainI18n.t('mainJobs.download.sizeMismatch', {
+        label,
+        size: written.size,
+        total: totalBytes,
+      }),
     )
   }
 
@@ -724,7 +766,9 @@ async function downloadHttpMedia(
   try {
     renameSync(dest.partAbs, finalPath)
   } catch (e) {
-    throw new DownloadError('rename', `落盘失败（原子移动）：${(e as Error).message}`)
+    throw new DownloadError('rename', mainI18n.t('mainJobs.download.atomicMoveFailed', {
+      message: (e as Error).message,
+    }))
   }
 
   try {
@@ -757,17 +801,21 @@ export async function downloadImageResult(
   input: DownloadImageInput,
 ): Promise<DownloadedMedia> {
   const raw = String(input.urlOrDataUrl ?? '').trim()
-  if (!raw) throw new DownloadError('emptyUrl', '结果地址为空')
+  if (!raw) throw new DownloadError('emptyUrl', mainI18n.t('mainJobs.download.emptyUrl'))
 
   const dir = IMAGE_DIRS[input.assetType]
-  if (!dir) throw new DownloadError('badAssetType', `未知的资产类型：${input.assetType}`)
+  if (!dir) {
+    throw new DownloadError('badAssetType', mainI18n.t('mainJobs.download.unknownAssetType', {
+      assetType: input.assetType,
+    }))
+  }
 
   // 下载前先看目标盘：空间不足就不发请求、不写文件（总体设计 4.4）
   assertDownloadSpace(root)
 
   const hint = normalizeMime(input.mimeType) ?? ''
   if (hint && !hint.startsWith('image/')) {
-    throw new DownloadError('notImage', `结果 MIME 不是图片：${hint}`)
+    throw new DownloadError('notImage', mainI18n.t('mainJobs.download.notImageMime', { mime: hint }))
   }
   const destRelDir = `media/images/${dir}`
 
@@ -781,9 +829,14 @@ export async function downloadImageResult(
       ?? mimeOfExt(extname(new URL(raw, 'https://x').pathname))
       ?? '.png'
     const dest = planFresh(db, root, destRelDir, 'IMG_', ext)
-    if (!dest) throw new DownloadError('badDest', '无法分配结果文件名')
+    if (!dest) {
+      throw new DownloadError('badDest', mainI18n.t('mainJobs.download.allocateNameFailed'))
+    }
     if (decoded.buf.byteLength > MAX_DOWNLOAD_BYTES) {
-      throw new DownloadError('tooLarge', `图片超过 ${MAX_DOWNLOAD_BYTES / 1024 / 1024}MB`)
+      throw new DownloadError('tooLarge', mainI18n.t('mainJobs.download.tooLarge', {
+        label: mainI18n.t('mainJobs.download.mediaImage'),
+        mb: MAX_DOWNLOAD_BYTES / 1024 / 1024,
+      }))
     }
     mkdirSync(dirname(dest.partAbs), { recursive: true })
     writeFileSync(dest.partAbs, decoded.buf)
@@ -837,15 +890,17 @@ export async function downloadVideoResult(
   input: DownloadVideoInput,
 ): Promise<DownloadedMedia> {
   const raw = String(input.urlOrDataUrl ?? '').trim()
-  if (!raw) throw new DownloadError('emptyUrl', '结果地址为空')
-  if (!input.assetBizId) throw new DownloadError('badAsset', '视频结果必须关联镜头（assetBizId 为空）')
+  if (!raw) throw new DownloadError('emptyUrl', mainI18n.t('mainJobs.download.emptyUrl'))
+  if (!input.assetBizId) {
+    throw new DownloadError('badAsset', mainI18n.t('mainJobs.download.videoRequiresShot'))
+  }
 
   // 下载前先看目标盘：空间不足就不发请求、不写文件（总体设计 4.4）
   assertDownloadSpace(root)
 
   const hint = normalizeMime(input.mimeType) ?? ''
   if (hint && !hint.startsWith('video/')) {
-    throw new DownloadError('notVideo', `结果 MIME 不是视频：${hint}`)
+    throw new DownloadError('notVideo', mainI18n.t('mainJobs.download.notVideoMime', { mime: hint }))
   }
 
   if (/^data:/i.test(raw)) {
@@ -856,12 +911,17 @@ export async function downloadVideoResult(
     let ext = extOfMime(mime) ?? ''
     if (!VIDEO_EXTS.has(ext)) ext = ''
     if (!ext) {
-      throw new DownloadError('notVideo', `只支持 mp4 / webm 视频，收到 ${mime}`)
+      throw new DownloadError('notVideo', mainI18n.t('mainJobs.download.unsupportedVideo', { mime }))
     }
     const dest = planFresh(db, root, VIDEO_DEST_DIR, 'VID_', ext)
-    if (!dest) throw new DownloadError('badDest', '无法分配结果文件名')
+    if (!dest) {
+      throw new DownloadError('badDest', mainI18n.t('mainJobs.download.allocateNameFailed'))
+    }
     if (decoded.buf.byteLength > MAX_VIDEO_BYTES) {
-      throw new DownloadError('tooLarge', `视频超过 ${MAX_VIDEO_BYTES / 1024 / 1024}MB`)
+      throw new DownloadError('tooLarge', mainI18n.t('mainJobs.download.tooLarge', {
+        label: mainI18n.t('mainJobs.download.mediaVideo'),
+        mb: MAX_VIDEO_BYTES / 1024 / 1024,
+      }))
     }
     mkdirSync(dirname(dest.partAbs), { recursive: true })
     writeFileSync(dest.partAbs, decoded.buf)

@@ -77,6 +77,7 @@ const { registerProvider, unregisterProvider } = await import('../src/main/provi
 
 const RENDERER = join(APP, 'src', 'renderer', 'src')
 const read = (p) => readFileSync(p, 'utf8')
+const zh = JSON.parse(read(join(APP, 'src', 'shared', 'i18n', 'locales', 'zh-CN.json')))
 
 try {
   // -------------------------------------------------------------------------
@@ -87,7 +88,9 @@ try {
   ok(!/label="一次候选数"/.test(settings), '能力编辑器无「一次候选数」输入')
   ok(!/setCandidateCount/.test(settings), '编辑器没有候选数状态')
   ok(!/candidateCount\s*:/.test(settings), '保存的能力对象不含 candidateCount 字段')
-  ok(/候选数.*已废弃|已废弃.*候选数/.test(settings), '界面注明候选数已废弃')
+  ok(/settings\.modelApi\.capEditor\.bottomHint/.test(settings)
+    && /(?:已废弃.*候选数|候选数.*已废弃)/.test(zh.settings?.modelApi?.capEditor?.bottomHint ?? ''),
+    '界面注明候选数已废弃')
   const contract = read(join(APP, 'src', 'shared', 'ipc-contract.ts'))
   ok(/candidateCount\?: number/.test(contract), '能力视图里 candidateCount 改为可选（兼容旧配置）')
   ok(!/maxCount: number/.test(contract), '图片模型选项不再暴露 maxCount')
@@ -288,7 +291,10 @@ try {
   ok(!/maxCount/.test(page), '生成页不再读 maxCount')
   ok(/const COUNTS = \[1, 2, 4\]/.test(page), '数量候选仍是 1/2/4')
   ok(!/count > .*\.maxCount/.test(page), '没有按 candidateCount 禁用 2/4 的逻辑')
-  ok(/生成数量必须在 1–\d+ 张之间|生成数量必须在 1–\$\{MAX_COUNT\}/.test(page),
+  ok(/assetGen\.validation\.countRange/.test(page)
+    && /max:\s*MAX_COUNT/.test(page)
+    && /const MAX_COUNT = Math\.max\(\.\.\.COUNTS\)/.test(page)
+    && zh.assetGen?.validation?.countRange === '生成数量必须在 1–{{max}} 张之间',
     '校验只留工具层 1–4 上限')
 
   unregisterProvider(JOB_PROVIDER)

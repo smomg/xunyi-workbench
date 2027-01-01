@@ -313,12 +313,16 @@ try {
 
   head('⑨ 界面接线（源码约束：持久化 / 实时树 / 结果卡 / 列表细节）')
   const read = (rel) => readFileSync(join(process.cwd(), 'src/renderer/src', rel), 'utf8')
+  const zhCN = JSON.parse(readFileSync(
+    join(process.cwd(), 'src/shared/i18n/locales/zh-CN.json'), 'utf8',
+  ))
 
   const media = read('MediaLibraryPage.tsx')
   const mediaCss = read('media-library.css')
   ok(media.includes('fileBizId') && media.includes('openDetailById(focus.projectPath'),
     'U11-11：外部跳转带素材 ID 自动打开详情')
-  ok(media.includes('当前项目（') && media.includes('currentProjectRoot'),
+  ok(media.includes("t('mediaLibrary.filters.currentProject'") && media.includes('currentProjectRoot')
+    && /当前项目（/.test(zhCN.mediaLibrary.filters.currentProject),
     'U11-05：项目内进入时可筛选当前项目')
   ok(mediaCss.includes('width: 320px') && /tbody td \{\s*height: 60px/.test(mediaCss),
     'U11-06 / U11-07：搜索框 320 / 列表行高 60')
@@ -328,7 +332,8 @@ try {
     && mediaCss.includes('.ml-side-resizer') && mediaCss.includes('.ml-drawer-resizer'),
   'U11-09：分类栏 / 抽屉宽度可拖拽并持久化')
   ok(/excluded: new Set<string>\(\s*check\.items\.filter\(\(i\) => i\.duplicate\)/.test(media)
-    && media.includes('全部跳过重复'),
+    && media.includes("t('mediaLibrary.importDialog.skipAllDuplicates')")
+    && zhCN.mediaLibrary.importDialog.skipAllDuplicates === '全部跳过重复',
   'U11-10：重复文件默认跳过导入')
 
   const panel = read('ExportPanel.tsx')
@@ -336,7 +341,11 @@ try {
     'U12-08：选择变化实时推算目录树')
   ok(panel.includes('文件夹名称') && panel.includes('patchFolderName'),
     'U12-08：顶部文件夹名称可修改')
-  ok(panel.includes('查看交付清单') && panel.includes('再次导出') && panel.includes('返回交付中心'),
+  ok(panel.includes("t('exports.report.openManifest')") && panel.includes("t('exports.report.again')")
+    && panel.includes("t('exports.report.back')")
+    && zhCN.exports.report.openManifest === '查看交付清单'
+    && zhCN.exports.report.again === '再次导出'
+    && zhCN.exports.report.back === '返回交付中心',
     'U12-10：结果卡提供清单 / 再次导出 / 返回')
   ok(panel.includes('audio') && panel.includes('otherFilterSource') && panel.includes('shotDescription'),
     'U12-15 / U12-16 / U12-17：镜头描述、来源筛选、音频统计')

@@ -9,6 +9,7 @@
  */
 
 import type { ModelRecord, ProviderRecord } from './config.ts'
+import mainI18n from '../i18n.ts'
 
 export type ModelStateStatus =
   | 'available'
@@ -44,40 +45,48 @@ export function modelStateOf(input: ModelStateInput): ModelState {
   if (paused) {
     return {
       status: 'unavailable',
-      reason: `服务商「${provider.name}」因余额不足被暂停；充值后到「模型与 API 设置」恢复`,
+      reason: mainI18n.t('mainProviderState.modelState.reason.paused', { name: provider.name }),
     }
   }
   if (!String(provider.baseUrl ?? '').trim()) {
-    return { status: 'configError', reason: `服务商「${provider.name}」没有填写接口地址` }
+    return {
+      status: 'configError',
+      reason: mainI18n.t('mainProviderState.modelState.reason.missingBaseUrl', { name: provider.name }),
+    }
   }
   if (provider.authType === 'bearer' && !String(provider.credentialRef ?? '').trim()) {
     return {
       status: 'notConfigured',
-      reason: `服务商「${provider.name}」配置不完整：缺少凭据引用`,
+      reason: mainI18n.t('mainProviderState.modelState.reason.missingCredentialRef', { name: provider.name }),
     }
   }
   if (provider.authType === 'bearer' && !hasApiKey) {
     return {
       status: 'notConfigured',
-      reason: `已填服务商地址与模型，但还没有可用的 API Key（服务商「${provider.name}」）`,
+      reason: mainI18n.t('mainProviderState.modelState.reason.missingApiKey', { name: provider.name }),
     }
   }
   const lastTest = provider.lastTest
   if (lastTest && !lastTest.ok) {
-    const message = lastTest.message ? `连接测试失败：${lastTest.message}` : '连接测试失败'
+    const message = lastTest.message
+      ? mainI18n.t('mainProviderState.modelState.reason.connectionTestFailedDetail', { message: lastTest.message })
+      : mainI18n.t('mainProviderState.modelState.reason.connectionTestFailed')
     // 认证类 → 还是「未配置 API」；服务商侧不可用 → 暂不可用；其余算配置错误
     if (lastTest.category === 'auth') return { status: 'notConfigured', reason: message }
     if (lastTest.category === 'unavailable') return { status: 'unavailable', reason: message }
     return { status: 'configError', reason: message }
   }
   if (model?.disabled) {
-    return { status: 'unavailable', reason: '这个模型已在「模型与 API 设置」里停用' }
+    return {
+      status: 'unavailable',
+      reason: mainI18n.t('mainProviderState.modelState.reason.modelDisabled'),
+    }
   }
   // 手动登记的能力还没校验 → 能力未知，不猜（用户去设置里核对并校验）
   if (model && model.capabilitySource === 'manual' && !model.capabilityVerified) {
     return {
       status: 'capabilityUnknown',
-      reason: '模型能力尚未校验 —— 先在「模型与 API 设置」里核对能力并点「校验能力」',
+      reason: mainI18n.t('mainProviderState.modelState.reason.capabilityUnverified'),
     }
   }
   return { status: 'available', reason: null }

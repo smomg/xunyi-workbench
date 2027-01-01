@@ -16,6 +16,7 @@ import type {
 import type { ImportFileDraft, ImportIssueLevel } from './types.ts'
 import { CATEGORY_OF_TYPE } from './types.ts'
 import { listPackages, numericSummary } from './commit.ts'
+import mainI18n from '../i18n.ts'
 
 interface PackageDbRow {
   id: number
@@ -48,7 +49,7 @@ function filesOf(root: string, pkg: PackageDbRow): DocImportFileRow[] {
   }
   if (drafts.length === 0 && (pkg.original_name || pkg.stored_rel_path)) {
     drafts = [{
-      fileName: pkg.original_name ?? pkg.file_name ?? '未知文件',
+      fileName: pkg.original_name ?? pkg.file_name ?? mainI18n.t('mainDocs.packages.unknownFile'),
       format: pkg.file_format,
       size: Number(pkg.file_size ?? 0),
       status: 'parsed',
@@ -157,7 +158,9 @@ export function packageDetail(
        FROM doc_import_package WHERE id = ?`,
     )
     .get(opts.packageId) as PackageDbRow | undefined
-  if (!pkg) throw new Error(`没有这个导入批次：id=${opts.packageId}`)
+  if (!pkg) {
+    throw new Error(mainI18n.t('mainDocs.packages.notFound', { id: opts.packageId }))
+  }
 
   const row: DocImportPackageRow = {
     id: Number(pkg.id),

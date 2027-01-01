@@ -10,7 +10,7 @@
  */
 
 import type { AnchorKind } from './ipc-contract.ts'
-import { withNoWatermark } from './prompt-draft.ts'
+import { NO_WATERMARK_CLAUSE, NO_WATERMARK_CLAUSE_EN, withNoWatermark } from './prompt-draft.ts'
 import { isRegisteredViewKind, viewKindLabel } from './view-kind.ts'
 
 /**
@@ -51,6 +51,22 @@ const CHARACTER_SPECS: Record<string, ViewSpecRow> = {
   },
 }
 
+/** 角色三个视图（英文脚手架）。业务含义与中文模板一一对应。 */
+const CHARACTER_SPECS_EN: Record<string, ViewSpecRow> = {
+  portrait: {
+    defaultAspectRatio: '9:16',
+    viewText: 'View: character portrait. Single full-body or three-quarter-body figure, frontal with a slight turn; fully show the hairstyle, makeup, clothing, and accessories; only this character appears, on a solid-color background.',
+  },
+  turnaround: {
+    defaultAspectRatio: TURNAROUND_ASPECT_RATIO,
+    viewText: 'View: turnaround sheet. Front, side, and back full-body views side by side at equal height, same proportions, same standing pose, same outfit; solid-color background; the layout contains only the three full-body views, with no additional detail views overlaid.',
+  },
+  closeup: {
+    defaultAspectRatio: '1:1',
+    viewText: 'View: face close-up. The face is the main subject, framed no wider than the upper body; clearly show facial features, skin texture, and hairstyle details; solid-color background.',
+  },
+}
+
 /** C4：非人角色的主体类型；空 / 未知一律按 human 处理 */
 export type CharacterSubjectType = 'human' | 'animal' | 'object'
 
@@ -75,6 +91,21 @@ const ANIMAL_SPECS: Record<string, ViewSpecRow> = {
   },
 }
 
+const ANIMAL_SPECS_EN: Record<string, ViewSpecRow> = {
+  portrait: {
+    defaultAspectRatio: '9:16',
+    viewText: 'View: character portrait. Single full-body or three-quarter-body figure, frontal with a slight turn; fully show coat color / markings, body type, and accessories; only this character appears, on a solid-color background.',
+  },
+  turnaround: {
+    defaultAspectRatio: TURNAROUND_ASPECT_RATIO,
+    viewText: 'View: turnaround sheet. Front, side, and back full-body views side by side at equal height, same proportions, same posture, same coat color / markings; solid-color background; the layout contains only the three full-body views, with no additional detail views overlaid.',
+  },
+  closeup: {
+    defaultAspectRatio: '1:1',
+    viewText: 'View: head close-up. The head is the main subject, framed no wider than the upper body; clearly show coat color / markings and accessory details; solid-color background.',
+  },
+}
+
 /** object：只写外形轮廓、材质、尺寸、配饰、状态，不写脸 / 发型 */
 const OBJECT_SPECS: Record<string, ViewSpecRow> = {
   portrait: {
@@ -91,10 +122,31 @@ const OBJECT_SPECS: Record<string, ViewSpecRow> = {
   },
 }
 
+const OBJECT_SPECS_EN: Record<string, ViewSpecRow> = {
+  portrait: {
+    defaultAspectRatio: '9:16',
+    viewText: 'View: character portrait. The complete subject in frame, frontal with a slight turn; fully show the silhouette, material, and accessories; only this subject appears, on a solid-color background.',
+  },
+  turnaround: {
+    defaultAspectRatio: TURNAROUND_ASPECT_RATIO,
+    viewText: 'View: turnaround sheet. Front, side, and back overall views side by side at equal height, same proportions, same form, same material; solid-color background; the layout contains only the three overall views, with no additional detail views overlaid.',
+  },
+  closeup: {
+    defaultAspectRatio: '1:1',
+    viewText: 'View: detail close-up. The subject\'s signature detail is the main subject, framed close; clearly show material, texture, and accessory details; solid-color background.',
+  },
+}
+
 const CHARACTER_SUBJECT_SPECS: Record<CharacterSubjectType, Record<string, ViewSpecRow>> = {
   human: CHARACTER_SPECS,
   animal: ANIMAL_SPECS,
   object: OBJECT_SPECS,
+}
+
+const CHARACTER_SUBJECT_SPECS_EN: Record<CharacterSubjectType, Record<string, ViewSpecRow>> = {
+  human: CHARACTER_SPECS_EN,
+  animal: ANIMAL_SPECS_EN,
+  object: OBJECT_SPECS_EN,
 }
 
 const CHARACTER_DEFAULT_VIEW = 'portrait'
@@ -102,8 +154,13 @@ const CHARACTER_DEFAULT_VIEW = 'portrait'
 /** 场景空镜：只承载可复用空间常量；临时人物 / 事件属于场次与镜头层 */
 const SCENE_EMPTY_TEXT = '视图：空镜。只承载固定空间、建筑结构、固定陈设、材质、基础光线与尺度；人物与临时事件属于场次 / 镜头层，由镜头图承载。'
 
+const SCENE_EMPTY_TEXT_EN = 'View: empty scene. Contains only fixed space, architectural structure, fixed furnishings, materials, basic lighting, and scale; people and temporary events belong to the scene / shot layer and are carried by the shot image.'
+
 /** 场景换机位：同一空间只改视角 */
-function sceneAngleText(viewKind: string): string {
+function sceneAngleText(viewKind: string, language: string = 'zh-CN'): string {
+  if (language === 'en-US') {
+    return `View: same space, changed camera position (${viewKindLabel(viewKind, 'scene', language)}). Only the camera position and angle change; fixed furnishings, materials, and lighting remain unchanged.`
+  }
   return `视图：同一空间换机位（${viewKindLabel(viewKind, 'scene')}）。只改机位与视角，固定陈设、材质与光线保持不变。`
 }
 
@@ -119,6 +176,17 @@ const PROP_SPECS: Record<string, ViewSpecRow> = {
   },
 }
 
+const PROP_SPECS_EN: Record<string, ViewSpecRow> = {
+  hero: {
+    defaultAspectRatio: null,
+    viewText: 'View: single-item close-up. The prop is the main subject, centered on a solid-color surface; fully show its shape, material, and structure.',
+  },
+  detail: {
+    defaultAspectRatio: null,
+    viewText: 'View: local detail. A part of the prop is the main subject, framed close; show material, surface finish, and signs of use; solid-color surface.',
+  },
+}
+
 const PROP_DEFAULT_VIEW = 'hero'
 
 /**
@@ -130,38 +198,59 @@ export function viewPromptSpec(
   assetType: AnchorKind,
   viewKind: string,
   subjectType?: string,
+  language: string = 'zh-CN',
 ): ViewPromptSpec {
   const kind = String(viewKind ?? '').trim()
+  const en = language === 'en-US'
   if (assetType === 'character') {
     const key = isRegisteredViewKind(kind, 'character') && kind ? kind : CHARACTER_DEFAULT_VIEW
-    const specs = CHARACTER_SUBJECT_SPECS[characterSubjectTypeOf(subjectType)]
+    const specs = (en ? CHARACTER_SUBJECT_SPECS_EN : CHARACTER_SUBJECT_SPECS)[characterSubjectTypeOf(subjectType)]
     const row = specs[key] ?? specs[CHARACTER_DEFAULT_VIEW]!
     return { defaultAspectRatio: row.defaultAspectRatio, viewText: row.viewText }
   }
   if (assetType === 'scene') {
     if (isRegisteredViewKind(kind, 'scene') && /^angle_\d+$/.test(kind)) {
-      return { defaultAspectRatio: null, viewText: sceneAngleText(kind) }
+      return { defaultAspectRatio: null, viewText: sceneAngleText(kind, language) }
     }
-    return { defaultAspectRatio: null, viewText: SCENE_EMPTY_TEXT }
+    return { defaultAspectRatio: null, viewText: en ? SCENE_EMPTY_TEXT_EN : SCENE_EMPTY_TEXT }
   }
   const key = isRegisteredViewKind(kind, 'prop') && kind ? kind : PROP_DEFAULT_VIEW
-  const row = PROP_SPECS[key] ?? PROP_SPECS[PROP_DEFAULT_VIEW]!
+  const propSpecs = en ? PROP_SPECS_EN : PROP_SPECS
+  const row = propSpecs[key] ?? propSpecs[PROP_DEFAULT_VIEW]!
   return { defaultAspectRatio: row.defaultAspectRatio, viewText: row.viewText }
 }
 
 /** 该类资产所有视图的 viewText（用于把上次追加的视图段从基础描述里清掉，避免越切越长） */
-function knownViewTexts(assetType: AnchorKind): string[] {
-  if (assetType === 'character') {
-    return Object.values(CHARACTER_SUBJECT_SPECS)
-      .flatMap((specs) => Object.values(specs).map((v) => v.viewText))
-  }
-  if (assetType === 'scene') {
-    return [
-      SCENE_EMPTY_TEXT,
-      ...Array.from({ length: 9 }, (_, i) => sceneAngleText(`angle_${i + 1}`)),
-    ]
-  }
-  return Object.values(PROP_SPECS).map((v) => v.viewText)
+function knownViewTexts(assetType: AnchorKind, language: string = 'zh-CN'): string[] {
+  const zh = ((): string[] => {
+    if (assetType === 'character') {
+      return Object.values(CHARACTER_SUBJECT_SPECS)
+        .flatMap((specs) => Object.values(specs).map((v) => v.viewText))
+    }
+    if (assetType === 'scene') {
+      return [
+        SCENE_EMPTY_TEXT,
+        ...Array.from({ length: 9 }, (_, i) => sceneAngleText(`angle_${i + 1}`)),
+      ]
+    }
+    return Object.values(PROP_SPECS).map((v) => v.viewText)
+  })()
+  if (language !== 'en-US') return zh
+  // 英文模式同时认识中英文视图模板：切换语言后能把旧语言模板清掉，避免叠加。
+  const en = ((): string[] => {
+    if (assetType === 'character') {
+      return Object.values(CHARACTER_SUBJECT_SPECS_EN)
+        .flatMap((specs) => Object.values(specs).map((v) => v.viewText))
+    }
+    if (assetType === 'scene') {
+      return [
+        SCENE_EMPTY_TEXT_EN,
+        ...Array.from({ length: 9 }, (_, i) => sceneAngleText(`angle_${i + 1}`, 'en-US')),
+      ]
+    }
+    return Object.values(PROP_SPECS_EN).map((v) => v.viewText)
+  })()
+  return [...zh, ...en]
 }
 
 /** 道具画面里会出现引用角色时的正向描述 */
@@ -171,6 +260,10 @@ const PROP_UNKNOWN_PERSON_TEXT = '人物：画面中人物为无名者，五官�
 /** 道具没有 asset_reference 时的正向边界 */
 const PROP_SELF_ONLY_TEXT = '画面元素限于该道具。'
 
+const PROP_REFERENCE_PERSON_TEXT_EN = 'People: the referenced character appears in the image, with facial features following the character anchor; only that character appears.'
+const PROP_UNKNOWN_PERSON_TEXT_EN = 'People: the person in the image is unnamed, with facial features following the script description and no character anchor; the prop remains the main subject.'
+const PROP_SELF_ONLY_TEXT_EN = 'Image elements are limited to this prop.'
+
 /** 按中文句号 / 分号 / 换行切分，保留分隔符（方便整句删除后再拼回） */
 const CLAUSE_RE = /[^。；;\n]+[。；;]?|\n/g
 
@@ -179,8 +272,19 @@ function splitClauses(text: string): string[] {
 }
 
 /** 旧混合稿的视图排版句：三视图句 / 左下角特写句 / 「头部与肩部入画」/ 上次追加的「视图：…」 */
-function isLegacyLayoutClause(clause: string): boolean {
+function isLegacyLayoutClause(clause: string, language: string = 'zh-CN'): boolean {
+  if (language === 'en-US') {
+    return /三视图|左下角|头部与肩部入画/.test(clause)
+      || /\bthree[- ]views?\b|\blower[- ]left\b|\bhead and shoulders\b/i.test(clause)
+      || /^\s*(?:视图|View)\s*[:：]/i.test(clause)
+  }
   return /三视图|左下角|头部与肩部入画/.test(clause) || /^\s*视图[：:]/.test(clause)
+}
+
+function isViewPrefixClause(clause: string, language: string): boolean {
+  return language === 'en-US'
+    ? /^\s*(?:视图|View)\s*[:：]/i.test(clause)
+    : /^\s*视图[：:]/.test(clause)
 }
 
 /** 道具旧提示词里的「不出现人物」类尾句（仅在 hasAssetReference 时替换） */
@@ -191,9 +295,21 @@ const NO_PERSON_CLAUSE_RE =
 const PROP_BOUNDARY_RE =
   /[，,；;、]?\s*(?:画面元素限于该道具|画面中出现引用角色[^。；;\n]*|画面中人物为无名者[^。；;\n]*)[。；;]?/g
 
-function stripKnownViewTexts(text: string, assetType: AnchorKind, keep?: string): string {
+/** 英文模式补清英文人物边界（与旧中文边界一起清，避免切语言后叠加） */
+const PROP_BOUNDARY_RE_EN =
+  /[，,；;、]?\s*(?:Image elements are limited to this prop|People: the referenced character appears in the image[^.\n]*|People: the person in the image is unnamed[^.\n]*)[.]?/g
+
+/** 英文模式清理旧中文人物边界时连「人物：」前缀一起清掉（中文原正则保持不变） */
+const PROP_BOUNDARY_RE_ZH_EN =
+  /[，,；;、]?\s*(?:人物[：:])?\s*(?:画面元素限于该道具|画面中出现引用角色[^。；;\n]*|画面中人物为无名者[^。；;\n]*)[。；;]?/g
+
+/** 英文模式下补充清理旧「不出现人物」尾句 */
+const NO_PERSON_CLAUSE_EN_RE =
+  /[，,；;、]?\s*(?:no|without any)\s+(?:people|persons?|characters?|figures?)(?:\s+(?:appear|appears|is shown|are shown|in the (?:image|frame))[^.;\n]*|[ \t]*(?=[.;\n]|$))[.;]?/gi
+
+function stripKnownViewTexts(text: string, assetType: AnchorKind, keep?: string, language: string = 'zh-CN'): string {
   let out = text
-  for (const viewText of knownViewTexts(assetType)) {
+  for (const viewText of knownViewTexts(assetType, language)) {
     if (!viewText || viewText === keep) continue
     if (out.includes(viewText)) out = out.split(viewText).join('')
   }
@@ -270,39 +386,57 @@ export interface BuildViewPromptResult {
  *   · 道具：有 asset_reference 时去掉旧「不出现人物」尾句，改写成正向人物描述；
  *     没有时写「画面元素限于该道具」。不判断剧情，不做词表黑名单。
  */
-export function buildViewPrompt(input: BuildViewPromptInput): BuildViewPromptResult {
+export function buildViewPrompt(input: BuildViewPromptInput, language: string = 'zh-CN'): BuildViewPromptResult {
+  const en = language === 'en-US'
   const subjectType = characterSubjectTypeOf(input.subjectType ?? input.subject_type)
-  const spec = viewPromptSpec(input.assetType, input.viewKind, subjectType)
+  const spec = viewPromptSpec(input.assetType, input.viewKind, subjectType, language)
   const { hasReference, hasUnknownPerson } = propPersonFlags(input)
   const hasPerson = hasReference || hasUnknownPerson
   const raw = String(input.basePrompt ?? '')
 
   // 旧混合稿：三视图句与左下角特写句同时存在（旧锚点模板的同时代写法）
-  const legacyMixed = /三视图/.test(raw) && /左下角/.test(raw)
+  const legacyMixed = en
+    ? (/三视图|three[- ]views?/i.test(raw) && /左下角|lower[- ]left/i.test(raw))
+    : (/三视图/.test(raw) && /左下角/.test(raw))
   const currentView = spec.viewText
   // 已有当前视图模板时保留其原位置（避免用户在模板后追加内容时被重排）。
   const hasCurrentView = raw.includes(currentView)
 
   // 1) 清掉上次追加的整段视图要求；2) 清掉旧混合稿的版式句（含上次追加的「视图：…」）
-  let body = stripKnownViewTexts(raw, input.assetType, hasCurrentView ? currentView : undefined)
+  let body = stripKnownViewTexts(raw, input.assetType, hasCurrentView ? currentView : undefined, language)
   const propBoundary = input.assetType === 'prop'
-    ? (hasReference ? PROP_REFERENCE_PERSON_TEXT : (hasUnknownPerson ? PROP_UNKNOWN_PERSON_TEXT : PROP_SELF_ONLY_TEXT))
+    ? (hasReference
+      ? (en ? PROP_REFERENCE_PERSON_TEXT_EN : PROP_REFERENCE_PERSON_TEXT)
+      : (hasUnknownPerson
+        ? (en ? PROP_UNKNOWN_PERSON_TEXT_EN : PROP_UNKNOWN_PERSON_TEXT)
+        : (en ? PROP_SELF_ONLY_TEXT_EN : PROP_SELF_ONLY_TEXT)))
     : ''
   const hasCurrentBoundary = propBoundary !== '' && raw.includes(propBoundary)
-  if (input.assetType === 'prop' && !hasCurrentBoundary) {
-    body = body.replace(PROP_BOUNDARY_RE, '')
+  if (input.assetType === 'prop') {
+    if (en) {
+      // 当前英文边界若已在原文中则保留其位置，只清掉其它语言 / 其它人物的边界。
+      const keep = hasCurrentBoundary ? propBoundary : ''
+      const PROTECT = '\u0000PROP_BOUNDARY\u0000'
+      if (keep) body = body.split(keep).join(PROTECT)
+      body = body.replace(PROP_BOUNDARY_RE_ZH_EN, '').replace(PROP_BOUNDARY_RE_EN, '')
+      if (keep) body = body.split(PROTECT).join(keep)
+    } else if (!hasCurrentBoundary) {
+      body = body.replace(PROP_BOUNDARY_RE, '')
+    }
   }
   if (!hasCurrentView) {
     if (legacyMixed) {
-      body = splitClauses(body).filter((clause) => !isLegacyLayoutClause(clause)).join('')
+      body = splitClauses(body).filter((clause) => !isLegacyLayoutClause(clause, language)).join('')
     } else {
-      body = splitClauses(body).filter((clause) => !/^\s*视图[：:]/.test(clause)).join('')
+      body = splitClauses(body).filter((clause) => !isViewPrefixClause(clause, language)).join('')
     }
   }
 
   // 3) 道具旧提示词里的「不出现人物」尾句：有人物时改成正向人物描述
-  if (input.assetType === 'prop' && hasPerson) {
+  //    英文模式无论是否有人物都清掉旧语言尾句，保证输出脚手架为英文。
+  if (input.assetType === 'prop' && (hasPerson || en)) {
     body = body.replace(NO_PERSON_CLAUSE_RE, '')
+    if (en) body = body.replace(NO_PERSON_CLAUSE_EN_RE, '')
   }
 
   if (!hasCurrentView) body = tidy(body)
@@ -315,13 +449,23 @@ export function buildViewPrompt(input: BuildViewPromptInput): BuildViewPromptRes
   const merged = parts.join('\n').trim()
   // 用户已经在原文里安排了当前视图模板 / 人物边界的位置时，水印也保持在原文位置；
   // 只有系统在拼装基础描述时才把水印统一收尾。
-  const withoutWatermark = hasCurrentView
-    ? merged
-    : merged
+  let withoutWatermark: string
+  if (hasCurrentView) {
+    withoutWatermark = merged
+  } else if (en) {
+    // 英文模式移除中英文旧收尾句，再由 withNoWatermark 统一补英文收尾句。
+    withoutWatermark = merged
+      .replaceAll(`\n${NO_WATERMARK_CLAUSE}`, '')
+      .replaceAll(NO_WATERMARK_CLAUSE, '')
+      .replaceAll(`\n${NO_WATERMARK_CLAUSE_EN}`, '')
+      .replaceAll(NO_WATERMARK_CLAUSE_EN, '')
+  } else {
+    withoutWatermark = merged
       .replaceAll('\n画面中不得出现任何文字、标题、水印或边框。', '')
       .replaceAll('画面中不得出现任何文字、标题、水印或边框。', '')
+  }
   return {
-    prompt: withNoWatermark(withoutWatermark),
+    prompt: withNoWatermark(withoutWatermark, language),
     defaultAspectRatio: spec.defaultAspectRatio,
     legacyMixed,
   }

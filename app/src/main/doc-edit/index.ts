@@ -38,6 +38,8 @@ import {
   referenced,
   unsupported,
 } from './errors.ts'
+import mainI18n from '../i18n.ts'
+import { fieldLabel, listSeparator } from '../doc-query/labels.ts'
 
 /** 取分类元信息；import 这种非资料分类直接拒绝 */
 function requireMeta(category: DocCategory, what: string): CategoryMeta {
@@ -101,7 +103,7 @@ export function createDoc(
     relationKind?: string
   },
 ): DocCreateResult {
-  const meta = requireMeta(input.category, '新增')
+  const meta = requireMeta(input.category, mainI18n.t('mainDocEdit.actions.create'))
   const payload = keepTableColumns(
     meta,
     withDerivedColumns(meta, sanitizeFields(meta.category, input.fields)),
@@ -135,7 +137,7 @@ export function createDoc(
   if (meta.category === 'shot' || meta.category === 'scene_occurrence') {
     episodeBizId = String(payload.episode_biz_id ?? '').trim()
     if (!episodeBizId) {
-      throw fieldRequired(meta.label, 'episode_biz_id', '所属分集')
+      throw fieldRequired(meta.label, 'episode_biz_id', fieldLabel(meta.category, 'episode_biz_id'))
     }
   }
 
@@ -148,7 +150,7 @@ export function createDoc(
   assertRequired(meta, merged, null)
   assertRefs(db, meta, merged)
 
-  withTransaction(db, { actor: 'user', note: `新增资料 ${meta.label}` }, (tx) => {
+  withTransaction(db, { actor: 'user', note: mainI18n.t('mainDocEdit.audit.createNote', { label: meta.label }) }, (tx) => {
     insertRow(db, meta, merged)
     registerId(db, meta, alloc.bizId, nameOf(merged))
     const after = requireRow(db, meta, alloc.bizId)
@@ -156,7 +158,7 @@ export function createDoc(
       category: meta.category as Exclude<DocCategory, 'import'>,
       objectBizId: alloc.bizId,
       source: 'create',
-      summary: `手动创建${meta.label}`,
+      summary: mainI18n.t('mainDocEdit.audit.createSummary', { label: meta.label }),
       snapshot: after,
     })
     tx.record({
@@ -187,7 +189,7 @@ export function updateDoc(
     expectedUpdatedAt?: number
   },
 ): DocUpdateResult {
-  const meta = requireMeta(input.category, '编辑')
+  const meta = requireMeta(input.category, mainI18n.t('mainDocEdit.actions.update'))
   const bizId = (input.bizId ?? '').trim()
   const before = requireRow(db, meta, bizId)
 
@@ -211,7 +213,7 @@ export function updateDoc(
   assertRequired(meta, merged, before)
   assertRefs(db, meta, merged)
 
-  withTransaction(db, { actor: 'user', note: `编辑资料 ${meta.label}` }, (tx) => {
+  withTransaction(db, { actor: 'user', note: mainI18n.t('mainDocEdit.audit.updateNote', { label: meta.label }) }, (tx) => {
     const cols = [...Object.keys(payload)]
     const vals: unknown[] = cols.map((c) => payload[c])
     if (meta.stampColumn === 'updated_at') {
@@ -227,7 +229,9 @@ export function updateDoc(
       category: meta.category as Exclude<DocCategory, 'import'>,
       objectBizId: bizId,
       source: 'edit',
-      summary: `编辑字段：${Object.keys(payload).join('、')}`,
+      summary: mainI18n.t('mainDocEdit.audit.updateSummary', {
+        fields: Object.keys(payload).join(listSeparator()),
+      }),
       snapshot: after,
     })
     tx.record({
@@ -253,9 +257,9 @@ export function deleteDoc(
   db: DatabaseSync,
   input: { category: DocCategory; bizId: string },
 ): DocDeleteResult {
-  const meta = requireMeta(input.category, '删除')
+  const meta = requireMeta(input.category, mainI18n.t('mainDocEdit.actions.delete'))
   if (meta.category === 'project') {
-    throw notDeletable(meta.label, '单例对象不能删除，请直接编辑它的字段')
+    throw notDeletable(meta.label, mainI18n.t('mainDocEdit.errors.singletonReason'))
   }
   const bizId = (input.bizId ?? '').trim()
   const before = requireRow(db, meta, bizId)
@@ -263,7 +267,7 @@ export function deleteDoc(
   const refs = countReferences(db, meta.category, bizId)
   if (refs.length > 0) throw referenced(meta.label, bizId, refs)
 
-  withTransaction(db, { actor: 'user', note: `删除资料 ${meta.label}` }, (tx) => {
+  withTransaction(db, { actor: 'user', note: mainI18n.t('mainDocEdit.audit.deleteNote', { label: meta.label }) }, (tx) => {
     // 逻辑删除（讨论20 R-014）：保留记录、版本与原始文件；列表 / 详情默认过滤
     const deletedAt = Date.now()
     db.prepare(`UPDATE ${meta.table} SET deleted_at = ? WHERE biz_id = ?`).run(deletedAt, bizId)
@@ -274,7 +278,7 @@ export function deleteDoc(
       category: meta.category as Exclude<DocCategory, 'import'>,
       objectBizId: bizId,
       source: 'edit',
-      summary: `删除${meta.label}（逻辑删除）`,
+      summary: mainI18n.t('mainDocEdit.audit.deleteSummary', { label: meta.label }),
       snapshot: { ...before, deleted_at: deletedAt },
     })
     tx.record({
@@ -283,7 +287,7 @@ export function deleteDoc(
       entityId: rowIdOf(before),
       before,
       after: { deleted_at: deletedAt },
-      note: `${meta.label} ${bizId}（逻辑删除；图片 / 视频 / 历史任务 / 版本保留）`,
+      note: mainI18n.t('mainDocEdit.audit.deleteRecordNote', { label: meta.label, id: bizId }),
     })
   })
 

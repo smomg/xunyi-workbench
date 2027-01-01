@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useRef, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export type DrawerSize = 'normal' | 'complex' | 'max'
@@ -33,6 +34,7 @@ export default function Drawer({
   onClose,
   ariaLabel,
 }: DrawerProps): React.JSX.Element | null {
+  const { t } = useTranslation()
   const ref = useRef<HTMLElement>(null)
 
   useEffect(() => {
@@ -70,7 +72,7 @@ export default function Drawer({
       >
         <header className="ui-drawer-header">
           <h2 className="ui-drawer-title">{title}</h2>
-          <button type="button" className="ui-dialog-close" aria-label="关闭" onClick={onClose}>
+          <button type="button" className="ui-dialog-close" aria-label={t('common.close')} onClick={onClose}>
             ×
           </button>
         </header>

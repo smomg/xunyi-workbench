@@ -5,6 +5,7 @@
  * 不做剪辑。视频地址由页面提供（主进程 data URL / 本地协议）。
  */
 
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export interface VideoPreviewProps {
@@ -30,11 +31,12 @@ export default function VideoPreview({
   muted = false,
   onDuration,
   onError,
-  loadingText = '正在加载视频…',
+  loadingText,
   className,
 }: VideoPreviewProps): React.JSX.Element {
+  const { t } = useTranslation()
   if (!src) {
-    return <span className={['ui-preview-loading', className].filter(Boolean).join(' ')}>{loadingText}</span>
+    return <span className={['ui-preview-loading', className].filter(Boolean).join(' ')}>{loadingText ?? t('ui.videoPreview.loading')}</span>
   }
   return (
     <video

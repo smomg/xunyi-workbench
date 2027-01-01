@@ -16,6 +16,7 @@ import { join } from 'node:path'
 import { getAppMeta } from '../app-meta.ts'
 import { LOG_LEVEL_ORDER, readAppSettings, type LogLevel } from './app-settings.ts'
 import { sanitizeLogText } from '../util/redact.ts'
+import mainI18n from '../i18n.ts'
 
 export const LOG_DIR_NAME = 'logs'
 const LOG_FILE_RE = /^app-(\d{4})-(\d{2})-(\d{2})(?:\.(\d+))?\.log$/
@@ -40,7 +41,7 @@ export interface LogStats {
 
 function dataDirOf(dir?: string): string {
   const base = dir ?? getAppMeta().dataDir
-  if (!base) throw new Error('没有应用数据目录 —— 先 setAppMeta({ dataDir })')
+  if (!base) throw new Error(mainI18n.t('mainStorage.dataDirMissing'))
   return base
 }
 

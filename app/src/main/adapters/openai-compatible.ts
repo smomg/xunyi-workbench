@@ -15,6 +15,7 @@ import type {
 } from './types.ts'
 import { AdapterError } from './types.ts'
 import { errorFromNetwork, errorFromResponse } from './errors.ts'
+import mainI18n from '../i18n.ts'
 
 export interface OpenAiCompatibleDeps {
   credentials?: CredentialResolver
@@ -35,7 +36,10 @@ export function buildAuthHeaders(
 
   if (!credential) {
     throw new AdapterError({
-      message: `通道「${conn.name}」缺少凭据（credentialRef=${conn.credentialRef ?? '未设置'}）`,
+      message: mainI18n.t('mainAdapters.openaiCompatible.missingCredential', {
+        name: conn.name,
+        credentialRef: conn.credentialRef ?? mainI18n.t('mainAdapters.common.notSet'),
+      }),
       kind: 'needs_input',
       code: 'missingCredential',
     })
@@ -57,7 +61,7 @@ export function parseChatBody(body: ChatCompletionBody): { text: string; usage?:
   const text = body?.choices?.[0]?.message?.content
   if (typeof text !== 'string') {
     throw new AdapterError({
-      message: '响应里没有 choices[0].message.content —— 协议不匹配或模型拒绝回答',
+      message: mainI18n.t('mainAdapters.openaiCompatible.badResponse'),
       kind: 'needs_input',
       code: 'badResponse',
     })
@@ -99,7 +103,7 @@ export function createOpenAiCompatibleLlm(
       return JSON.parse(text) as unknown
     } catch {
       throw new AdapterError({
-        message: `响应不是 JSON：${text.slice(0, 200)}`,
+        message: mainI18n.t('mainAdapters.openaiCompatible.badJson', { body: text.slice(0, 200) }),
         kind: 'needs_input',
         code: 'badJson',
         status: res.status,
@@ -113,7 +117,10 @@ export function createOpenAiCompatibleLlm(
     async chat(model: ModelConfig, req: ChatRequest): Promise<ChatResult> {
       if (model.kind !== 'llm') {
         throw new AdapterError({
-          message: `模型「${model.name}」不是 llm（kind=${model.kind}）`,
+          message: mainI18n.t('mainAdapters.openaiCompatible.wrongModelKind', {
+            name: model.name,
+            kind: model.kind,
+          }),
           kind: 'needs_input',
           code: 'wrongModelKind',
         })

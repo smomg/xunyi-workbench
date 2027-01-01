@@ -10,6 +10,7 @@
  */
 
 import type { DocImportMode } from '@shared/ipc-contract'
+import mainI18n from '../i18n.ts'
 
 /** 内核里沿用短名；与共享契约的 DocImportMode 是同一类型 */
 export type ImportMode = DocImportMode
@@ -50,18 +51,25 @@ export function resolveImportMode(sources: readonly ImportModeSource[]): ImportM
     if (!raw) continue
     const mode = parseImportMode(raw)
     if (!mode) {
-      const where = source.fileName ? `文件「${source.fileName}」的 ` : ''
+      const where = source.fileName
+        ? mainI18n.t('mainDocs.importMode.filePrefix', { fileName: source.fileName })
+        : ''
       return {
         ok: false,
-        reason: `${where}operation 非法：${raw}（只支持 full / incremental）`,
+        reason: mainI18n.t('mainDocs.importMode.invalidOperation', { where, raw }),
       }
     }
     declared.push({ value: mode, fileName: source.fileName })
   }
   const values = new Set(declared.map((d) => d.value))
   if (values.size > 1) {
-    const detail = declared.map((d) => `${d.fileName ?? '未命名文件'}=${d.value}`).join('、')
-    return { ok: false, reason: `多个文件的 operation 不一致：${detail}（请统一为一种导入模式）` }
+    const detail = declared
+      .map((d) => `${d.fileName ?? mainI18n.t('mainDocs.importMode.unnamedFile')}=${d.value}`)
+      .join(mainI18n.t('mainDocs.common.listSeparator'))
+    return {
+      ok: false,
+      reason: mainI18n.t('mainDocs.importMode.modeConflict', { detail }),
+    }
   }
   return { ok: true, mode: declared[0]?.value ?? DEFAULT_IMPORT_MODE }
 }

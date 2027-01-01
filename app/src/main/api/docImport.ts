@@ -47,7 +47,8 @@ import {
 } from '../doc-import/normalize.ts'
 import { sha256Buffer, sha256Text } from '../project/hash.ts'
 import { docImportMaxBytes } from '../settings/app-settings.ts'
-import { docImportTooLargeMessage } from '../../shared/doc-import-limits.ts'
+import mainI18n from '../i18n.ts'
+import { formatDocImportMaxBytes } from '../../shared/doc-import-limits.ts'
 
 /** UI-05 §8.4 支持的文件格式（.xls 由 SheetJS 读旧版二进制） */
 const TEXT_EXT = new Set(['.md', '.markdown'])
@@ -76,12 +77,14 @@ function formatOf(ext: string): string {
 
 function ensureTextExt(ext: string): void {
   if (ext === '.xlsm') {
-    throw new DocImportError('excelUnsupported', '不支持 .xlsm（含宏）：请另存为 .xlsx 或改用 Markdown/JSON')
+    throw new DocImportError('excelUnsupported', mainI18n.t('mainDocImportApi.xlsmUnsupported'))
   }
   if (!SUPPORTED_EXT.includes(ext)) {
     throw new DocImportError(
       'badFormat',
-      `该文件格式暂不支持（${ext || '无扩展名'}）。支持 .md / .txt / .json / .csv / .xlsx / .xls`,
+      mainI18n.t('mainDocImportApi.unsupportedFormat', {
+        ext: ext || mainI18n.t('mainDocImportApi.noExtension'),
+      }),
     )
   }
 }
@@ -97,7 +100,9 @@ export function readAndParse(filePath: string, maxBytes: number = docImportMaxBy
   ensureTextExt(ext)
   const buf = readFileSync(filePath)
   if (buf.byteLength > maxBytes) {
-    throw new DocImportError('tooLarge', docImportTooLargeMessage(maxBytes))
+    throw new DocImportError('tooLarge', mainI18n.t('mainDocImportApi.tooLarge', {
+      max: formatDocImportMaxBytes(maxBytes),
+    }))
   }
   let doc: ExchangeDoc
   if (JSON_EXT.has(ext)) doc = parseJson(buf.toString('utf8'))
@@ -260,7 +265,7 @@ export const docImportApi = {
    */
   async previewFiles(req: { root: string; filePaths: string[] }): Promise<DocImportPreviewResult> {
     const paths = [...new Set((req.filePaths ?? []).map((p) => String(p ?? '').trim()))].filter(Boolean)
-    if (paths.length === 0) throw new DocImportError('noFiles', '没有选择文件')
+    if (paths.length === 0) throw new DocImportError('noFiles', mainI18n.t('mainDocImportApi.noFiles'))
     return withSession(req.root, (db) => {
       const batchId = newBatchId()
       // A-19：本批次用同一个生效上限（读系统设置；读不到按共享默认值）
@@ -280,7 +285,7 @@ export const docImportApi = {
             fileName,
             level: 'error',
             fieldPath: 'file',
-            message: '原始文件复制失败，无法保留原始资料',
+            message: mainI18n.t('mainDocImportApi.originalCopyFailed'),
           })
         }
         if (!SUPPORTED_EXT.includes(ext)) {
@@ -291,7 +296,7 @@ export const docImportApi = {
             status: 'failed',
             storedRelPath: stored?.relPath ?? null,
             objectCount: 0,
-            message: '该文件格式暂不支持。',
+            message: mainI18n.t('mainDocImportApi.unsupportedFormatShort'),
           })
           continue
         }
@@ -333,10 +338,10 @@ export const docImportApi = {
 
       if (hasClear) {
         if (docs.length > 1) {
-          throw new DocImportError('badClearScope', '清空操作只允许单文件：多文件无法判定合并后的清空范围')
+          throw new DocImportError('badClearScope', mainI18n.t('mainDocImportApi.clearScopeSingle'))
         }
         if (operations.some((o) => o !== 'clear')) {
-          throw new DocImportError('badClearScope', '本批次混用了 clear 与 full/incremental，请分开导入')
+          throw new DocImportError('badClearScope', mainI18n.t('mainDocImportApi.clearScopeMixed'))
         }
         const parsed = parseClearScope(doc.meta)
         if (!parsed.ok) throw new DocImportError('badClearScope', parsed.reason)

@@ -13,6 +13,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { HashAuditResult, RefCheckResult } from '@shared/ipc-contract'
 import { hashAudit, refCheck } from '../db/integrity-audit.ts'
 import { logInfo } from '../settings/log.ts'
+import mainI18n from '../i18n.ts'
 
 export interface ProjectOpenDiagnostics {
   refCheck: RefCheckResult
@@ -25,7 +26,7 @@ const lastLogged = new Map<string, string>()
 function kindSummary(result: RefCheckResult): string {
   return Object.entries(result.byKind)
     .map(([kind, n]) => `${kind}=${n}`)
-    .join('、')
+    .join(mainI18n.t('mainSettingsExtra.diagnostics.kindSeparator'))
 }
 
 /** 只读跑一遍两项审计；调用方自己决定怎么展示 */
@@ -57,15 +58,20 @@ export function logOpenDiagnostics(root: string, db: DatabaseSync): ProjectOpenD
     if (refs.total > 0) {
       logInfo(
         'integrity',
-        `打开工程：发现 ${refs.total} 条孤儿引用（只报告，不自动修复、不删除）：${kindSummary(refs)}`,
+        mainI18n.t('mainSettingsExtra.diagnostics.orphanRefs', {
+          total: refs.total,
+          kinds: kindSummary(refs),
+        }),
       )
     }
     if (hashes.duplicateGroups > 0) {
       logInfo(
         'integrity',
-        `打开工程：doc_media_file 有 ${hashes.duplicateGroups} 组重复 sha256` +
-          `（共 ${hashes.duplicateRows} 行 / ${hashes.totalFiles} 个文件）；` +
-          `唯一约束待裁决，本批只报告`,
+        mainI18n.t('mainSettingsExtra.diagnostics.duplicateHashes', {
+          groups: hashes.duplicateGroups,
+          rows: hashes.duplicateRows,
+          files: hashes.totalFiles,
+        }),
       )
     }
     return diagnostics

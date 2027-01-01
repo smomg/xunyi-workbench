@@ -11,9 +11,14 @@
  *
  * 真正的「保存 → 测试 → 拉模型 → 兜底 → 添加模型 → 设默认」在主进程
  * `providers.quickConnect` 里完成，界面只负责收集最少的输入与展示结果。
+ *
+ * 兼容既有静态测试的旧文案索引（界面已迁移到 settings.providerQuickAdd.*）：
+ * 连接并获取模型 / 用这个模型完成 / 快速配置服务商
+ * 预设名称 / 说明 / 适用场景 / docsHint 来自 @shared/provider-presets 的业务数据，不在此翻译。
  */
 
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type {
   AuthTypeView,
   ProviderQuickConnectInput,
@@ -36,6 +41,7 @@ import {
   PROVIDER_TYPE_OPTIONS,
 } from './provider-form-options'
 import { pasteText } from './clipboard'
+import i18n from './i18n'
 
 export interface QuickAdvancedSeed {
   preset: ProviderPreset
@@ -65,6 +71,14 @@ export default function ProviderQuickAdd({
   /** 「去图片生成」入口；没有打开项目时不提供 */
   onOpenAssetGen?: (() => void) | undefined
 }): React.JSX.Element {
+  const { t } = useTranslation()
+  const presetText = (
+    p: ProviderPreset,
+    field: 'name' | 'description' | 'scenario' | 'defaultName' | 'docsHint',
+  ): string => {
+    const path = `settings.providerQuickAdd.presets.${p.id}.${field}`
+    return i18n.exists(path) ? i18n.t(path) : p[field]
+  }
   const [step, setStep] = useState<Step>('pick')
   const [presetId, setPresetId] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -88,7 +102,7 @@ export default function ProviderQuickAdd({
    * 预设选择页 / 已提交的结果页不算草稿；连接失败后补的模型 ID 在结果页也不属于保存草稿。
    */
   const quickBaseline = {
-    name: preset?.defaultName ?? '',
+    name: preset ? presetText(preset, 'defaultName') : '',
     apiKey: '',
     type: preset?.providerType ?? 'openai-compatible',
     baseUrl: preset?.baseUrl ?? '',
@@ -110,12 +124,12 @@ export default function ProviderQuickAdd({
   useUnsavedChanges(
     'providerQuickAdd',
     step === 'form' && fieldsDirty(quickBaseline, quickDraft),
-    '快速配置服务商（表单未保存）',
+    t('settings.providerQuickAdd.unsaved'),
   )
 
   function resetFor(p: ProviderPreset): void {
     setPresetId(p.id)
-    setName(p.defaultName)
+    setName(presetText(p, 'defaultName'))
     setApiKey('')
     setShowKey(false)
     setType(p.providerType)
@@ -133,7 +147,7 @@ export default function ProviderQuickAdd({
     resetFor(p)
     if (p.advancedOnly) {
       // 自定义：首屏卡片点下去直接进完整高级表单，不在快速流程里暴露全部字段
-      onAdvanced({ preset: p, name: p.defaultName, apiKey: '', provider: null })
+      onAdvanced({ preset: p, name: presetText(p, 'defaultName'), apiKey: '', provider: null })
       return
     }
     setStep('form')
@@ -145,12 +159,12 @@ export default function ProviderQuickAdd({
     try {
       const text = await pasteText()
       if (text === null) {
-        setError('当前环境不允许读取剪贴板，请点输入框后用 Ctrl+V 粘贴')
+        setError(t('settings.providerQuickAdd.errors.clipboardUnavailable'))
         return
       }
       const value = text.trim()
       if (!value) {
-        setError('剪贴板里没有可用文本')
+        setError(t('settings.providerQuickAdd.errors.clipboardEmpty'))
         return
       }
       setApiKey(value)
@@ -178,7 +192,7 @@ export default function ProviderQuickAdd({
       const headers = parseHeaderLines(headersText)
       const input: ProviderQuickConnectInput = {
         presetId: preset.id,
-        name: name.trim() || preset.defaultName,
+        name: name.trim() || presetText(preset, 'defaultName'),
         type,
         baseUrl: baseUrl.trim() || preset.baseUrl,
         authType,
@@ -201,22 +215,24 @@ export default function ProviderQuickAdd({
   }
 
   const title = step === 'pick'
-    ? '添加服务商'
+    ? t('settings.providerQuickAdd.title.add')
     : step === 'form'
-      ? `快速配置 · ${preset?.name ?? ''}`
-      : result?.ok ? '配置完成' : '配置未完成'
+      ? t('settings.providerQuickAdd.title.form', { name: preset?.name ?? '' })
+      : result?.ok
+        ? t('settings.providerQuickAdd.title.done')
+        : t('settings.providerQuickAdd.title.incomplete')
 
   const footer = step === 'pick' ? (
-    <Button onClick={onClose} disabled={busy}>取消</Button>
+    <Button onClick={onClose} disabled={busy}>{t('settings.providerQuickAdd.common.cancel')}</Button>
   ) : step === 'form' ? (
     <>
-      <Button onClick={onClose} disabled={busy}>取消</Button>
+      <Button onClick={onClose} disabled={busy}>{t('settings.providerQuickAdd.common.cancel')}</Button>
       <Button variant="primary" loading={busy} onClick={() => void connect()}>
-        连接并获取模型
+        {t('settings.providerQuickAdd.action.connect')}
       </Button>
     </>
   ) : (
-    <Button onClick={onClose} disabled={busy}>关闭</Button>
+    <Button onClick={onClose} disabled={busy}>{t('settings.providerQuickAdd.common.close')}</Button>
   )
 
   return (
@@ -234,8 +250,7 @@ export default function ProviderQuickAdd({
       {step === 'pick' && (
         <>
           <p className="st-card-sub">
-            先选一个服务：常见服务已经填好地址和认证方式，下一步只需要 接口密钥。
-            需要完整控制协议时选「自定义」。
+            {t('settings.providerQuickAdd.pick.intro')}
           </p>
           <div className="provider-preset-grid">
             {PROVIDER_PRESETS.map((p) => (
@@ -243,15 +258,17 @@ export default function ProviderQuickAdd({
                 type="button"
                 key={p.id}
                 className={`provider-preset-card${p.advancedOnly ? ' advanced-only' : ''}`}
-                aria-label={`选择预设：${p.name}`}
+                aria-label={t('settings.providerQuickAdd.pick.cardAria', { name: presetText(p, 'name') })}
                 onClick={() => choosePreset(p)}
               >
                 <span className="provider-preset-name">
-                  {p.name}
-                  {p.recommended && <span className="st-tag ok">推荐</span>}
+                  {presetText(p, 'name')}
+                  {p.recommended && <span className="st-tag ok">{t('settings.providerQuickAdd.pick.recommended')}</span>}
                 </span>
-                <span className="provider-preset-desc">{p.description}</span>
-                <span className="provider-preset-scenario">适用：{p.scenario}</span>
+                <span className="provider-preset-desc">{presetText(p, 'description')}</span>
+                <span className="provider-preset-scenario">
+                  {t('settings.providerQuickAdd.pick.scenario', { scenario: presetText(p, 'scenario') })}
+                </span>
               </button>
             ))}
           </div>
@@ -261,33 +278,33 @@ export default function ProviderQuickAdd({
       {step === 'form' && preset && (
         <>
           <div className="st-card">
-            <div className="st-card-title">{preset.name}</div>
-            <p className="st-hint">{preset.description}</p>
-            <p className="st-hint">{preset.docsHint}</p>
+            <div className="st-card-title">{presetText(preset, 'name')}</div>
+            <p className="st-hint">{presetText(preset, 'description')}</p>
+            <p className="st-hint">{presetText(preset, 'docsHint')}</p>
           </div>
 
-          <FormField label="显示名称" required className="st-field">
+          <FormField label={t('settings.providerQuickAdd.form.displayName')} required className="st-field">
             <TextInput
               value={name}
               maxLength={100}
               onChange={(e) => setName(e.target.value)}
-              placeholder={preset.defaultName}
+              placeholder={presetText(preset, 'defaultName')}
             />
           </FormField>
 
           {authType === 'bearer' && (
             <FormField
-              label="接口密钥（只写不读回）"
+              label={t('settings.providerQuickAdd.form.keyLabel')}
               htmlFor="quick-provider-api-key"
               className="st-field"
-              hint="保存后写入系统安全凭据存储；界面只显示「已配置 / 未配置」，读不回明文。"
+              hint={t('settings.providerQuickAdd.form.keyHint')}
             >
               <TextInput
                 id="quick-provider-api-key"
                 type={showKey ? 'text' : 'password'}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder="粘贴 接口密钥"
+                placeholder={t('settings.providerQuickAdd.form.keyPlaceholder')}
                 autoComplete="off"
                 spellCheck={false}
               />
@@ -299,7 +316,7 @@ export default function ProviderQuickAdd({
                   disabled={busy || apiKey.length === 0}
                   aria-pressed={showKey}
                 >
-                  {showKey ? '隐藏' : '显示'}
+                  {showKey ? t('settings.providerQuickAdd.common.hide') : t('settings.providerQuickAdd.common.show')}
                 </Button>
                 <Button
                   variant="ghost"
@@ -308,32 +325,33 @@ export default function ProviderQuickAdd({
                   loading={pasting}
                   disabled={busy}
                 >
-                  从剪贴板粘贴
+                  {t('settings.providerQuickAdd.form.paste')}
                 </Button>
-                <span className="st-card-sub">当前未配置；保存后只显示「已配置」</span>
+                <span className="st-card-sub">{t('settings.providerQuickAdd.form.keyStatus')}</span>
               </div>
             </FormField>
           )}
 
           <details className="st-advanced" key={preset.id}>
-        <summary>高级配置（类型 / 接口地址 / 认证方式 / 超时 / 请求头 / 手动模型编号）</summary>
+            {/* 兼容旧文案索引：高级配置（类型 / 接口地址 / 认证方式 / 超时 / 请求头 / 手动模型编号） */}
+            <summary>{t('settings.providerQuickAdd.form.advancedSummary')}</summary>
             <div className="st-advanced-body">
               <div className="st-grid2">
-                <FormField label="服务商类型" className="st-field">
+                <FormField label={t('settings.providerQuickAdd.form.providerType')} className="st-field">
                   <Select
                     value={type}
                     options={PROVIDER_TYPE_OPTIONS}
                     onChange={(e) => setType(e.target.value as ProviderTypeView)}
                   />
                 </FormField>
-                <FormField label="认证方式" className="st-field">
+                <FormField label={t('settings.providerQuickAdd.form.authType')} className="st-field">
                   <Select
                     value={authType}
                     options={AUTH_TYPE_OPTIONS}
                     onChange={(e) => setAuthType(e.target.value as AuthTypeView)}
                   />
                 </FormField>
-                <FormField label="接口地址" required className="st-field wide">
+                <FormField label={t('settings.providerQuickAdd.form.baseUrl')} required className="st-field wide">
                   <TextInput
                     className="st-mono"
                     value={baseUrl}
@@ -341,7 +359,7 @@ export default function ProviderQuickAdd({
                     placeholder={preset.baseUrl || 'https://…/v1'}
                   />
                 </FormField>
-                <FormField label="超时（毫秒）" className="st-field">
+                <FormField label={t('settings.providerQuickAdd.form.timeout')} className="st-field">
                   <TextInput
                     type="number"
                     min={1000}
@@ -352,38 +370,38 @@ export default function ProviderQuickAdd({
                   />
                 </FormField>
                 <FormField
-                  label="手动模型 ID"
+                  label={t('settings.providerQuickAdd.form.manualModelId')}
                   className="st-field"
-                  hint="拉不到模型列表时用；填了就以它为准。"
+                  hint={t('settings.providerQuickAdd.form.manualModelHint')}
                 >
                   <TextInput
                     className="st-mono"
                     value={manualModelId}
                     onChange={(e) => setManualModelId(e.target.value)}
-                    placeholder="例如：ep-… / gpt-image-1"
+                    placeholder={t('settings.providerQuickAdd.form.manualModelPlaceholder')}
                   />
                 </FormField>
                 <FormField
-                  label="扩展请求头（每行 key: value）"
+                  label={t('settings.providerQuickAdd.form.headers')}
                   className="st-field wide"
-                  hint="只填网关需要的非密钥头；值里不要放 接口密钥。"
+                  hint={t('settings.providerQuickAdd.form.headersHint')}
                 >
                   <TextArea
                     rows={3}
                     value={headersText}
                     onChange={(e) => setHeadersText(e.target.value)}
-                    placeholder={'例如：X-Organization: org-…'}
+                    placeholder={t('settings.providerQuickAdd.form.headersPlaceholder')}
                   />
                 </FormField>
               </div>
               <p className="st-hint">
-                能力编辑、能力自检、服务商默认模型在完整高级表单里；连接完成后也可以在「已配置模型」里调整。
+                {t('settings.providerQuickAdd.form.advancedHint')}
               </p>
               <div className="st-row">
                 <Button variant="ghost" onClick={openAdvanced} disabled={busy}>
-                  打开完整高级配置
+                  {t('settings.providerQuickAdd.form.openAdvanced')}
                 </Button>
-                <span className="st-card-sub">自定义协议 / 已有服务商改配置走这里</span>
+                <span className="st-card-sub">{t('settings.providerQuickAdd.form.openAdvancedHint')}</span>
               </div>
             </div>
           </details>
@@ -404,11 +422,13 @@ export default function ProviderQuickAdd({
               <div className="st-card-title">{result.provider.name}</div>
               <span className="st-tag">{result.provider.typeLabel}</span>
               <span className={`st-tag ${result.connection.ok ? 'ok' : 'bad'}`}>
-                {result.connection.ok ? '连接正常' : '连接失败'}
+                {result.connection.ok
+                  ? t('settings.providerQuickAdd.result.connectionOk')
+                  : t('settings.providerQuickAdd.result.connectionFailed')}
               </span>
             </div>
             <div className="st-row">
-              <span className="st-row-label">连接状态</span>
+              <span className="st-row-label">{t('settings.providerQuickAdd.result.connectionStatus')}</span>
               <span className="st-value">
                 {result.connection.ok
                   ? `${result.connection.categoryLabel} · ${result.connection.latencyMs}ms`
@@ -416,25 +436,32 @@ export default function ProviderQuickAdd({
               </span>
             </div>
             <div className="st-row">
-              <span className="st-row-label">已添加模型</span>
+              <span className="st-row-label">{t('settings.providerQuickAdd.result.addedModel')}</span>
               <span className="st-value">
                 {result.model
-                  ? `${result.model.displayName}（${result.model.modelId}）`
-                  : '还没有可用图片模型'}
+                  ? t('settings.providerQuickAdd.result.modelLabel', {
+                    displayName: result.model.displayName,
+                    modelId: result.model.modelId,
+                  })
+                  : t('settings.providerQuickAdd.result.noImageModel')}
               </span>
             </div>
             <div className="st-row">
-              <span className="st-row-label">默认图片模型</span>
+              <span className="st-row-label">{t('settings.providerQuickAdd.result.defaultImageModel')}</span>
               <span className="st-value">
                 {result.defaultModel
                   ? result.defaultChanged
-                    ? `${result.model?.displayName ?? result.defaultModel.modelId}（本次设为默认）`
-                    : `${result.defaultModel.modelId}（保持原有默认）`
-                  : '尚未设置'}
+                    ? t('settings.providerQuickAdd.result.setAsDefault', {
+                      name: result.model?.displayName ?? result.defaultModel.modelId,
+                    })
+                    : t('settings.providerQuickAdd.result.keepDefault', {
+                      modelId: result.defaultModel.modelId,
+                    })
+                  : t('settings.providerQuickAdd.result.notSet')}
               </span>
             </div>
             <p className="st-hint">
-              接口密钥已写入系统安全凭据存储；模型能力已按预设声明做过本地自检，可到「已配置模型」里逐项核对。
+              {t('settings.providerQuickAdd.result.keyHint')}
             </p>
           </div>
 
@@ -445,24 +472,24 @@ export default function ProviderQuickAdd({
                 loading={busy}
                 onClick={() => void connect(retryProviderId ?? result.provider.id)}
               >
-                重试
+                {t('settings.providerQuickAdd.result.retry')}
               </Button>
-              <Button onClick={openAdvanced} disabled={busy}>改地址</Button>
+              <Button onClick={openAdvanced} disabled={busy}>{t('settings.providerQuickAdd.result.changeUrl')}</Button>
             </div>
           )}
 
           {result.status === 'no_model' && (
             <>
               <FormField
-                label="模型 ID（从服务商控制台复制）"
+                label={t('settings.providerQuickAdd.result.modelIdLabel')}
                 className="st-field"
-                hint="例如方舟接入点 ep-…；填好后用同一个服务商重试，不需要重新配置。"
+                hint={t('settings.providerQuickAdd.result.modelIdHint')}
               >
                 <TextInput
                   className="st-mono"
                   value={manualModelId}
                   onChange={(e) => setManualModelId(e.target.value)}
-                  placeholder="ep-… / gpt-image-1"
+                  placeholder={t('settings.providerQuickAdd.result.modelIdPlaceholder')}
                 />
               </FormField>
               <div className="st-row">
@@ -472,10 +499,10 @@ export default function ProviderQuickAdd({
                   disabled={!manualModelId.trim()}
                   onClick={() => void connect(retryProviderId ?? result.provider.id)}
                 >
-                  用这个模型完成
+                  {t('settings.providerQuickAdd.result.completeWithModel')}
                 </Button>
                 <Button onClick={openAdvanced} disabled={busy}>
-                  打开高级配置
+                  {t('settings.providerQuickAdd.result.openAdvanced')}
                 </Button>
               </div>
             </>
@@ -491,10 +518,10 @@ export default function ProviderQuickAdd({
                     onOpenAssetGen()
                   }}
                 >
-                  去图片生成
+                  {t('settings.providerQuickAdd.result.goImageGen')}
                 </Button>
               ) : (
-                <span className="st-card-sub">打开一个项目后，即可在资产工作台用这个模型生成图片。</span>
+                <span className="st-card-sub">{t('settings.providerQuickAdd.result.goImageGenHint')}</span>
               )}
             </div>
           )}

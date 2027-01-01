@@ -807,20 +807,37 @@ try {
   const panelSrc = readFileSync(join(APP, 'src/renderer/src/AssetPanel.tsx'), 'utf8')
   const genSrc = readFileSync(join(APP, 'src/renderer/src/AssetGenPage.tsx'), 'utf8')
   const contractSrc = readFileSync(join(APP, 'src/shared/ipc-contract.ts'), 'utf8')
-  ok(/activeDetail\?\.references \?\? \[\]/.test(panelSrc) && panelSrc.includes('引用资产'),
+  /** 产品中文文案已迁入语言包；源码只检查 i18n key，中文值单独核对。 */
+  const zhCN = JSON.parse(readFileSync(join(APP, 'src/shared/i18n/locales/zh-CN.json'), 'utf8'))
+  const tr = (key) => key.split('.').reduce((obj, part) => (obj == null ? undefined : obj[part]), zhCN)
+  ok(/activeDetail\?\.references \?\? \[\]/.test(panelSrc)
+    && panelSrc.includes("t('assets.references.heading'")
+    && String(tr('assets.references.heading')).includes('引用资产'),
     '道具详情用 activeDetail.references 展示「引用资产」')
-  ok(panelSrc.includes('未引用角色') && /activeDetail\?\.referencedBy \?\? \[\]/.test(panelSrc) &&
-    panelSrc.includes('被引用'),
+  ok(panelSrc.includes("t('assets.references.empty')") && tr('assets.references.empty') === '未引用角色'
+    && /activeDetail\?\.referencedBy \?\? \[\]/.test(panelSrc)
+    && panelSrc.includes("t('assets.referencedBy.heading'")
+    && String(tr('assets.referencedBy.heading')).startsWith('被引用'),
   '无引用显示「未引用角色」；角色详情展示「被引用」')
   ok(/asset\.upsertReference/.test(panelSrc) && /asset\.removeReference/.test(panelSrc),
     '资产页提供修改 / 删除引用（走 window.api）')
-  ok(panelSrc.includes('目标角色') && panelSrc.includes('引用理由') &&
-    panelSrc.includes('face') && panelSrc.includes('body'),
+  ok(panelSrc.includes("t('assets.references.editor.target')")
+    && panelSrc.includes("t('assets.references.editor.reason')")
+    && tr('assets.references.editor.target') === '目标角色'
+    && tr('assets.references.editor.reason') === '引用理由'
+    && panelSrc.includes('<option value="face">')
+    && panelSrc.includes('<option value="body">'),
   '引用编辑表单有角色选择 + face/body + 理由')
-  ok(/detail\?\.references/.test(genSrc) && genSrc.includes('手动参考') &&
-    genSrc.includes('自动引用') && genSrc.includes('本次将发送'),
+  ok(/detail\?\.references/.test(genSrc)
+    && genSrc.includes("t('assetGen.right.manualRefsPrefix')")
+    && genSrc.includes("t('assetGen.right.autoRefsPrefix')")
+    && genSrc.includes("t('assetGen.right.sendPrefix')")
+    && String(tr('assetGen.right.manualRefsPrefix')).includes('手动参考')
+    && String(tr('assetGen.right.autoRefsPrefix')).includes('自动引用')
+    && String(tr('assetGen.right.sendPrefix')).includes('本次将发送'),
   '生图页显示手动参考 N / 自动引用 M / 本次将发送张数')
-    ok(genSrc.includes('角色还没有可用已采用图，生成会失败'),
+    ok(genSrc.includes("t('assetGen.right.autoRefNoAdopted')")
+      && String(tr('assetGen.right.autoRefNoAdopted')).includes('角色还没有可用已采用图，生成会失败'),
     '自动引用为空但有 relation → 提示缺图会报错（与 assetReferenceMissing 一致）')
   ok(/references: AssetReferenceView\[\]/.test(contractSrc) &&
     /referencedBy: AssetReferenceView\[\]/.test(contractSrc),

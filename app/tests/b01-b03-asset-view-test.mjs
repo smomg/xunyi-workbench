@@ -168,12 +168,18 @@ try {
   const assetPanelSrc = read('src/renderer/src/AssetPanel.tsx')
   const genPageSrc = read('src/renderer/src/AssetGenPage.tsx')
   const contractSrc = read('src/shared/ipc-contract.ts')
-  ok(/asset-view-tabs/.test(assetPanelSrc) && /viewKindLabel/.test(assetPanelSrc),
+  /** 产品中文文案已迁入语言包；源码只检查 i18n key，中文值单独核对。 */
+  const zhCN = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
+  const tr = (key) => key.split('.').reduce((obj, part) => (obj == null ? undefined : obj[part]), zhCN)
+  ok(/asset-view-tabs/.test(assetPanelSrc) && /viewKindText\(/.test(assetPanelSrc)
+    && /assets\.viewKinds\.\$\{raw\}/.test(assetPanelSrc),
     'UI-06 中栏有视图切换标签')
   ok(/viewKind: importViewKind/.test(assetPanelSrc), 'UI-06 导入图片带 viewKind')
   ok(/initialViewKind:/.test(assetPanelSrc) && /initialViewKind\?: string/.test(genPageSrc),
     'UI-06 → UI-07 带目标视图')
-  ok(/目标视图（用途）/.test(genPageSrc) && /viewKind, setViewKind/.test(genPageSrc),
+  ok(genPageSrc.includes("t('assetGen.right.targetView')")
+    && tr('assetGen.right.targetView') === '目标视图（用途）'
+    && /viewKind, setViewKind/.test(genPageSrc),
     'UI-07 可选择目标视图')
   ok((genPageSrc.match(/viewKind \? \{ viewKind \}/g) ?? []).length >= 3,
     'UI-07 生成与保存结果都写 viewKind',

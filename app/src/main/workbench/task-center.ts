@@ -42,7 +42,7 @@ import type {
   TaskCenterSummary,
   TaskCenterVideoContextResult,
 } from '@shared/ipc-contract'
-import { FILE_STATUS_LABEL, JOB_STATUS_LABEL } from '../../shared/status.ts'
+import { FILE_STATUS_LABEL } from '../../shared/status.ts'
 import { FILES } from '../project/layout.ts'
 import { getAppState, listProjects, setAppState } from '../registry/store.ts'
 import {
@@ -68,6 +68,7 @@ import {
   type TaskSnapshotDraft,
   type TaskSnapshotStore,
 } from './task-snapshot.ts'
+import mainI18n from '../i18n.ts'
 
 /** 任务中心自己的错误类型（code 与消息一起给界面） */
 export class TaskCenterError extends Error {
@@ -212,11 +213,17 @@ export function scrubSensitive(text: string | null | undefined): string | null {
 }
 
 function statusLabelOf(status: JobStatus): string {
-  return JOB_STATUS_LABEL[status] ?? String(status)
+  const key = `mainWorkbenchCore.jobStatus.${status}`
+  return mainI18n.exists(key) ? (mainI18n.t(key as never) as string) : String(status)
 }
 
 function fileStatusOf(raw: string): FileStatus {
   return Object.prototype.hasOwnProperty.call(FILE_STATUS_LABEL, raw) ? (raw as FileStatus) : 'not_downloaded'
+}
+
+function fileStatusLabelOf(status: FileStatus): string {
+  const key = `mainWorkbenchCore.fileStatus.${status}`
+  return mainI18n.exists(key) ? (mainI18n.t(key as never) as string) : status
 }
 
 function providerNameOf(providerId: string): string {
@@ -280,13 +287,27 @@ function openProjectReadOnly(path: string): DatabaseSync | null {
 function loadProject(path: string, name: string): ProjectBundle {
   try {
     if (!path || !existsSync(path) || !statSync(path).isDirectory()) {
-      return emptyBundle(path, name || basename(path), '目录不存在或不是目录')
+      return emptyBundle(
+        path,
+        name || basename(path),
+        mainI18n.t('mainWorkbenchCore.taskCenter.loadErrorDirMissing'),
+      )
     }
   } catch {
-    return emptyBundle(path, name || basename(path), '目录不可访问')
+    return emptyBundle(
+      path,
+      name || basename(path),
+      mainI18n.t('mainWorkbenchCore.taskCenter.loadErrorDirInaccessible'),
+    )
   }
   const db = openProjectReadOnly(path)
-  if (!db) return emptyBundle(path, name || basename(path), 'project.db 打不开')
+  if (!db) {
+    return emptyBundle(
+      path,
+      name || basename(path),
+      mainI18n.t('mainWorkbenchCore.taskCenter.loadErrorDbCannotOpen'),
+    )
+  }
 
   try {
     let valid = false
@@ -379,7 +400,9 @@ function loadProject(path: string, name: string): ProjectBundle {
       name: name || projectName || basename(path),
       valid,
       readable: true,
-      error: valid ? null : 'project 主表缺失（工程可能已损坏）',
+      error: valid
+        ? null
+        : mainI18n.t('mainWorkbenchCore.taskCenter.loadErrorProjectTableMissing'),
       jobs,
       results,
       shots,
@@ -469,7 +492,7 @@ function contentOf(bundle: ProjectBundle, raw: RawJob, request: Record<string, u
   } else if (shot) {
     summary = shot
   }
-  if (!summary) summary = '未关联资产 / 镜头'
+  if (!summary) summary = mainI18n.t('mainWorkbenchCore.taskCenter.unlinked')
 
   return {
     assetType,
@@ -497,17 +520,24 @@ function summarizeFiles(rows: RawResult[]): FileAggregate {
     counts.set(s, (counts.get(s) ?? 0) + 1)
   }
   const parts: string[] = []
-  const labels: [FileStatus, string][] = [
-    ['downloaded', '已下载'],
-    ['downloading', '下载中'],
-    ['not_downloaded', '未下载'],
-    ['download_failed', '下载失败'],
-    ['file_missing', '文件缺失'],
-    ['file_invalid', '文件异常'],
+  const labels: FileStatus[] = [
+    'downloaded',
+    'downloading',
+    'not_downloaded',
+    'download_failed',
+    'file_missing',
+    'file_invalid',
   ]
-  for (const [key, label] of labels) {
+  for (const key of labels) {
     const n = counts.get(key) ?? 0
-    if (n > 0) parts.push(key === 'downloaded' ? `已下载 ${n}` : `${label} ${n}`)
+    if (n > 0) {
+      parts.push(key === 'downloaded'
+        ? mainI18n.t('mainWorkbenchCore.taskCenter.fileSummary.downloadedCount', { count: n })
+        : mainI18n.t('mainWorkbenchCore.taskCenter.fileSummary.count', {
+          label: fileStatusLabelOf(key),
+          count: n,
+        }))
+    }
   }
   // 行上只放一个「最需要处理」的状态；多结果明细在详情里看
   const priority: FileStatus[] = [
@@ -811,66 +841,133 @@ function inputParamsOf(kind: JobKind, request: Record<string, unknown> | null): 
   const r = request ?? {}
   const out: TaskCenterParam[] = []
   if (kind === 'video') {
-    out.push({ name: '镜头 ID', value: formatValue(r.shotBizId ?? r.assetBizId ?? '—') })
-    out.push({ name: '镜头图片版本 ID', value: formatValue(r.inputMediaVersionBizId) })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.shotId'),
+      value: formatValue(r.shotBizId ?? r.assetBizId ?? '—'),
+    })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.shotImageVersionId'),
+      value: formatValue(r.inputMediaVersionBizId),
+    })
     const snapshotShot = r.shot
     if (snapshotShot && typeof snapshotShot === 'object' && !Array.isArray(snapshotShot)) {
       const s = snapshotShot as Record<string, unknown>
-      out.push({ name: '镜头描述快照', value: formatValue(s.description) })
+      out.push({
+        name: mainI18n.t('mainWorkbenchCore.taskCenter.params.shotDescriptionSnapshot'),
+        value: formatValue(s.description),
+      })
     }
-    out.push({ name: '视频提示词', value: formatValue(r.prompt ?? r.userPrompt) })
-    out.push({ name: '额外参考图片版本 ID', value: formatValue(r.referenceImages) })
-    out.push({ name: '视频时长', value: formatValue(r.duration) })
-    out.push({ name: '视频比例', value: formatValue(r.aspectRatio) })
-    out.push({ name: '分辨率', value: formatValue(r.resolution) })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.videoPrompt'),
+      value: formatValue(r.prompt ?? r.userPrompt),
+    })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.extraReferenceImageVersionIds'),
+      value: formatValue(r.referenceImages),
+    })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.videoDuration'),
+      value: formatValue(r.duration),
+    })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.videoAspectRatio'),
+      value: formatValue(r.aspectRatio),
+    })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.resolution'),
+      value: formatValue(r.resolution),
+    })
   } else {
     // 镜头出图（B-03）：镜头 ID + 角色/场景/道具引用 + 各自实际使用的图片版本 + prompt/size/n
     const shotId = r.shotId ?? r.shotBizId ?? (r.assetType === 'shot' ? r.assetBizId : undefined)
     if (shotId !== undefined && shotId !== null) {
-      out.push({ name: '镜头 ID', value: formatValue(shotId) })
+      out.push({
+        name: mainI18n.t('mainWorkbenchCore.taskCenter.params.shotId'),
+        value: formatValue(shotId),
+      })
     }
-    out.push({ name: '资产 ID 或镜头 ID', value: formatValue(r.assetBizId ?? r.shotBizId) })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.assetOrShotId'),
+      value: formatValue(r.assetBizId ?? r.shotBizId),
+    })
     if (Array.isArray(r.characterAssetIds)) {
-      out.push({ name: '角色引用', value: formatValue(r.characterAssetIds) })
+      out.push({
+        name: mainI18n.t('mainWorkbenchCore.taskCenter.params.characterRefs'),
+        value: formatValue(r.characterAssetIds),
+      })
     }
     if (r.sceneAssetId !== undefined) {
-      out.push({ name: '场景引用', value: formatValue(r.sceneAssetId) })
+      out.push({
+        name: mainI18n.t('mainWorkbenchCore.taskCenter.params.sceneRef'),
+        value: formatValue(r.sceneAssetId),
+      })
     }
     if (Array.isArray(r.propAssetIds)) {
-      out.push({ name: '道具引用', value: formatValue(r.propAssetIds) })
+      out.push({
+        name: mainI18n.t('mainWorkbenchCore.taskCenter.params.propRefs'),
+        value: formatValue(r.propAssetIds),
+      })
     }
     if (Array.isArray(r.assetImageVersionIds)) {
-      out.push({ name: '资产图片版本 ID', value: formatValue(r.assetImageVersionIds) })
+      out.push({
+        name: mainI18n.t('mainWorkbenchCore.taskCenter.params.assetImageVersionIds'),
+        value: formatValue(r.assetImageVersionIds),
+      })
     }
     if (Array.isArray(r.assetRefs)) {
       out.push({
-        name: '资产引用详情',
+        name: mainI18n.t('mainWorkbenchCore.taskCenter.params.assetRefDetails'),
         value: r.assetRefs
           .map((raw) => {
             if (!raw || typeof raw !== 'object') return formatValue(raw)
             const ref = raw as Record<string, unknown>
             const version = ref.imageVersionBizId === null || ref.imageVersionBizId === undefined
-              ? '无图片版本'
+              ? mainI18n.t('mainWorkbenchCore.taskCenter.assetRef.noImageVersion')
               : String(ref.imageVersionBizId)
-            const tag = ref.usedDefault === true ? '（默认）' : '（已选）'
+            const tag = ref.usedDefault === true
+              ? mainI18n.t('mainWorkbenchCore.taskCenter.assetRef.defaultTag')
+              : mainI18n.t('mainWorkbenchCore.taskCenter.assetRef.selectedTag')
             return `${formatValue(ref.kind)} ${formatValue(ref.name)} ${formatValue(ref.assetBizId)} → ${version}${tag}`
           })
-          .join('；'),
+          .join(mainI18n.t('mainWorkbenchCore.taskCenter.assetRef.joiner')),
       })
     }
-    out.push({ name: '图片生成提示词', value: formatValue(r.prompt) })
-    out.push({ name: '图片尺寸', value: formatValue(r.size) })
-    out.push({ name: '参考图片版本 ID', value: formatValue(r.referenceImages) })
-    out.push({ name: '图片比例', value: formatValue(r.aspectRatio) })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.imagePrompt'),
+      value: formatValue(r.prompt),
+    })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.imageSize'),
+      value: formatValue(r.size),
+    })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.referenceImageVersionIds'),
+      value: formatValue(r.referenceImages),
+    })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.imageAspectRatio'),
+      value: formatValue(r.aspectRatio),
+    })
     // 问题 6：一条任务只请求 1 张；「生成数量」保留为用户这次选的总张数（历史标签不变）
-    out.push({ name: '生成数量', value: formatValue(r.requestedCount ?? r.n) })
-    out.push({ name: '本次任务数量', value: formatValue(r.n) })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.requestedCount'),
+      value: formatValue(r.requestedCount ?? r.n),
+    })
+    out.push({
+      name: mainI18n.t('mainWorkbenchCore.taskCenter.params.taskCount'),
+      value: formatValue(r.n),
+    })
     const batch = batchInfoOf(request)
     if (batch) {
       out.push({
-        name: '批次',
-        value: `${batch.groupId} · 第 ${batch.assetIndex}/${batch.assetCount} 个资产 · `
-          + `第 ${batch.index}/${batch.countPerAsset} 张`,
+        name: mainI18n.t('mainWorkbenchCore.taskCenter.params.batch'),
+        value: mainI18n.t('mainWorkbenchCore.taskCenter.params.batchValue', {
+          groupId: batch.groupId,
+          assetIndex: batch.assetIndex,
+          assetCount: batch.assetCount,
+          index: batch.index,
+          countPerAsset: batch.countPerAsset,
+        }),
       })
     }
   }
@@ -880,9 +977,9 @@ function inputParamsOf(kind: JobKind, request: Record<string, unknown> | null): 
 /** 实际提交给服务商的参数：请求快照里的全部条目（不含仅用于展示的输入字段） */
 function modelParamsOf(providerId: string, modelId: string, request: Record<string, unknown> | null): TaskCenterParam[] {
   const out: TaskCenterParam[] = [
-    { name: '服务商 ID', value: providerId },
-    { name: '模型 ID', value: modelId },
-    { name: '模型名称', value: modelId },
+    { name: mainI18n.t('mainWorkbenchCore.taskCenter.params.providerId'), value: providerId },
+    { name: mainI18n.t('mainWorkbenchCore.taskCenter.params.modelId'), value: modelId },
+    { name: mainI18n.t('mainWorkbenchCore.taskCenter.params.modelName'), value: modelId },
   ]
   const skip = new Set([
     'prompt', 'userPrompt', 'assetType', 'assetBizId', 'shot', 'snapshot',
@@ -910,7 +1007,7 @@ function resultRowOf(r: JobResultRow): TaskCenterResultRow {
     bizId: r.bizId,
     mediaType: r.mediaType,
     fileStatus: r.fileStatus,
-    fileStatusLabel: FILE_STATUS_LABEL[r.fileStatus] ?? r.fileStatus,
+    fileStatusLabel: fileStatusLabelOf(r.fileStatus),
     resultUrl: r.resultUrl,
     localPath: r.localPath,
     width: r.width,
@@ -935,7 +1032,7 @@ function cachedResultOf(r: RawResult): TaskCenterResultRow {
     bizId: String(r.biz_id),
     mediaType: r.media_type === 'video' ? 'video' : 'image',
     fileStatus: fileStatusOf(String(r.file_status ?? '')),
-    fileStatusLabel: FILE_STATUS_LABEL[fileStatusOf(String(r.file_status ?? ''))] ?? String(r.file_status ?? ''),
+    fileStatusLabel: fileStatusLabelOf(fileStatusOf(String(r.file_status ?? ''))),
     resultUrl: r.result_url,
     localPath: r.local_path,
     width: r.width === null ? null : Number(r.width),
@@ -975,8 +1072,8 @@ function cachedRowsOf(path: string): TaskCenterRow[] {
 export function getTaskCenterDetail(projectPath: string, jobBizId: string): TaskCenterDetail {
   const path = String(projectPath ?? '').trim()
   const bizId = String(jobBizId ?? '').trim()
-  if (!path) throw new TaskCenterError('badProject', 'projectPath 不能为空')
-  if (!bizId) throw new TaskCenterError('badJob', 'jobBizId 不能为空')
+  if (!path) throw new TaskCenterError('badProject', mainI18n.t('mainWorkbenchCore.taskCenter.badProject'))
+  if (!bizId) throw new TaskCenterError('badJob', mainI18n.t('mainWorkbenchCore.taskCenter.badJob'))
 
   const bundle = loadProject(path, basename(path))
   if (!bundle.readable) {
@@ -986,7 +1083,7 @@ export function getTaskCenterDetail(projectPath: string, jobBizId: string): Task
     if (!cached || !job) {
       throw new TaskCenterError(
         'projectUnavailable',
-        '所属项目当前不可访问，且没有可用的任务快照。',
+        mainI18n.t('mainWorkbenchCore.taskCenter.projectUnavailableNoSnapshot'),
       )
     }
     const row: TaskCenterRow = { ...job.row, projectUnavailable: true }
@@ -1009,18 +1106,25 @@ export function getTaskCenterDetail(projectPath: string, jobBizId: string): Task
       providerStatus: null,
       lastStatusChangeAt: job.updatedAt,
       unknownReason: row.status === 'unknown'
-        ? scrubSensitive(job.errorMessage) ?? '项目不可访问，无法确认服务商状态（快照）。'
+        ? scrubSensitive(job.errorMessage) ?? mainI18n.t('mainWorkbenchCore.taskCenter.unknownReasonSnapshot')
         : null,
       snapshotOnly: true,
     }
   }
 
   const db = openProjectReadOnly(path)
-  if (!db) throw new TaskCenterError('projectUnavailable', '所属项目当前不可访问。')
+  if (!db) {
+    throw new TaskCenterError('projectUnavailable', mainI18n.t('mainWorkbenchCore.taskCenter.projectUnavailable'))
+  }
   try {
     const job = getJob(db, bizId)
     const raw = bundle.jobs.find((j) => j.biz_id === bizId)
-    if (!raw) throw new TaskCenterError('jobNotFound', `没有这个任务：${bizId}`)
+    if (!raw) {
+      throw new TaskCenterError(
+        'jobNotFound',
+        mainI18n.t('mainWorkbenchCore.taskCenter.jobNotFound', { job: bizId }),
+      )
+    }
     const row = rowOf(bundle, raw)
     const snapshotRow = db
       .prepare(`SELECT request_json FROM doc_job_snapshot WHERE job_id = ? ORDER BY id DESC LIMIT 1`)
@@ -1035,7 +1139,7 @@ export function getTaskCenterDetail(projectPath: string, jobBizId: string): Task
     const unknownReason = job.status === 'unknown'
       ? scrubSensitive(job.errorMessage) ??
         lastAttempt?.note ??
-        '无法确认服务商是否已接受该任务。'
+        mainI18n.t('mainWorkbenchCore.taskCenter.unknownReasonDefault')
       : null
 
     return {
@@ -1063,7 +1167,10 @@ export function getTaskCenterDetail(projectPath: string, jobBizId: string): Task
     if (e instanceof JobError && e.code === 'jobNotFound') {
       throw new TaskCenterError('jobNotFound', e.message)
     }
-    throw new TaskCenterError('detailFailed', `读取任务详情失败：${(e as Error).message}`)
+    throw new TaskCenterError(
+      'detailFailed',
+      mainI18n.t('mainWorkbenchCore.taskCenter.detailFailed', { error: (e as Error).message }),
+    )
   } finally {
     try {
       db.close()
@@ -1086,20 +1193,30 @@ export function getTaskCenterVideoContext(
 ): TaskCenterVideoContextResult {
   const path = String(projectPath ?? '').trim()
   const bizId = String(jobBizId ?? '').trim()
-  if (!path) throw new TaskCenterError('badProject', 'projectPath 不能为空')
-  if (!bizId) throw new TaskCenterError('badJob', 'jobBizId 不能为空')
+  if (!path) throw new TaskCenterError('badProject', mainI18n.t('mainWorkbenchCore.taskCenter.badProject'))
+  if (!bizId) throw new TaskCenterError('badJob', mainI18n.t('mainWorkbenchCore.taskCenter.badJob'))
   const bundle = loadProject(path, basename(path))
   if (!bundle.readable) {
-    throw new TaskCenterError('projectUnavailable', '所属项目当前不可访问。')
+    throw new TaskCenterError('projectUnavailable', mainI18n.t('mainWorkbenchCore.taskCenter.projectUnavailable'))
   }
   const db = openProjectReadOnly(path)
-  if (!db) throw new TaskCenterError('projectUnavailable', '所属项目当前不可访问。')
+  if (!db) {
+    throw new TaskCenterError('projectUnavailable', mainI18n.t('mainWorkbenchCore.taskCenter.projectUnavailable'))
+  }
   try {
     const job = getJob(db, bizId)
     const raw = bundle.jobs.find((j) => j.biz_id === bizId)
-    if (!raw) throw new TaskCenterError('jobNotFound', `没有这个任务：${bizId}`)
+    if (!raw) {
+      throw new TaskCenterError(
+        'jobNotFound',
+        mainI18n.t('mainWorkbenchCore.taskCenter.jobNotFound', { job: bizId }),
+      )
+    }
     if (job.kind !== 'video') {
-      throw new TaskCenterError('notVideoJob', `任务 ${bizId} 不是视频任务，不能进入视频生成工作区。`)
+      throw new TaskCenterError(
+        'notVideoJob',
+        mainI18n.t('mainWorkbenchCore.taskCenter.notVideoJob', { job: bizId }),
+      )
     }
     const snapshotRow = db
       .prepare(`SELECT request_json FROM doc_job_snapshot WHERE job_id = ? ORDER BY id DESC LIMIT 1`)
@@ -1117,16 +1234,25 @@ export function getTaskCenterVideoContext(
         : undefined)
     const inputMediaVersionBizId = typeof inputRaw === 'string' && inputRaw.trim() ? inputRaw : null
     if (!shotBizId) {
-      throw new TaskCenterError('snapshotIncomplete', '任务快照没有镜头信息，无法定位到视频生成工作区。')
+      throw new TaskCenterError(
+        'snapshotIncomplete',
+        mainI18n.t('mainWorkbenchCore.taskCenter.snapshotNoShot'),
+      )
     }
     if (!inputMediaVersionBizId) {
-      throw new TaskCenterError('snapshotIncomplete', '任务快照没有输入图片版本，无法定位到视频生成工作区。')
+      throw new TaskCenterError(
+        'snapshotIncomplete',
+        mainI18n.t('mainWorkbenchCore.taskCenter.snapshotNoInputVersion'),
+      )
     }
     const context = videoContext(db, { shotBizId, imageVersionBizId: inputMediaVersionBizId })
     return { context, jobBizId: job.bizId }
   } catch (e) {
     if (e instanceof TaskCenterError) throw e
-    throw new TaskCenterError('videoContextFailed', `无法从任务快照进入视频生成：${(e as Error).message}`)
+    throw new TaskCenterError(
+      'videoContextFailed',
+      mainI18n.t('mainWorkbenchCore.taskCenter.videoContextFailed', { error: (e as Error).message }),
+    )
   } finally {
     try {
       db.close()
@@ -1221,7 +1347,9 @@ export async function submitOneTaskCenter(
   if (row.status !== 'pending') {
     throw new TaskCenterError(
       'badState',
-      `只有「待提交」的任务能提交，当前是「${statusLabelOf(row.status)}」`,
+      mainI18n.t('mainWorkbenchCore.taskCenter.submitBadState', {
+        status: statusLabelOf(row.status),
+      }),
     )
   }
 
@@ -1241,7 +1369,12 @@ export async function submitOneTaskCenter(
     }
     const message = currentStatus === 'pending'
       ? reason
-      : `提交失败，任务当前状态「${currentStatus ? statusLabelOf(currentStatus) : '未知'}」：${reason}`
+      : mainI18n.t('mainWorkbenchCore.taskCenter.submitFailedWithStatus', {
+        status: currentStatus
+          ? statusLabelOf(currentStatus)
+          : mainI18n.t('mainWorkbenchCore.taskCenter.statusUnknownFallback'),
+        error: reason,
+      })
     throw new TaskCenterError(e instanceof JobError ? e.code : 'submitFailed', message)
   }
 
@@ -1310,13 +1443,18 @@ export async function retryBatchTaskCenter(
   for (const jobBizId of wanted) {
     const hit = location.get(jobBizId)
     if (!hit) {
-      result.skipped.push({ jobBizId, reason: '任务不存在，或所属项目当前不可访问' })
+      result.skipped.push({
+        jobBizId,
+        reason: mainI18n.t('mainWorkbenchCore.taskCenter.retrySkippedNotFound'),
+      })
       continue
     }
     if (hit.status !== 'failed') {
       result.skipped.push({
         jobBizId,
-        reason: `当前状态「${statusLabelOf(hit.status)}」不是失败，不能重试`,
+        reason: mainI18n.t('mainWorkbenchCore.taskCenter.retrySkippedNotFailed', {
+          status: statusLabelOf(hit.status),
+        }),
       })
       continue
     }
@@ -1371,13 +1509,21 @@ export async function redownloadTaskCenter(
 ): Promise<TaskCenterRedownloadResult> {
   const job = getJobRow(db, jobBizId)
   if (job.status !== 'succeeded') {
-    throw new TaskCenterError('badState', `只有成功的任务能重新下载结果，当前是「${statusLabelOf(job.status)}」`)
+    throw new TaskCenterError(
+      'badState',
+      mainI18n.t('mainWorkbenchCore.taskCenter.redownloadBadState', {
+        status: statusLabelOf(job.status),
+      }),
+    )
   }
   const results = listResults(db, job.id)
   const redownloadable: readonly FileStatus[] = ['not_downloaded', 'download_failed', 'file_missing', 'file_invalid']
   const targets = results.filter((r) => redownloadable.includes(r.fileStatus))
   if (targets.length === 0) {
-    throw new TaskCenterError('noResults', '没有需要重新下载的结果文件')
+    throw new TaskCenterError(
+      'noResults',
+      mainI18n.t('mainWorkbenchCore.taskCenter.redownloadNoResults'),
+    )
   }
 
   let downloaded = 0
@@ -1388,7 +1534,12 @@ export async function redownloadTaskCenter(
   for (const result of targets) {
     const url = String(result.resultUrl ?? '').trim()
     if (!url) {
-      markResultFailed(db, result.id, '结果地址为空，无法重新下载', 'download_failed')
+      markResultFailed(
+        db,
+        result.id,
+        mainI18n.t('mainWorkbenchCore.taskCenter.resultUrlEmpty'),
+        'download_failed',
+      )
       failed += 1
       continue
     }
@@ -1443,11 +1594,19 @@ export function hideCompletedTasks(req: {
 
   if (wantedIds.length > 0) {
     if (!req.projectPath?.trim()) {
-      throw new TaskCenterError('badProject', '按任务清理展示记录时必须指定项目路径')
+      throw new TaskCenterError(
+        'badProject',
+        mainI18n.t('mainWorkbenchCore.taskCenter.hideNeedsProject'),
+      )
     }
     const path = req.projectPath.trim()
     const bundle = loadProject(path, basename(path))
-    if (!bundle.readable) throw new TaskCenterError('projectUnavailable', '所属项目当前不可访问。')
+    if (!bundle.readable) {
+      throw new TaskCenterError(
+        'projectUnavailable',
+        mainI18n.t('mainWorkbenchCore.taskCenter.projectUnavailable'),
+      )
+    }
     const wanted = new Set(wantedIds)
     for (const raw of bundle.jobs) {
       if (wanted.has(String(raw.biz_id))) {

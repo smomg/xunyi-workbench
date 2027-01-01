@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type {
   AssetReviewStatus,
   ExportAssetType,
@@ -21,7 +22,6 @@ import type {
   ExportVersionMode,
   ExportWarning,
 } from '@shared/ipc-contract'
-import { DURATION_MISSING_LABEL } from '@shared/shot-rules'
 import {
   DEFAULT_EXPORT_FOLDER_NAMES,
   folderNamesError,
@@ -40,13 +40,13 @@ import {
   groupMaterials,
   isSceneSelected,
   sceneKeyOf,
-  sceneLabelOf,
   shotIdsByScene,
   shotIdsOfScene,
   shotLabelOf,
   toggleSceneSelection,
   type EpisodeGroup,
 } from './export-groups'
+import i18n from './i18n'
 import './export-panel.css'
 
 /**
@@ -63,34 +63,34 @@ import './export-panel.css'
  * 界面只传业务 ID，不碰 fs（架构守则 5）；打开文件夹走 `export.openFolder`。
  */
 
-const VERSION_MODES: { mode: ExportVersionMode; label: string }[] = [
-  { mode: 'default', label: '默认版本' },
-  { mode: 'manual', label: '手动选择' },
+const VERSION_MODES: { mode: ExportVersionMode; labelKey: string }[] = [
+  { mode: 'default', labelKey: 'exports.versionModes.default' },
+  { mode: 'manual', labelKey: 'exports.versionModes.manual' },
 ]
 
 const SCOPE_LABEL: Record<ExportScope, string> = {
-  project: '整个项目',
-  episode: '指定分集',
-  shots: '选中镜头',
+  project: 'exports.scope.project',
+  episode: 'exports.scope.episode',
+  shots: 'exports.scope.shots',
 }
 
 const CONTENT_LABEL: Record<ExportContentKey, string> = {
-  image: '分镜图片',
-  video: '生成视频',
-  assets: '资产参考图',
-  otherMedia: '其他媒体',
-  projectDocs: '项目资料',
+  image: 'exports.content.image',
+  video: 'exports.content.video',
+  assets: 'exports.content.assets',
+  otherMedia: 'exports.content.otherMedia',
+  projectDocs: 'exports.content.projectDocs',
 }
 type ExportContentKey = keyof ExportContent
 
 /** U12-07：项目资料可分别勾选的类型（项目信息随资料固定生成） */
 const DOC_KIND_LABEL: Record<ExportProjectDocKind, string> = {
-  projectInfo: '项目信息',
-  characters: '角色资料',
-  scenes: '场景资料',
-  props: '道具资料',
-  shots: '分镜资料',
-  script: '剧本',
+  projectInfo: 'exports.docKinds.projectInfo',
+  characters: 'exports.docKinds.characters',
+  scenes: 'exports.docKinds.scenes',
+  props: 'exports.docKinds.props',
+  shots: 'exports.docKinds.shots',
+  script: 'exports.docKinds.script',
 }
 const DOC_KIND_OPTIONS: ExportProjectDocKind[] = ['script', 'shots', 'characters', 'scenes', 'props']
 
@@ -101,38 +101,38 @@ const DOC_FORMAT_LABEL: Record<ExportProjectDocFormat, string> = {
 }
 
 /** U12-08：可修改的交付包顶层文件夹名称 */
-const FOLDER_FIELDS: { key: keyof ExportFolderNames; label: string }[] = [
-  { key: 'info', label: '交付说明' },
-  { key: 'shotImage', label: '分镜图片' },
-  { key: 'shotVideo', label: '生成视频' },
-  { key: 'character', label: '角色参考' },
-  { key: 'scene', label: '场景参考' },
-  { key: 'prop', label: '道具参考' },
-  { key: 'otherMedia', label: '其他素材' },
-  { key: 'projectDocs', label: '项目资料' },
+const FOLDER_FIELDS: { key: keyof ExportFolderNames; labelKey: string }[] = [
+  { key: 'info', labelKey: 'exports.folders.info' },
+  { key: 'shotImage', labelKey: 'exports.folders.shotImage' },
+  { key: 'shotVideo', labelKey: 'exports.folders.shotVideo' },
+  { key: 'character', labelKey: 'exports.folders.character' },
+  { key: 'scene', labelKey: 'exports.folders.scene' },
+  { key: 'prop', labelKey: 'exports.folders.prop' },
+  { key: 'otherMedia', labelKey: 'exports.folders.otherMedia' },
+  { key: 'projectDocs', labelKey: 'exports.folders.projectDocs' },
 ]
 
 function contentLabelOf(content: ExportContent): string {
   return (Object.keys(CONTENT_LABEL) as ExportContentKey[])
     .filter((k) => content[k])
-    .map((k) => CONTENT_LABEL[k])
-    .join(' + ') || '未选择'
+    .map((k) => i18n.t(CONTENT_LABEL[k]))
+    .join(' + ') || i18n.t('exports.content.none')
 }
 
 /** 06 其他素材的类型（§7.8：图片 / 视频 / 音频 / 其他） */
 const OTHER_MEDIA_TYPE_LABEL: Record<ExportOtherMediaType, string> = {
-  image: '图片',
-  video: '视频',
-  audio: '音频',
-  other: '其他',
+  image: 'exports.media.image',
+  video: 'exports.media.video',
+  audio: 'exports.media.audio',
+  other: 'exports.media.other',
 }
 
 const REVIEW_LABEL: Record<AssetReviewStatus, string> = {
-  candidate: '候选',
-  pending_review: '待审核',
-  adopted: '已采用',
-  rejected: '未采用',
-  deleted: '已删除',
+  candidate: 'exports.review.candidate',
+  pending_review: 'exports.review.pending_review',
+  adopted: 'exports.review.adopted',
+  rejected: 'exports.review.rejected',
+  deleted: 'exports.review.deleted',
 }
 
 const REVIEW_CLASS: Record<AssetReviewStatus, string> = {
@@ -144,12 +144,12 @@ const REVIEW_CLASS: Record<AssetReviewStatus, string> = {
 }
 
 const STATUS_LABEL: Record<ExportStatus, string> = {
-  queued: '等待执行',
-  running: '进行中',
-  done: '完成',
-  partial: '部分失败',
-  failed: '全部失败',
-  interrupted: '已中断',
+  queued: 'exports.status.queued',
+  running: 'exports.status.running',
+  done: 'exports.status.done',
+  partial: 'exports.status.partial',
+  failed: 'exports.status.failed',
+  interrupted: 'exports.status.interrupted',
 }
 
 const STATUS_CHIP: Record<ExportStatus, StatusValue> = {
@@ -162,44 +162,44 @@ const STATUS_CHIP: Record<ExportStatus, StatusValue> = {
 }
 
 /** 交付记录状态筛选（U12-11 / UI-12 §13.3 六态） */
-const RECORD_STATUS_FILTERS: { value: 'all' | ExportStatus; label: string }[] = [
-  { value: 'all', label: '全部' },
-  { value: 'queued', label: STATUS_LABEL.queued },
-  { value: 'running', label: STATUS_LABEL.running },
-  { value: 'done', label: STATUS_LABEL.done },
-  { value: 'partial', label: STATUS_LABEL.partial },
-  { value: 'failed', label: STATUS_LABEL.failed },
-  { value: 'interrupted', label: STATUS_LABEL.interrupted },
+const RECORD_STATUS_FILTERS: { value: 'all' | ExportStatus; labelKey: string }[] = [
+  { value: 'all', labelKey: 'exports.recordFilters.all' },
+  { value: 'queued', labelKey: STATUS_LABEL.queued },
+  { value: 'running', labelKey: STATUS_LABEL.running },
+  { value: 'done', labelKey: STATUS_LABEL.done },
+  { value: 'partial', labelKey: STATUS_LABEL.partial },
+  { value: 'failed', labelKey: STATUS_LABEL.failed },
+  { value: 'interrupted', labelKey: STATUS_LABEL.interrupted },
 ]
 
 /** 进度阶段（U12-01）：只描述当前在做什么，不估算百分比 */
 const PHASE_LABEL: Record<ExportProgress['phase'], string> = {
-  prepare: '准备交付目录',
-  copy: '正在复制素材',
-  manifest: '正在写清单与说明',
-  done: '交付完成',
+  prepare: 'exports.phases.prepare',
+  copy: 'exports.phases.copy',
+  manifest: 'exports.phases.manifest',
+  done: 'exports.phases.done',
 }
 
 const NAMING_LABEL: Record<ExportNamingMode, string> = {
-  unified: '统一交付命名',
-  original: '保留原始文件名',
+  unified: 'exports.naming.unified',
+  original: 'exports.naming.original',
 }
 
 const WARN_LABEL: Record<ExportWarning['kind'], string> = {
-  unaudited: '未审核',
-  noDefault: '未采用/无默认',
-  missingFile: '文件缺失',
-  nonDefault: '版本非默认',
-  assetMissing: '资产参考图缺失',
-  nameConflict: '文件名冲突',
+  unaudited: 'exports.warnings.unaudited',
+  noDefault: 'exports.warnings.noDefault',
+  missingFile: 'exports.warnings.missingFile',
+  nonDefault: 'exports.warnings.nonDefault',
+  assetMissing: 'exports.warnings.assetMissing',
+  nameConflict: 'exports.warnings.nameConflict',
 }
 
 /** 阻止级预检问题（源文件缺失 / 目录不可写 / 空间不足 / 镜头时长待补） */
 const ISSUE_LABEL: Record<'missingFile' | 'dirNotWritable' | 'noSpace' | 'durationMissing', string> = {
-  missingFile: '源文件缺失',
-  dirNotWritable: '目录不可写',
-  noSpace: '空间不足',
-  durationMissing: '待补时长',
+  missingFile: 'exports.issues.missingFile',
+  dirNotWritable: 'exports.issues.dirNotWritable',
+  noSpace: 'exports.issues.noSpace',
+  durationMissing: 'exports.issues.durationMissing',
 }
 
 const WARN_CLASS: Record<ExportWarning['kind'], string> = {
@@ -212,12 +212,12 @@ const WARN_CLASS: Record<ExportWarning['kind'], string> = {
 }
 
 const ASSET_TYPE_LABEL: Record<Exclude<ExportAssetType, 'shot'>, string> = {
-  character: '角色',
-  scene: '场景',
-  prop: '道具',
+  character: 'exports.assetTypes.character',
+  scene: 'exports.assetTypes.scene',
+  prop: 'exports.assetTypes.prop',
 }
 
-/** 与 `system.openPath` 的「没有 shell」提示一致；用于区分环境不支持与路径真的打不开 */
+/** 与 `system.openPath` 的「没有 shell」提示一致；仅用于和主进程原文比较，不直接显示 */
 const OPEN_PATH_UNSUPPORTED = '当前环境不支持打开文件夹'
 
 /** 左侧分类；episode 时范围 = 这一集 */
@@ -258,11 +258,36 @@ function formatSize(size: number): string {
 
 /** 预检汇总用：0 字节显示 0 B；null / 非数显示未知（不假装计算完成） */
 function formatBytes(bytes: number | null): string {
-  if (bytes === null || !Number.isFinite(bytes) || bytes < 0) return '未知'
+  if (bytes === null || !Number.isFinite(bytes) || bytes < 0) return i18n.t('exports.common.unknown')
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
   return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
+}
+
+/**
+ * 共享校验函数 `folderNamesError` 返回的是中文原文；这里只按固定句式映射到
+ * 当前语言的提示，其余内容原样返回（属于运行时文案，不是界面硬编码标签）。
+ */
+function folderErrorText(raw: string | null): string | null {
+  if (!raw) return raw
+  const edge = raw.match(/^文件夹名称不能有首尾空格：([\s\S]*)$/)
+  if (edge) return i18n.t('exports.folderErrors.edgeSpaces', { name: edge[1] })
+  const invalid = raw.match(/^文件夹名称不合法：([\s\S]*)（不能含 [^）]*）$/)
+  if (invalid) {
+    const name = invalid[1] === '（空）' ? i18n.t('exports.folderErrors.emptyName') : invalid[1]
+    return i18n.t('exports.folderErrors.invalid', { name })
+  }
+  const duplicate = raw.match(/^文件夹名称重复：([\s\S]*) 与 ([A-Za-z]+) 都是「([\s\S]*)」$/)
+  if (duplicate) {
+    const field = FOLDER_FIELDS.find((f) => f.key === duplicate[2])
+    return i18n.t('exports.folderErrors.duplicate', {
+      first: duplicate[1],
+      key: field ? i18n.t(field.labelKey) : duplicate[2],
+      name: duplicate[3],
+    })
+  }
+  return raw
 }
 
 function errText(e: unknown): string {
@@ -335,6 +360,7 @@ function planTreeText(plan: ExportPlan): string {
 
 export default function ExportPanel(): React.JSX.Element {
   const { root } = useProject()
+  const { t } = useTranslation()
   // U15-01：导出失败 / 部分失败是持续通知，切页不消失（同类合并）
   const { notifySticky } = useAppState()
   const [category, setCategory] = useState<Category>({ kind: 'all' })
@@ -604,10 +630,10 @@ export default function ExportPanel(): React.JSX.Element {
 
   const hasShotSelection = selectedShots.length > 0
   const scopeName = scope === 'shots'
-    ? `已选 ${selectedShots.length} 个镜头`
+    ? t('exports.scope.shotsSelected', { count: selectedShots.length })
     : scope === 'episode'
       ? epLabel(episodes.find((e) => e.episodeBizId === episodeBizId)?.episodeNumber ?? 0)
-      : '整个项目'
+      : t(SCOPE_LABEL.project)
 
   /** 五类内容勾选；全 false = 一项都没勾 */
   const content: ExportContent = {
@@ -718,11 +744,16 @@ export default function ExportPanel(): React.JSX.Element {
   }, [sortedItems, assetGroups, root, thumbs, thumbTried])
 
   function categoryName(c: Category): string {
-    if (c.kind === 'all') return '全部素材'
-    if (c.kind === 'image') return '图片'
-    if (c.kind === 'video') return '视频'
+    if (c.kind === 'all') return t('exports.categories.all')
+    if (c.kind === 'image') return t('exports.categories.image')
+    if (c.kind === 'video') return t('exports.categories.video')
     const ep = episodes.find((e) => e.episodeBizId === c.episodeBizId)
     return ep ? epLabel(ep.episodeNumber) : c.episodeBizId
+  }
+
+  function sceneLabelText(sceneNumber: number): string {
+    const n = sceneNumber > 0 ? sceneNumber : 1
+    return t('exports.materials.sceneLabel', { number: pad2(n) })
   }
 
   function invalidate(): void {
@@ -750,11 +781,11 @@ export default function ExportPanel(): React.JSX.Element {
   function pickScope(next: ExportScope): void {
     setError(null)
     if (next === 'episode' && episodes.length === 0) {
-      setError('还没有分集，无法按分集导出')
+      setError(t('exports.errors.noEpisodes'))
       return
     }
     if (next === 'shots' && selectedShots.length === 0) {
-      setError('先在中间列表勾选镜头（「选这一镜」），再选「选中镜头」')
+      setError(t('exports.errors.pickShotFirst'))
       return
     }
     if (next === 'episode' && !episodeBizId) {
@@ -794,7 +825,7 @@ export default function ExportPanel(): React.JSX.Element {
     setFolderNames((prev) => {
       const next = { ...prev, [key]: value }
       const err = folderNamesError(next)
-      setFolderError(err)
+      setFolderError(folderErrorText(err))
       return next
     })
     invalidate()
@@ -851,12 +882,12 @@ export default function ExportPanel(): React.JSX.Element {
 
   function durationText(seconds: number | null): string {
     // 硬约束 1：缺时长不是 0 秒，也不是「未知」，是待补 —— 交付前会被拦
-    if (seconds === null || !Number.isFinite(seconds) || seconds <= 0) return DURATION_MISSING_LABEL
+    if (seconds === null || !Number.isFinite(seconds) || seconds <= 0) return t('exports.material.durationMissing')
     return `${seconds.toFixed(1)}s`
   }
 
   function inputVersionLabel(item: ExportMaterialRow): string {
-    if (!item.inputMediaVersionBizId) return '未记录'
+    if (!item.inputMediaVersionBizId) return t('exports.material.inputUnrecorded')
     const no = versionNoByBiz.get(item.inputMediaVersionBizId)
     return no ? `V${pad2(no)}` : item.inputMediaVersionBizId
   }
@@ -878,7 +909,7 @@ export default function ExportPanel(): React.JSX.Element {
     targetDir?: string
   } {
     if (!hasContent) {
-      throw new Error('内容至少勾选一项（图片 / 视频 / 资产参考图 / 其他媒体 / 项目资料）')
+      throw new Error(t('exports.errors.noContent'))
     }
     const dir = targetDir.trim()
     const name = packageName.trim()
@@ -902,43 +933,44 @@ export default function ExportPanel(): React.JSX.Element {
 
   function validate(): boolean {
     if (!root.trim()) {
-      setError('先选一个工程')
+      setError(t('exports.errors.selectProject'))
       return false
     }
     if (!hasContent) {
-      setError('内容至少勾选一项（图片 / 视频 / 资产参考图 / 其他媒体 / 项目资料）')
+      setError(t('exports.errors.noContent'))
       return false
     }
     if (!packageName.trim()) {
-      setError('交付名称不能为空')
+      setError(t('exports.errors.packageNameEmpty'))
       return false
     }
     if (packageName.trim() !== packageName || /[<>:"/\\|?*\u0000-\u001F]/.test(packageName)) {
-      setError('交付名称含非法字符或首尾空格（\\ / : * ? " < > |）')
+      setError(t('exports.errors.packageNameInvalid'))
       return false
     }
     if (scope === 'episode' && !episodeBizId) {
-      setError('导出范围是「指定分集」，但没有选择分集')
+      setError(t('exports.errors.episodeMissing'))
       return false
     }
     if (scope === 'shots' && selectedShots.length === 0) {
-      setError('导出范围是「选中镜头」，但没有选择镜头')
+      setError(t('exports.errors.shotsMissing'))
       return false
     }
     if (versionMode === 'manual' && (content.image || content.video || content.assets)
       && manualVersions.length === 0) {
-      setError('手动选择模式下至少勾一个已采用（adopted）版本')
+      setError(t('exports.errors.manualVersionMissing'))
       return false
     }
-    const folderErr = folderNamesError(folderNames)
-    if (folderErr) {
+    const rawFolderErr = folderNamesError(folderNames)
+    if (rawFolderErr) {
+      const folderErr = folderErrorText(rawFolderErr) ?? rawFolderErr
       setFolderError(folderErr)
       setError(folderErr)
       return false
     }
     setFolderError(null)
     if (includeProjectDocs && docKinds.length === 0) {
-      setError('勾选项目资料后至少选择一种资料类型（剧本 / 分镜 / 角色 / 场景 / 道具）')
+      setError(t('exports.errors.docKindsMissing'))
       return false
     }
     return true
@@ -950,11 +982,11 @@ export default function ExportPanel(): React.JSX.Element {
     try {
       const defaultPath = targetDir.trim() || projectDirOf(root, EXPORTS_DIR)
       const r = await window.api.cmd('system.pickDirectory', {
-        title: '选择交付目录',
+        title: t('exports.dialogs.pickTargetDir'),
         ...(defaultPath ? { defaultPath } : {}),
       })
       if (!r.path) {
-        setNotice('已取消选择导出目录')
+        setNotice(t('exports.notices.pickDirCanceled'))
         return
       }
       setTargetDir(r.path)
@@ -976,10 +1008,17 @@ export default function ExportPanel(): React.JSX.Element {
       setReport(null)
       setAckWarnings(false)
       const sizeText = formatBytes(p.totalBytes)
-      const freeText = p.freeBytes === null ? '剩余空间未知' : `剩余 ${formatBytes(p.freeBytes)}`
+      const freeText = p.freeBytes === null
+        ? t('exports.notices.freeUnknown')
+        : t('exports.notices.freeRemaining', { size: formatBytes(p.freeBytes) })
       setNotice(
-        `预检完成：计划交付 ${p.stats.items} 个文件 · 约 ${sizeText}（${freeText}）`
-        + ` · ${p.errors.length} 个阻止项 / ${p.warnings.length} 条警告`,
+        t('exports.notices.planDone', {
+          files: p.stats.items,
+          size: sizeText,
+          free: freeText,
+          errors: p.errors.length,
+          warnings: p.warnings.length,
+        }),
       )
     } catch (e) {
       setError(errText(e))
@@ -991,19 +1030,22 @@ export default function ExportPanel(): React.JSX.Element {
   async function onRun(): Promise<void> {
     if (!validate()) return
     if (!targetDir.trim()) {
-      setError('先选一个导出目录')
+      setError(t('exports.errors.targetDirMissing'))
       return
     }
     if (!plan) {
-      setError('参数改过了，请先预检再导出')
+      setError(t('exports.errors.planStale'))
       return
     }
     if (plan.errors.length > 0) {
-      setError(`预检有 ${plan.errors.length} 个阻止项，先解决再导出：${plan.errors[0]?.message ?? ''}`)
+      setError(t('exports.errors.planBlocked', {
+        count: plan.errors.length,
+        message: plan.errors[0]?.message ?? '',
+      }))
       return
     }
     if (plan.warnings.length > 0 && !ackWarnings) {
-      setError('预检有警告，请先勾选「已了解警告，继续导出」再导出')
+      setError(t('exports.errors.planWarningsUnacked'))
       return
     }
     setBusy('run')
@@ -1023,12 +1065,21 @@ export default function ExportPanel(): React.JSX.Element {
       setAckWarnings(false)
       setOpenError(null)
       setNotice(
-        `交付完成：成功 ${r.succeeded} · 失败 ${r.failed} · 跳过 ${r.skipped}`
-        + (r.reused > 0 ? ` · 复用已有相同文件 ${r.reused}` : ''),
+        t('exports.notices.runDone', {
+          succeeded: r.succeeded,
+          failed: r.failed,
+          skipped: r.skipped,
+        })
+        + (r.reused > 0 ? t('exports.notices.reusedSuffix', { count: r.reused }) : ''),
       )
       if (r.failed > 0) {
         notifySticky(
-          `导出部分失败：${r.failed} / ${r.total} 个文件未交付（成功 ${r.succeeded}、跳过 ${r.skipped}），可打开失败明细重试`,
+          t('exports.notifications.partialFailed', {
+            failed: r.failed,
+            total: r.total,
+            succeeded: r.succeeded,
+            skipped: r.skipped,
+          }),
           'warning',
           { mergeKey: 'export-failure' },
         )
@@ -1037,7 +1088,7 @@ export default function ExportPanel(): React.JSX.Element {
     } catch (e) {
       const text = errText(e)
       setError(text)
-      notifySticky(`导出失败：${text}`, 'bad', { mergeKey: 'export-failure' })
+      notifySticky(t('exports.notifications.runFailed', { error: text }), 'bad', { mergeKey: 'export-failure' })
     } finally {
       setBusy(null)
       setProgress(null)
@@ -1050,7 +1101,7 @@ export default function ExportPanel(): React.JSX.Element {
    */
   async function resumeDelivery(record: ExportRecordRow): Promise<void> {
     const r = root.trim()
-    if (!r) { setError('先选一个工程'); return }
+    if (!r) { setError(t('exports.errors.selectProject')); return }
     setBusy('resume')
     setError(null)
     setNotice(null)
@@ -1062,12 +1113,16 @@ export default function ExportPanel(): React.JSX.Element {
       setPlan(null)
       setOpenError(null)
       setNotice(
-        `续跑完成：成功 ${rep.succeeded} · 复用已有相同文件 ${rep.reused} · 仍失败 ${rep.failed}`
-        + ` · 跳过 ${rep.skipped}（原记录保持「已中断」，本次是新记录）`,
+        t('exports.notices.resumeDone', {
+          succeeded: rep.succeeded,
+          reused: rep.reused,
+          failed: rep.failed,
+          skipped: rep.skipped,
+        }),
       )
       if (rep.failed > 0) {
         notifySticky(
-          `续跑交付仍有 ${rep.failed} 个文件失败，可在失败明细里只重试失败项`,
+          t('exports.notifications.resumeStillFailed', { failed: rep.failed }),
           'warning',
           { mergeKey: 'export-failure' },
         )
@@ -1076,7 +1131,7 @@ export default function ExportPanel(): React.JSX.Element {
     } catch (e) {
       const text = errText(e)
       setError(text)
-      notifySticky(`续跑交付失败：${text}`, 'bad', { mergeKey: 'export-failure' })
+      notifySticky(t('exports.notifications.resumeFailed', { error: text }), 'bad', { mergeKey: 'export-failure' })
     } finally {
       setBusy(null)
       setProgress(null)
@@ -1086,7 +1141,7 @@ export default function ExportPanel(): React.JSX.Element {
   /** 部分失败后只重试失败项：写回同一交付目录，已成功文件不覆盖 */
   async function retryFailed(exportId: number): Promise<void> {
     const r = root.trim()
-    if (!r) { setError('先选一个工程'); return }
+    if (!r) { setError(t('exports.errors.selectProject')); return }
     setBusy('retry')
     setError(null)
     setNotice(null)
@@ -1102,13 +1157,17 @@ export default function ExportPanel(): React.JSX.Element {
       setPlan(null)
       setOpenError(null)
       setNotice(
-        `只重试失败项完成：成功 ${report2.succeeded} · 仍失败 ${report2.failed} · 跳过 ${report2.skipped}`
-        + (report2.reused > 0 ? ` · 复用已有相同文件 ${report2.reused}` : '')
-        + '（写回同一交付目录，已成功文件未覆盖）',
+        t('exports.notices.retryDone', {
+          succeeded: report2.succeeded,
+          failed: report2.failed,
+          skipped: report2.skipped,
+        })
+        + (report2.reused > 0 ? t('exports.notices.reusedSuffix', { count: report2.reused }) : '')
+        + t('exports.notices.retryDoneSuffix'),
       )
       if (report2.failed > 0) {
         notifySticky(
-          `只重试失败项：仍有 ${report2.failed} 个文件未交付`,
+          t('exports.notifications.retryStillFailed', { failed: report2.failed }),
           'warning',
           { mergeKey: 'export-failure' },
         )
@@ -1117,7 +1176,7 @@ export default function ExportPanel(): React.JSX.Element {
     } catch (e) {
       const text = errText(e)
       setError(text)
-      notifySticky(`只重试失败项失败：${text}`, 'bad', { mergeKey: 'export-failure' })
+      notifySticky(t('exports.notifications.retryFailed', { error: text }), 'bad', { mergeKey: 'export-failure' })
     } finally {
       setBusy(null)
       setProgress(null)
@@ -1165,8 +1224,7 @@ export default function ExportPanel(): React.JSX.Element {
       setDrawerOpen(false)
       setOpenError(null)
       setNotice(
-        `已载入「${r.packageName}」的交付配置（不直接导出）：请先预检、确认后再导出；`
-        + '同名包目录会自动换新（-2），不覆盖历史交付包。',
+        t('exports.notices.rerunLoaded', { packageName: r.packageName }),
       )
     } catch (e) {
       setDrawerOpenError(errText(e))
@@ -1179,12 +1237,12 @@ export default function ExportPanel(): React.JSX.Element {
     try {
       const r = await window.api.cmd('export.openFolder', { path })
       if (r.ok) {
-        setNotice('已在资源管理器里打开交付目录')
+        setNotice(t('exports.notices.folderOpened'))
         return
       }
-      setMsg(r.error ?? '打开文件夹失败')
+      setMsg(r.error ?? t('exports.errors.openFolderFailed'))
       if (where === 'result' && r.error === OPEN_PATH_UNSUPPORTED) {
-        setNotice('当前环境不支持打开文件夹（web / 测试台没有 shell）')
+        setNotice(t('exports.notices.folderOpenUnsupported'))
       }
     } catch (e) {
       setMsg(errText(e))
@@ -1197,7 +1255,7 @@ export default function ExportPanel(): React.JSX.Element {
     try {
       const r = await window.api.cmd('system.openPath', { path })
       if (r.ok) return
-      setOpenError(r.error ?? '打开交付清单失败')
+      setOpenError(r.error ?? t('exports.errors.openManifestFailed'))
     } catch (e) {
       setOpenError(errText(e))
     }
@@ -1209,7 +1267,7 @@ export default function ExportPanel(): React.JSX.Element {
     const rows = records.length > 0 ? records : await loadRecords()
     const row = rows.find((r) => r.id === report.exportId)
     if (!row) {
-      setError('找不到这次交付的记录，无法再次导出')
+      setError(t('exports.errors.rerunNotFound'))
       return
     }
     await loadRerun(row)
@@ -1219,7 +1277,7 @@ export default function ExportPanel(): React.JSX.Element {
   function returnToCenter(): void {
     setReport(null)
     setResumedFromId(null)
-    setNotice('已返回交付中心：可继续调整范围 / 内容后重新预检。')
+    setNotice(t('exports.notices.returnedToCenter'))
   }
 
   async function openDrawer(): Promise<void> {
@@ -1283,7 +1341,7 @@ export default function ExportPanel(): React.JSX.Element {
     setAckWarnings(false)
     setError(null)
     setOpenError(null)
-    setNotice('已新建交付配置：范围 / 内容 / 版本 / 目录已重置；交付历史保留。')
+    setNotice(t('exports.notices.newDeliveryCreated'))
   }
 
   function renderMaterialRow(item: ExportMaterialRow): React.JSX.Element {
@@ -1300,8 +1358,8 @@ export default function ExportPanel(): React.JSX.Element {
               checked={manualVersions.includes(item.versionBizId)}
               disabled={!pickable}
               onChange={() => toggleManual(item.versionBizId)}
-              aria-label={`选择版本 ${item.versionBizId}`}
-              title={pickable ? '勾选后进入本次交付' : '只有已采用版本能手动选择'}
+              aria-label={t('exports.material.selectVersionAria', { id: item.versionBizId })}
+              title={pickable ? t('exports.material.pickTitle') : t('exports.material.pickDisabledTitle')}
             />
           )
           : (
@@ -1310,8 +1368,8 @@ export default function ExportPanel(): React.JSX.Element {
               checked={item.selectedByDefault}
               disabled
               onChange={() => { /* 默认勾选由 R-015 决定 */ }}
-              title="默认勾选按 R-015；要调整请切到「手动选择」"
-              aria-label={`默认选择 ${item.versionBizId}`}
+              title={t('exports.material.defaultTitle')}
+              aria-label={t('exports.material.defaultSelectAria', { id: item.versionBizId })}
             />
           )}
         {item.mediaKind === 'image'
@@ -1319,31 +1377,35 @@ export default function ExportPanel(): React.JSX.Element {
             <span className="exp-thumb" title={item.relPath}>
               {thumbs[item.relPath]
                 ? <img src={thumbs[item.relPath]} alt="" loading="lazy" />
-                : <span className="exp-thumb-ph" aria-hidden>图</span>}
+                : <span className="exp-thumb-ph" aria-hidden>{t('exports.material.imagePlaceholder')}</span>}
             </span>
           )
           : (
-            <span className="exp-thumb exp-thumb-video" title="视频：占位图标 + 镜头时长">
+            <span className="exp-thumb exp-thumb-video" title={t('exports.material.videoThumbTitle')}>
               <span aria-hidden>▶</span>
               <em>{durationText(item.duration)}</em>
             </span>
           )}
         <span className="chip c-rebound">
-          {item.mediaKind === 'image' ? '图片' : '视频'}
+          {item.mediaKind === 'image' ? t('exports.media.image') : t('exports.media.video')}
         </span>
         <span className="muted">V{pad2(item.versionNo)}</span>
-        {item.isDefault ? <span className="chip c-ok">默认</span> : null}
+        {item.isDefault ? <span className="chip c-ok">{t('exports.material.defaultChip')}</span> : null}
         <span className={`chip ${REVIEW_CLASS[item.reviewStatus]}`}>
-          {REVIEW_LABEL[item.reviewStatus]}
+          {t(REVIEW_LABEL[item.reviewStatus])}
         </span>
         {item.mediaKind === 'video' && (
-          <span className="muted">输入图 {inputVersionLabel(item)}</span>
+          <span className="muted">{t('exports.material.inputImage', { version: inputVersionLabel(item) })}</span>
         )}
-        {item.fileState === 'missing' && <span className="chip c-missing">文件缺失</span>}
+        {item.fileState === 'missing' && <span className="chip c-missing">{t(WARN_LABEL.missingFile)}</span>}
         {/* 这里显示的是交付后的文件名（与交付包一致）；原始素材名放在悬停提示里 */}
         <span
           className="exp-material-file"
-          title={`交付名：${basenameOf(item.destRelPath ?? "") || item.fileName}\n原文件名：${item.fileName}\n原始路径：${item.relPath}`}
+          title={t('exports.material.fileTitle', {
+            name: basenameOf(item.destRelPath ?? '') || item.fileName,
+            fileName: item.fileName,
+            relPath: item.relPath,
+          })}
         >
           {basenameOf(item.destRelPath ?? "") || item.fileName}
         </span>
@@ -1360,18 +1422,18 @@ export default function ExportPanel(): React.JSX.Element {
     <div className="export-page">
       <header className="exp-topbar">
         <div className="exp-title">
-          <h1>交付中心</h1>
-          <p className="muted">把已确认的图片、视频与资产参考图整理成交付包；复制不移动、不覆盖，不改默认版本。</p>
+          <h1>{t('exports.title')}</h1>
+          <p className="muted">{t('exports.subtitle')}</p>
         </div>
         <div className="exp-topbar-actions">
           <button className="ghost" onClick={() => void openDrawer()}>
-            交付历史{records.length > 0 ? ` · ${records.length}` : ''}
+            {t('exports.topbar.history')}{records.length > 0 ? ` · ${records.length}` : ''}
           </button>
           <button className="ghost" disabled={working} onClick={newDelivery}>
-            新建交付
+            {t('exports.topbar.newDelivery')}
           </button>
           <button className="ghost" disabled={working} onClick={refresh}>
-            刷新
+            {t('exports.topbar.refresh')}
           </button>
         </div>
       </header>
@@ -1382,44 +1444,45 @@ export default function ExportPanel(): React.JSX.Element {
       {interruptedRecords.length > 0 && (
         <div className="exp-interrupted" role="status">
           <span>
-            检测到 <b>{interruptedRecords.length}</b> 条中断的交付记录：可继续写回原交付目录，
-            已有的相同文件会跳过，不覆盖。
+            {t('exports.interrupted.summary', { count: interruptedRecords.length })}
           </span>
           <button
             className="ghost"
             disabled={working}
             onClick={() => void resumeDelivery(interruptedRecords[0])}
           >
-            {busy === 'resume' ? '续跑中…' : `继续最近一条（${interruptedRecords[0].packageName}）`}
+            {busy === 'resume'
+              ? t('exports.busy.resuming')
+              : t('exports.interrupted.resumeLatest', { packageName: interruptedRecords[0].packageName })}
           </button>
-          <button className="ghost" onClick={() => void openDrawer()}>查看全部</button>
+          <button className="ghost" onClick={() => void openDrawer()}>{t('exports.interrupted.viewAll')}</button>
         </div>
       )}
 
       <div className="exp-layout2">
         {/* ---------- 左：分类（水平筛选条，设计稿左栏顶部） ---------- */}
         <aside className="card exp-cats">
-          <h2>交付内容</h2>
+          <h2>{t('exports.categories.title')}</h2>
           <div className="exp-cat-list inline">
             <button
               className={category.kind === 'all' ? 'on' : 'ghost'}
               onClick={() => pickCategory({ kind: 'all' })}
             >
-              全部素材
+              {t('exports.categories.all')}
               <span className="exp-cat-count">{counts.all}</span>
             </button>
             <button
               className={category.kind === 'image' ? 'on' : 'ghost'}
               onClick={() => pickCategory({ kind: 'image' })}
             >
-              图片
+              {t('exports.categories.image')}
               <span className="exp-cat-count">{counts.images}</span>
             </button>
             <button
               className={category.kind === 'video' ? 'on' : 'ghost'}
               onClick={() => pickCategory({ kind: 'video' })}
             >
-              视频
+              {t('exports.categories.video')}
               <span className="exp-cat-count">{counts.videos}</span>
             </button>
             {episodes.map((ep) => {
@@ -1438,10 +1501,10 @@ export default function ExportPanel(): React.JSX.Element {
             })}
           </div>
           <div className="exp-cat-foot inline">
-            <span>已采用 {counts.adopted}</span>
-            <span>默认 {counts.defaultVersions}</span>
-            <span>待审核 {counts.pending}</span>
-            <span>资产参考图 {counts.assets}</span>
+            <span>{t('exports.categories.adoptedCount', { count: counts.adopted })}</span>
+            <span>{t('exports.categories.defaultCount', { count: counts.defaultVersions })}</span>
+            <span>{t('exports.categories.pendingCount', { count: counts.pending })}</span>
+            <span>{t('exports.categories.assetCount', { count: counts.assets })}</span>
           </div>
         </aside>
 
@@ -1450,35 +1513,38 @@ export default function ExportPanel(): React.JSX.Element {
           <div className="exp-material-head">
             <h2>
               {categoryName(category)}
-              <span className="muted"> · {sortedItems.length} 个镜头版本</span>
+              <span className="muted">{t('exports.materials.shotVersionCount', { count: sortedItems.length })}</span>
             </h2>
-            <span className="muted">导出范围：{scopeName}</span>
+            <span className="muted">{t('exports.materials.exportScope', { scope: scopeName })}</span>
           </div>
           {materials && (
-            <div className="exp-project-head" title="分组：项目 → 集 → 场 → 镜头">
-              <span className="exp-crumb-project">{materials.projectName || '项目'}</span>
+            <div className="exp-project-head" title={t('exports.materials.groupTitle')}>
+              <span className="exp-crumb-project">{materials.projectName || t('exports.materials.projectFallback')}</span>
               <span className="muted">
-                {groups.length} 集 · {groups.reduce((n, g) => n + g.sceneCount, 0)} 场 ·{' '}
-                {groups.reduce((n, g) => n + g.shotCount, 0)} 镜
+                {t('exports.materials.groupSummary', {
+                  episodes: groups.length,
+                  scenes: groups.reduce((n, g) => n + g.sceneCount, 0),
+                  shots: groups.reduce((n, g) => n + g.shotCount, 0),
+                })}
               </span>
             </div>
           )}
 
-          {!root.trim() && <p className="empty">先选一个工程</p>}
-          {root.trim() && materials === null && <p className="empty">读取素材中…</p>}
+          {!root.trim() && <p className="empty">{t('exports.materials.noProject')}</p>}
+          {root.trim() && materials === null && <p className="empty">{t('exports.materials.loading')}</p>}
           {root.trim() && materials !== null && allItems.length === 0 && (
             <p className="empty">
-              还没有镜头素材：先在分镜工作台生成或导入图片 / 视频，再回来交付。
+              {t('exports.materials.noItems')}
             </p>
           )}
           {root.trim() && emptyNoAdopted && (
             <p className="empty">
-              没有已采用的素材：先在资产工作台 / 分镜工作台采用图片或视频，候选素材默认不交付。
+              {t('exports.materials.noAdopted')}
             </p>
           )}
           {root.trim() && materials !== null && allItems.length > 0 && sortedItems.length === 0
             && assetGroups.length === 0 && (
-            <p className="empty">这个分类下没有素材</p>
+            <p className="empty">{t('exports.materials.emptyCategory')}</p>
           )}
 
           <div className="exp-material-groups">
@@ -1487,7 +1553,10 @@ export default function ExportPanel(): React.JSX.Element {
                 <div className="exp-material-ep-head">
                   <b>{g.label}</b>
                   {g.title && <span className="muted">{g.title}</span>}
-                  <span className="muted">{g.sceneCount} 场 · {g.shotCount} 镜</span>
+                  <span className="muted">{t('exports.materials.sceneShotSummary', {
+                    scenes: g.sceneCount,
+                    shots: g.shotCount,
+                  })}</span>
                 </div>
                 {g.scenes.map((scene) => {
                   const sceneIds = sceneShotIds.get(sceneKeyOf(g.episodeBizId, scene.sceneNumber))
@@ -1496,17 +1565,20 @@ export default function ExportPanel(): React.JSX.Element {
                   return (
                     <div className="exp-scene" key={`${g.episodeBizId}:${scene.sceneNumber}`}>
                       <div className={`exp-scene-head${allOn ? ' on' : ''}`}>
-                        <label className="exp-shot-pick" title="勾选整场：该场下所有镜头进入「选中镜头」">
+                        <label className="exp-shot-pick" title={t('exports.materials.scenePickTitle')}>
                           <input
                             type="checkbox"
                             checked={allOn}
                             onChange={(e) => toggleScene(sceneIds, e.target.checked)}
-                            aria-label={`选择整场 ${g.label} / ${sceneLabelOf(scene.sceneNumber)}`}
+                            aria-label={t('exports.materials.scenePickAria', {
+                              episode: g.label,
+                              scene: sceneLabelText(scene.sceneNumber),
+                            })}
                           />
-                          选这一场
+                          {t('exports.materials.scenePickLabel')}
                         </label>
-                        <b>{sceneLabelOf(scene.sceneNumber)}</b>
-                        <span className="muted">{sceneIds.length} 镜</span>
+                        <b>{sceneLabelText(scene.sceneNumber)}</b>
+                        <span className="muted">{t('exports.materials.shotCountShort', { count: sceneIds.length })}</span>
                       </div>
                       {scene.shots.map((s) => {
                         const imageRows = s.rows.filter((r) => r.mediaKind === 'image')
@@ -1521,23 +1593,30 @@ export default function ExportPanel(): React.JSX.Element {
                           key={`${g.episodeBizId}:${s.shotBizId}`}
                         >
                           <div className="exp-shot-block-head">
-                            <label className="exp-shot-pick" title="勾选后导出范围改为「选中镜头」">
+                            <label className="exp-shot-pick" title={t('exports.materials.shotPickTitle')}>
                               <input
                                 type="checkbox"
                                 checked={selectedShots.includes(s.shotBizId)}
                                 onChange={() => toggleShot(s.shotBizId)}
-                                aria-label={`选择镜头 ${g.label} / ${shotLabelOf(s.shotNumber)}`}
+                                aria-label={t('exports.materials.shotPickAria', {
+                                  episode: g.label,
+                                  shot: shotLabelOf(s.shotNumber),
+                                })}
                               />
-                              选这一镜
+                              {t('exports.materials.shotPickLabel')}
                             </label>
                             <b>{g.label} / {shotLabelOf(s.shotNumber)}</b>
                             <span className={`chip ${imageAdopted ? 'c-ok' : 'c-pending'}`}>
-                              图片{imageAdopted ? '已采用' : '未采用'}
+                              {imageAdopted
+                                ? t('exports.materials.imageAdopted')
+                                : t('exports.materials.imageNotAdopted')}
                             </span>
                             <span className={`chip ${videoAdopted ? 'c-ok' : 'c-pending'}`}>
-                              视频{videoAdopted ? '已采用' : '未采用'}
+                              {videoAdopted
+                                ? t('exports.materials.videoAdopted')
+                                : t('exports.materials.videoNotAdopted')}
                             </span>
-                            <span className="muted">可交付 {deliverable} 个文件</span>
+                            <span className="muted">{t('exports.materials.deliverableCount', { count: deliverable })}</span>
                           </div>
                           {description && (
                             <p className="muted exp-shot-desc" title={description}>{description}</p>
@@ -1557,8 +1636,8 @@ export default function ExportPanel(): React.JSX.Element {
             {assetGroups.length > 0 && (
               <div className="exp-material-ep exp-assets">
                 <div className="exp-material-ep-head">
-                  <b>资产参考图</b>
-                  <span className="muted">{assetGroups.length} 个资产</span>
+                  <b>{t('exports.materials.assetsTitle')}</b>
+                  <span className="muted">{t('exports.materials.assetsCount', { count: assetGroups.length })}</span>
                 </div>
                 {assetGroups.map((group) => (
                   <div
@@ -1567,7 +1646,7 @@ export default function ExportPanel(): React.JSX.Element {
                   >
                     <div className="exp-shot-block-head">
                       <b>
-                        {ASSET_TYPE_LABEL[group.assetType as Exclude<ExportAssetType, 'shot'>]}
+                        {t(ASSET_TYPE_LABEL[group.assetType as Exclude<ExportAssetType, 'shot'>])}
                         {' · '}
                         {group.name}
                       </b>
@@ -1585,10 +1664,10 @@ export default function ExportPanel(): React.JSX.Element {
 
         {/* ---------- 右：导出配置（360） ---------- */}
         <aside className="card exp-config">
-          <h2>导出配置</h2>
+          <h2>{t('exports.config.title')}</h2>
 
           <div className="exp-config-block">
-            <span className="exp-config-label">导出范围</span>
+            <span className="exp-config-label">{t('exports.config.scope')}</span>
             <div className="exp-seg">
               {(['project', 'episode', 'shots'] as ExportScope[]).map((s) => (
                 <button
@@ -1596,7 +1675,7 @@ export default function ExportPanel(): React.JSX.Element {
                   className={scope === s ? 'on' : 'ghost'}
                   onClick={() => pickScope(s)}
                 >
-                  {SCOPE_LABEL[s]}
+                  {t(SCOPE_LABEL[s])}
                 </button>
               ))}
             </div>
@@ -1605,7 +1684,7 @@ export default function ExportPanel(): React.JSX.Element {
                 className="exp-select"
                 value={episodeBizId}
                 onChange={(e) => { setEpisodeBizId(e.target.value); invalidate() }}
-                aria-label="选择分集"
+                aria-label={t('exports.config.episodeSelectAria')}
               >
                 {episodes.map((e) => (
                   <option key={e.episodeBizId} value={e.episodeBizId}>
@@ -1616,80 +1695,83 @@ export default function ExportPanel(): React.JSX.Element {
             )}
             {scope === 'shots' && (
               <div className="exp-config-row">
-                <span className="muted">已选 {selectedShots.length} 个镜头</span>
-                <button className="ghost" onClick={clearShotSelection}>清空选中</button>
+                <span className="muted">{t('exports.scope.shotsSelected', { count: selectedShots.length })}</span>
+                <button className="ghost" onClick={clearShotSelection}>{t('exports.config.clearSelection')}</button>
               </div>
             )}
             {!hasShotSelection && (
               <p className="muted exp-hint">
-                在中间列表勾选「选这一场」或「选这一镜」可改为「选中镜头」；取消全部勾选回到项目范围。
+                {t('exports.config.shotHint')}
               </p>
             )}
           </div>
 
           <div className="exp-config-block">
-            <span className="exp-config-label">内容</span>
+            <span className="exp-config-label">{t('exports.config.content')}</span>
             <div className="exp-config-row exp-content-checks">
               <label className="exp-check">
                 <input type="checkbox" checked={includeImage} onChange={() => toggleContent('image')} />
-                图片
+                {t('exports.media.image')}
               </label>
               <label className="exp-check">
                 <input type="checkbox" checked={includeVideo} onChange={() => toggleContent('video')} />
-                视频
+                {t('exports.media.video')}
               </label>
               <label className="exp-check">
                 <input type="checkbox" checked={includeAssetRefs} onChange={() => toggleContent('assets')} />
-                资产参考图
+                {t('exports.content.assets')}
               </label>
               <label className="exp-check">
                 <input type="checkbox" checked={includeOtherMedia} onChange={() => toggleContent('otherMedia')} />
-                其他媒体
+                {t('exports.content.otherMedia')}
               </label>
               <label className="exp-check">
                 <input type="checkbox" checked={includeProjectDocs} onChange={() => toggleContent('projectDocs')} />
-                项目资料
+                {t('exports.content.projectDocs')}
               </label>
             </div>
             {includeOtherMedia && (
               <div className="exp-other-media">
                 <p className="muted exp-hint">
-                  素材库中未归属镜头 / 资产的图片、视频、音频、其他文件（{otherMediaCandidates.length} 个）；勾选后复制到 06_其他素材。
+                  {t('exports.config.otherMediaHint', { count: otherMediaCandidates.length })}
                 </p>
                 {otherMediaCandidates.length === 0 && (
-                  <p className="empty">素材库里还没有未归属镜头 / 资产的其他素材</p>
+                  <p className="empty">{t('exports.config.otherMediaEmpty')}</p>
                 )}
                 {otherMediaCandidates.length > 0 && (
-                  <div className="exp-other-filters" role="group" aria-label="其他媒体筛选">
+                  <div className="exp-other-filters" role="group" aria-label={t('exports.config.otherMediaFilterAria')}>
                     <input
                       className="path-input"
                       value={otherFilterName}
-                      placeholder="按名称筛选"
-                      aria-label="其他媒体名称筛选"
+                      placeholder={t('exports.config.otherMediaNamePlaceholder')}
+                      aria-label={t('exports.config.otherMediaNameAria')}
                       onChange={(e) => setOtherFilterName(e.target.value)}
                     />
                     <select
                       className="exp-select"
                       value={otherFilterType}
-                      aria-label="其他媒体类型筛选"
+                      aria-label={t('exports.config.otherMediaTypeAria')}
                       onChange={(e) => setOtherFilterType(e.target.value as 'all' | ExportOtherMediaType)}
                     >
-                      <option value="all">全部类型</option>
-                      {(['image', 'video', 'audio', 'other'] as ExportOtherMediaType[]).map((t) => (
-                        <option key={t} value={t}>{OTHER_MEDIA_TYPE_LABEL[t]}</option>
+                      <option value="all">{t('exports.config.typeAll')}</option>
+                      {(['image', 'video', 'audio', 'other'] as ExportOtherMediaType[]).map((mediaType) => (
+                        <option key={mediaType} value={mediaType}>{t(OTHER_MEDIA_TYPE_LABEL[mediaType])}</option>
                       ))}
                     </select>
                     <select
                       className="exp-select"
                       value={otherFilterSource}
-                      aria-label="其他媒体来源筛选"
+                      aria-label={t('exports.config.otherMediaSourceAria')}
                       onChange={(e) => setOtherFilterSource(e.target.value as 'all' | 'imported' | 'generated')}
                     >
-                      <option value="all">全部来源</option>
-                      <option value="imported">外部导入</option>
-                      <option value="generated">生成</option>
+                      <option value="all">{t('exports.config.sourceAll')}</option>
+                      <option value="imported">{t('exports.config.sourceImported')}</option>
+                      <option value="generated">{t('exports.config.sourceGenerated')}</option>
                     </select>
-                    <span className="muted">显示 {visibleOtherMedia.length} / {otherMediaCandidates.length}</span>
+                    <span className="muted">{t('exports.config.otherMediaShowing', {
+                      visible: visibleOtherMedia.length,
+                      total: otherMediaCandidates.length,
+                    })}</span>
                   </div>
                 )}
                 <div className="exp-other-list">
@@ -1701,10 +1783,12 @@ export default function ExportPanel(): React.JSX.Element {
                         onChange={() => toggleOtherMedia(m.fileBizId)}
                       />
                       <span className="exp-other-name" title={m.relPath}>{m.fileName}</span>
-                      <span className="muted">{OTHER_MEDIA_TYPE_LABEL[m.mediaType] ?? '其他'}</span>
-                      <span className="muted">{m.sourceType === 'generated' ? '生成' : '外部导入'}</span>
+                      <span className="muted">{t(OTHER_MEDIA_TYPE_LABEL[m.mediaType] ?? 'exports.media.other')}</span>
+                      <span className="muted">{m.sourceType === 'generated'
+                        ? t('exports.config.sourceGenerated')
+                        : t('exports.config.sourceImported')}</span>
                       <span className="muted exp-size">{formatSize(m.size)}</span>
-                      {m.fileState === 'missing' && <span className="chip c-missing">文件缺失</span>}
+                      {m.fileState === 'missing' && <span className="chip c-missing">{t(WARN_LABEL.missingFile)}</span>}
                     </label>
                   ))}
                 </div>
@@ -1713,7 +1797,7 @@ export default function ExportPanel(): React.JSX.Element {
             {includeProjectDocs && (
               <div className="exp-doc-options">
                 <p className="muted exp-hint">
-                  项目信息固定生成；以下资料按需勾选（默认「资料内容」未勾选时不产生 07 目录）。
+                  {t('exports.config.docsHint')}
                 </p>
                 <div className="exp-config-row exp-content-checks">
                   {DOC_KIND_OPTIONS.map((kind) => (
@@ -1723,12 +1807,12 @@ export default function ExportPanel(): React.JSX.Element {
                         checked={docKinds.includes(kind)}
                         onChange={() => toggleDocKind(kind)}
                       />
-                      {DOC_KIND_LABEL[kind]}
+                      {t(DOC_KIND_LABEL[kind])}
                     </label>
                   ))}
                 </div>
                 <div className="exp-config-row">
-                  <span className="muted">资料格式</span>
+                  <span className="muted">{t('exports.config.docFormatLabel')}</span>
                   <div className="exp-seg">
                     {(['markdown', 'json', 'csvMarkdown'] as ExportProjectDocFormat[]).map((f) => (
                       <button
@@ -1742,35 +1826,35 @@ export default function ExportPanel(): React.JSX.Element {
                   </div>
                 </div>
                 <p className="muted exp-hint">
-                  资料导出使用这里明确选择的格式；剧本保持原文件文本，随资料一起复制。
+                  {t('exports.config.docsExportHint')}
                 </p>
               </div>
             )}
             {!hasContent && (
               <p className="exp-error">
-                未选择交付内容：至少勾选图片 / 视频 / 资产参考图 / 其他媒体 / 项目资料之一。
+                {t('exports.config.noContent')}
               </p>
             )}
           </div>
 
           <div className="exp-config-block">
-            <span className="exp-config-label">交付名称</span>
+            <span className="exp-config-label">{t('exports.config.packageName')}</span>
             <input
               className="path-input"
               value={packageName}
               maxLength={80}
               onChange={(e) => { setPackageName(e.target.value); setPlan(null); setReport(null) }}
-              placeholder={materials?.defaultPackageName ?? '<项目名>_交付_<时间戳>'}
-              aria-label="交付名称"
+              placeholder={materials?.defaultPackageName ?? t('exports.config.packageNamePlaceholder')}
+              aria-label={t('exports.config.packageName')}
             />
             <p className="muted exp-hint">
-              默认 &lt;项目名&gt;_交付_&lt;YYYYMMDD-HHmmss&gt;；不能为空、最多 80 字符，不能含 \ / : * ? " &lt; &gt; |
+              {t('exports.config.packageNameHint')}
             </p>
           </div>
 
           {/* U12-03 命名规则：统一交付命名（默认）/ 保留原始文件名 */}
           <div className="exp-config-block">
-            <span className="exp-config-label">文件命名规则</span>
+            <span className="exp-config-label">{t('exports.config.naming')}</span>
             <div className="exp-seg">
               {(['unified', 'original'] as ExportNamingMode[]).map((mode) => (
                 <button
@@ -1778,41 +1862,41 @@ export default function ExportPanel(): React.JSX.Element {
                   className={namingMode === mode ? 'on' : 'ghost'}
                   onClick={() => pickNamingMode(mode)}
                 >
-                  {NAMING_LABEL[mode]}
+                  {t(NAMING_LABEL[mode])}
                 </button>
               ))}
             </div>
             <p className="muted exp-hint">
               {namingMode === 'unified'
-                ? '统一交付命名：EP01_SC01_SH001_IMAGE_V01.ext（分集_场次_镜头_素材类型_版本号）'
-                : '保留原始文件名：如 IMG_000001.png；同名冲突自动追加 -2 / -3，不覆盖'}
+                ? t('exports.config.namingUnifiedHint')
+                : t('exports.config.namingOriginalHint')}
             </p>
             <p className="muted exp-hint">
-              中间列表显示的是交付包内的实际文件名；清单记录原始名与交付名。
+              {t('exports.config.namingListHint')}
             </p>
           </div>
 
           {/* U12-08 文件夹名称：用户可改；只影响本次交付，记录里保存以便再次交付还原 */}
           <div className="exp-config-block">
             <div className="exp-config-row">
-              <span className="exp-config-label">文件夹名称</span>
+              <span className="exp-config-label">{t('exports.config.folders')}</span>
               <button className="ghost" onClick={() => setFoldersOpen((v) => !v)}>
-                {foldersOpen ? '收起' : '修改'}
+                {foldersOpen ? t('exports.config.foldersCollapse') : t('exports.config.foldersEdit')}
               </button>
               {foldersOpen && (
-                <button className="ghost" onClick={resetFolderNames}>恢复默认</button>
+                <button className="ghost" onClick={resetFolderNames}>{t('exports.config.foldersReset')}</button>
               )}
             </div>
             {foldersOpen && (
               <div className="exp-folder-names">
-                {FOLDER_FIELDS.map(({ key, label }) => (
+                {FOLDER_FIELDS.map(({ key, labelKey }) => (
                   <label className="exp-check exp-folder-row" key={key}>
-                    <span className="muted">{label}</span>
+                    <span className="muted">{t(labelKey)}</span>
                     <input
                       className="path-input"
                       value={folderNames[key]}
                       maxLength={60}
-                      aria-label={`${label}文件夹名称`}
+                      aria-label={t('exports.config.folderNameAria', { label: t(labelKey) })}
                       onChange={(e) => patchFolderName(key, e.target.value)}
                     />
                   </label>
@@ -1822,13 +1906,13 @@ export default function ExportPanel(): React.JSX.Element {
             )}
             {!foldersOpen && (
               <p className="muted exp-hint">
-                默认使用 00_交付说明 / 01_分镜图片 / …；只创建本次有内容的目录。
+                {t('exports.config.foldersDefaultHint')}
               </p>
             )}
           </div>
 
           <div className="exp-config-block">
-            <span className="exp-config-label">版本</span>
+            <span className="exp-config-label">{t('exports.config.version')}</span>
             <div className="exp-config-row">
               {VERSION_MODES.map((m) => (
                 <button
@@ -1836,7 +1920,7 @@ export default function ExportPanel(): React.JSX.Element {
                   className={versionMode === m.mode ? 'on' : 'ghost'}
                   onClick={() => pickVersionMode(m.mode)}
                 >
-                  {m.label}
+                  {t(m.labelKey)}
                 </button>
               ))}
             </div>
@@ -1844,7 +1928,7 @@ export default function ExportPanel(): React.JSX.Element {
               ? (
                 <>
                   <div className="exp-config-row">
-                    <span className="muted">已勾选 {manualVersions.length} 个版本</span>
+                    <span className="muted">{t('exports.config.manualCount', { count: manualVersions.length })}</span>
                     <button
                       className="ghost"
                       disabled={adoptedRows.length === 0}
@@ -1853,57 +1937,54 @@ export default function ExportPanel(): React.JSX.Element {
                         invalidate()
                       }}
                     >
-                      全选已采用
+                      {t('exports.config.selectAllAdopted')}
                     </button>
                     <button
                       className="ghost"
                       disabled={manualVersions.length === 0}
                       onClick={() => { setManualVersions([]); invalidate() }}
                     >
-                      清空
+                      {t('exports.config.clear')}
                     </button>
                   </div>
                   <p className="muted exp-hint">
-                    在中间列表勾选已采用版本；候选 / 未采用不导出，也不改变默认版本。
+                    {t('exports.config.manualHint')}
                   </p>
                 </>
               )
               : (
                 <p className="muted exp-hint">
-                  默认版本：镜头图 = 当前采用，镜头视频 = 已采用，资产图 = 已采用默认；候选不选。
+                  {t('exports.config.defaultVersionHint')}
                 </p>
               )}
           </div>
 
           <div className="exp-config-block">
-            <span className="exp-config-label">交付目录</span>
+            <span className="exp-config-label">{t('exports.config.targetDirLabel')}</span>
             <div className="exp-config-row">
               <input
                 className="path-input"
                 value={targetDir}
                 onChange={(e) => { setTargetDir(e.target.value); setPlan(null); setReport(null) }}
-                placeholder="选一个目录；交付包会建成 <项目名>_交付_<时间戳>/"
+                placeholder={t('exports.config.targetDirPlaceholder')}
               />
-              <button className="ghost" onClick={() => void pickTargetDir()}>选择目录</button>
+              <button className="ghost" onClick={() => void pickTargetDir()}>{t('exports.config.pickDir')}</button>
             </div>
             <p className="muted exp-hint">
-              目录结构：00_交付说明 · 01_分镜图片/第01集/第01场/EP01_SC01_SH001_IMAGE_V01.png ·
-              02_生成视频/第01集/第01场/EP01_SC01_SH001_VIDEO_V01.mp4 · 03_角色参考 · 04_场景参考 ·
-              05_道具参考 · 06_其他素材 · 07_项目资料；只创建本次有内容的目录，
-              同名文件不覆盖（追加 -2），目标已有相同文件直接跳过。
+              {t('exports.config.targetDirHint')}
             </p>
           </div>
 
           {/* U12-01 交付进度：只按主进程真实完成数量画；没事件时不显示百分比 */}
           {working && (busy === 'run' || busy === 'retry' || busy === 'resume') && (
             <div className="exp-config-block exp-progress-block" aria-live="polite">
-              <span className="exp-config-label">交付进度</span>
+              <span className="exp-config-label">{t('exports.progress.title')}</span>
               {progress === null
                 ? (
                   <>
-                    <Progress indeterminate label="导出中…" />
+                    <Progress indeterminate label={t('exports.busy.exporting')} />
                     <p className="muted exp-hint">
-                      正在导出：还没收到进度事件，不显示百分比（不伪造进度）。
+                      {t('exports.progress.indeterminateHint')}
                     </p>
                   </>
                 )
@@ -1912,17 +1993,21 @@ export default function ExportPanel(): React.JSX.Element {
                     <Progress
                       value={progress.total > 0 ? (progress.done / progress.total) * 100 : 0}
                       indeterminate={progress.total === 0}
-                      label={`${PHASE_LABEL[progress.phase]} · 已完成 ${progress.done} / ${progress.total}`}
+                      label={t('exports.progress.label', {
+                        phase: t(PHASE_LABEL[progress.phase]),
+                        done: progress.done,
+                        total: progress.total,
+                      })}
                     />
                     <div className="exp-summary">
-                      <span className="muted">阶段 <b>{PHASE_LABEL[progress.phase]}</b></span>
-                      <span className="muted">总文件 <b>{progress.total}</b></span>
-                      <span className="muted">已完成 <b className="v good">{progress.done}</b></span>
-                      <span className="muted">失败 <b className={progress.failed > 0 ? 'v bad' : ''}>{progress.failed}</b></span>
+                      <span className="muted">{t('exports.progress.phase')} <b>{t(PHASE_LABEL[progress.phase])}</b></span>
+                      <span className="muted">{t('exports.progress.totalFiles')} <b>{progress.total}</b></span>
+                      <span className="muted">{t('exports.progress.done')} <b className="v good">{progress.done}</b></span>
+                      <span className="muted">{t('exports.progress.failed')} <b className={progress.failed > 0 ? 'v bad' : ''}>{progress.failed}</b></span>
                     </div>
                     {progress.currentFile && (
                       <p className="muted exp-hint exp-current-file" title={progress.currentFile}>
-                        当前文件：{progress.currentFile}
+                        {t('exports.progress.currentFile', { file: progress.currentFile })}
                       </p>
                     )}
                     {progress.failedItems.length > 0 && (
@@ -1943,54 +2028,64 @@ export default function ExportPanel(): React.JSX.Element {
 
           {/* U12-08 实时预计目录结构：选择变化时立即推算，不必先跑完整预检 */}
           <div className="exp-config-block">
-            <span className="exp-config-label">预计目录结构（实时）</span>
-            {!hasContent && <p className="empty">先勾选至少一类交付内容</p>}
-            {hasContent && previewBusy && !previewPlan && <p className="muted">正在推算目录结构…</p>}
+            <span className="exp-config-label">{t('exports.preview.title')}</span>
+            {!hasContent && <p className="empty">{t('exports.preview.noContent')}</p>}
+            {hasContent && previewBusy && !previewPlan && <p className="muted">{t('exports.preview.computing')}</p>}
             {hasContent && previewError && (
-              <p className="exp-error">无法推算目录结构：{previewError}</p>
+              <p className="exp-error">{t('exports.preview.error', { error: previewError })}</p>
             )}
             {hasContent && previewPlan && (
               <>
                 <pre className="exp-tree">{planTreeText(previewPlan)}</pre>
                 <div className="exp-summary">
-                  <span>镜头 <b>{previewPlan.stats.shots}</b></span>
-                  <span>文件 <b>{previewPlan.stats.items}</b></span>
-                  <span className="muted">图片 {previewPlan.stats.images} · 视频 {previewPlan.stats.videos}</span>
-                  <span className="muted">资产图 {previewPlan.stats.assets}</span>
+                  <span>{t('exports.preview.shots')} <b>{previewPlan.stats.shots}</b></span>
+                  <span>{t('exports.preview.files')} <b>{previewPlan.stats.items}</b></span>
+                  <span className="muted">{t('exports.preview.imagesVideos', {
+                    images: previewPlan.stats.images,
+                    videos: previewPlan.stats.videos,
+                  })}</span>
+                  <span className="muted">{t('exports.preview.assets', { assets: previewPlan.stats.assets })}</span>
                   <span className="muted">
-                    其他媒体 {previewPlan.stats.otherMedia}（音频 {previewPlan.stats.audio}） ·
-                    项目资料 {previewPlan.stats.projectDocs}
+                    {t('exports.preview.otherMediaDocs', {
+                      otherMedia: previewPlan.stats.otherMedia,
+                      audio: previewPlan.stats.audio,
+                      docs: previewPlan.stats.projectDocs,
+                    })}
                   </span>
-                  <span className="muted">预计总大小 {formatBytes(previewPlan.totalBytes)}</span>
+                  <span className="muted">{t('exports.preview.totalSize', {
+                    size: formatBytes(previewPlan.totalBytes),
+                  })}</span>
                 </div>
                 <p className="muted exp-hint">
-                  已选 <b>{selectedShots.length}</b> 个镜头 · 跳过 {previewPlan.stats.skipped} 项；
-                  预检会再核对文件与磁盘空间。
+                  {t('exports.preview.selectedSummary', {
+                    count: selectedShots.length,
+                    skipped: previewPlan.stats.skipped,
+                  })}
                 </p>
               </>
             )}
           </div>
 
           <div className="exp-config-block">
-            <span className="exp-config-label">交付检查</span>
+            <span className="exp-config-label">{t('exports.check.title')}</span>
             {!plan && (
               <p className="muted exp-hint">
-                先预检；改过范围 / 内容 / 命名 / 目录后要重新预检。检查在底部操作栏执行。
+                {t('exports.check.hint')}
               </p>
             )}
             {redeliverFromId !== null && (
               <div className="row-actions">
                 <span className="muted exp-hint">
-                  再次交付：已载入历史配置，确认无误后预检并导出；同名包目录会自动换新，不覆盖历史包。
+                  {t('exports.check.redeliverHint')}
                 </span>
                 <button
                   className="ghost"
                   onClick={() => {
                     setRedeliverFromId(null)
-                    setNotice('已退出再次交付：下次导出按当前配置新建交付包')
+                    setNotice(t('exports.notices.exitRedeliver'))
                   }}
                 >
-                  取消再次交付
+                  {t('exports.check.cancelRedeliver')}
                 </button>
               </div>
             )}
@@ -1998,23 +2093,30 @@ export default function ExportPanel(): React.JSX.Element {
             {plan && (
               <div className="exp-plan">
                 <div className="exp-summary">
-                  <span>镜头 <b>{plan.stats.shots}</b></span>
-                  <span>文件 <b>{plan.stats.items}</b></span>
-                  <span className="muted">图片 {plan.stats.images} · 视频 {plan.stats.videos}</span>
-                  <span className="muted">资产图 {plan.stats.assets}</span>
+                  <span>{t('exports.plan.shots')} <b>{plan.stats.shots}</b></span>
+                  <span>{t('exports.plan.files')} <b>{plan.stats.items}</b></span>
+                  <span className="muted">{t('exports.plan.imagesVideos', {
+                    images: plan.stats.images,
+                    videos: plan.stats.videos,
+                  })}</span>
+                  <span className="muted">{t('exports.plan.assets', { assets: plan.stats.assets })}</span>
                   <span className="muted">
-                    其他媒体 {plan.stats.otherMedia}（音频 {plan.stats.audio}）· 项目资料 {plan.stats.projectDocs}
+                    {t('exports.plan.otherMediaDocs', {
+                      otherMedia: plan.stats.otherMedia,
+                      audio: plan.stats.audio,
+                      docs: plan.stats.projectDocs,
+                    })}
                   </span>
-                  <span className="muted">跳过 {plan.stats.skipped}</span>
-                  <span className="muted">包名 {plan.packageName}</span>
+                  <span className="muted">{t('exports.plan.skipped', { count: plan.stats.skipped })}</span>
+                  <span className="muted">{t('exports.plan.packageName', { name: plan.packageName })}</span>
                 </div>
 
-                <div className="exp-plan-size" role="group" aria-label="预计大小与磁盘空间">
-                  <span>预计总大小 <b>{formatBytes(plan.totalBytes)}</b></span>
+                <div className="exp-plan-size" role="group" aria-label={t('exports.plan.sizeAria')}>
+                  <span>{t('exports.plan.estimatedTotal')} <b>{formatBytes(plan.totalBytes)}</b></span>
                   <span>
-                    目标磁盘剩余{' '}
+                    {t('exports.plan.freeSpace')}{' '}
                     <b className={plan.errors.some((e) => e.kind === 'noSpace') ? 'v bad' : undefined}>
-                      {plan.freeBytes === null ? '未知（系统读不到）' : formatBytes(plan.freeBytes)}
+                      {plan.freeBytes === null ? t('exports.plan.freeUnknown') : formatBytes(plan.freeBytes)}
                     </b>
                   </span>
                 </div>
@@ -2027,16 +2129,16 @@ export default function ExportPanel(): React.JSX.Element {
                   role={plan.errors.length > 0 ? 'alert' : undefined}
                 >
                   <div className="exp-check-head">
-                    <b>阻止项（{plan.errors.length}）</b>
+                    <b>{t('exports.check.errorsTitle', { count: plan.errors.length })}</b>
                     <span className="muted">
-                      {plan.errors.length > 0 ? '解决后才能导出' : '没有阻止项'}
+                      {plan.errors.length > 0 ? t('exports.check.errorsResolve') : t('exports.check.errorsNone')}
                     </span>
                   </div>
                   {plan.errors.length > 0 && (
                     <ul className="exp-warn-list">
                       {plan.errors.map((issue, i) => (
                         <li key={`${issue.kind}:${issue.assetBizId ?? issue.label}:${i}`}>
-                          <span className="chip c-missing">{ISSUE_LABEL[issue.kind]}</span>
+                          <span className="chip c-missing">{t(ISSUE_LABEL[issue.kind])}</span>
                           <b className="exp-warn-label">{issue.label}</b>
                           <span>{issue.message}</span>
                         </li>
@@ -2047,26 +2149,36 @@ export default function ExportPanel(): React.JSX.Element {
 
                 <div className={`exp-check-group${plan.warnings.length > 0 ? ' warn' : ' ok'}`}>
                   <div className="exp-check-head">
-                    <b>提示项（{plan.warnings.length}）</b>
+                    <b>{t('exports.check.warningsTitle', { count: plan.warnings.length })}</b>
                     <span className="muted">
-                      {plan.warnings.length > 0 ? '允许确认后继续' : '没有提示项'}
+                      {plan.warnings.length > 0 ? t('exports.check.warningsContinue') : t('exports.check.warningsNone')}
                     </span>
                   </div>
                   {plan.warnings.length === 0
-                    ? <p className="empty">没有提示项</p>
+                    ? <p className="empty">{t('exports.check.warningsNone')}</p>
                     : (
                       <>
                         <div className="exp-warn-counts">
-                          <span className={`chip ${WARN_CLASS.unaudited}`}>未审核 {plan.stats.unaudited}</span>
-                          <span className={`chip ${WARN_CLASS.noDefault}`}>未采用/无默认 {plan.stats.noDefault}</span>
-                          <span className={`chip ${WARN_CLASS.nonDefault}`}>版本非默认 {plan.stats.nonDefault}</span>
-                          <span className={`chip ${WARN_CLASS.assetMissing}`}>资产参考图缺失 {plan.stats.assetMissing}</span>
-                          <span className={`chip ${WARN_CLASS.nameConflict}`}>文件名冲突 {plan.stats.nameConflicts}</span>
+                          <span className={`chip ${WARN_CLASS.unaudited}`}>{t('exports.check.counts.unaudited', {
+                            count: plan.stats.unaudited,
+                          })}</span>
+                          <span className={`chip ${WARN_CLASS.noDefault}`}>{t('exports.check.counts.noDefault', {
+                            count: plan.stats.noDefault,
+                          })}</span>
+                          <span className={`chip ${WARN_CLASS.nonDefault}`}>{t('exports.check.counts.nonDefault', {
+                            count: plan.stats.nonDefault,
+                          })}</span>
+                          <span className={`chip ${WARN_CLASS.assetMissing}`}>{t('exports.check.counts.assetMissing', {
+                            count: plan.stats.assetMissing,
+                          })}</span>
+                          <span className={`chip ${WARN_CLASS.nameConflict}`}>{t('exports.check.counts.nameConflict', {
+                            count: plan.stats.nameConflicts,
+                          })}</span>
                         </div>
                         <ul className="exp-warn-list">
                           {plan.warnings.map((w, i) => (
                             <li key={`${w.kind}:${w.assetBizId}:${i}`}>
-                              <span className={`chip ${WARN_CLASS[w.kind]}`}>{WARN_LABEL[w.kind]}</span>
+                              <span className={`chip ${WARN_CLASS[w.kind]}`}>{t(WARN_LABEL[w.kind])}</span>
                               <b className="exp-warn-label">{w.label}</b>
                               <span>{w.message}</span>
                             </li>
@@ -2079,7 +2191,7 @@ export default function ExportPanel(): React.JSX.Element {
                               checked={ackWarnings}
                               onChange={(e) => setAckWarnings(e.target.checked)}
                             />
-                            已了解上述 {plan.warnings.length} 条提示，继续导出
+                            {t('exports.check.ack', { count: plan.warnings.length })}
                           </label>
                         )}
                       </>
@@ -2088,7 +2200,7 @@ export default function ExportPanel(): React.JSX.Element {
 
                 {plan.skipped.length > 0 && (
                   <details className="exp-details">
-                    <summary>跳过明细（{plan.skipped.length}）</summary>
+                    <summary>{t('exports.check.skippedDetails', { count: plan.skipped.length })}</summary>
                     <ul className="exp-warn-list">
                       {plan.skipped.map((s, i) => (
                         <li key={`${s.assetBizId}:${s.mediaKind ?? 'x'}:${i}`}>
@@ -2108,49 +2220,49 @@ export default function ExportPanel(): React.JSX.Element {
       {report && (
         <section className="card exp-report-card">
           <h2>
-            交付结果
-            <StatusChip status={STATUS_CHIP[report.status]} label={STATUS_LABEL[report.status]} />
+            {t('exports.report.title')}
+            <StatusChip status={STATUS_CHIP[report.status]} label={t(STATUS_LABEL[report.status])} />
           </h2>
           <div className="exp-summary">
-            <span>包名 <b>{report.packageName}</b></span>
-            <span>文件 <b>{report.total}</b></span>
-            <span>成功 <b className="v good">{report.succeeded}</b></span>
-            <span>失败 <b className={report.failed > 0 ? 'v bad' : 'muted'}>{report.failed}</b></span>
-            <span>跳过 <b>{report.skipped}</b></span>
-            {report.reused > 0 && <span className="muted">复用已有相同文件 <b>{report.reused}</b></span>}
-            <span className="muted">总大小 <b>{formatBytes(report.totalBytes)}</b></span>
-            <span className="muted">完成时间 <b>{formatTime(report.finishedAt)}</b></span>
-            <span className="muted">命名 {NAMING_LABEL[report.namingMode]}</span>
+            <span>{t('exports.report.packageName')} <b>{report.packageName}</b></span>
+            <span>{t('exports.report.files')} <b>{report.total}</b></span>
+            <span>{t('exports.report.succeeded')} <b className="v good">{report.succeeded}</b></span>
+            <span>{t('exports.report.failed')} <b className={report.failed > 0 ? 'v bad' : 'muted'}>{report.failed}</b></span>
+            <span>{t('exports.report.skipped')} <b>{report.skipped}</b></span>
+            {report.reused > 0 && <span className="muted">{t('exports.report.reused')} <b>{report.reused}</b></span>}
+            <span className="muted">{t('exports.report.totalSize')} <b>{formatBytes(report.totalBytes)}</b></span>
+            <span className="muted">{t('exports.report.finishedAt')} <b>{formatTime(report.finishedAt)}</b></span>
+            <span className="muted">{t('exports.report.naming')} {t(NAMING_LABEL[report.namingMode])}</span>
           </div>
           <div className="exp-path-row">
-            <span className="muted">交付目录</span>
+            <span className="muted">{t('exports.report.dir')}</span>
             <code className="exp-path">{report.packageDir}</code>
             <button className="ghost" onClick={() => void openFolder(report.packageDir, 'result')}>
-              打开文件夹
+              {t('exports.actions.openFolder')}
             </button>
           </div>
-          {openError && <p className="exp-error">打开失败：{openError}</p>}
+          {openError && <p className="exp-error">{t('exports.report.openFailed', { error: openError })}</p>}
           {report.manifestPath && (
             <div className="exp-path-row">
-              <span className="muted">交付清单</span>
+              <span className="muted">{t('exports.report.manifest')}</span>
               <code className="exp-path">{report.manifestPath}</code>
               <button className="ghost" onClick={() => void openManifest(report.manifestPath!)}>
-                查看交付清单
+                {t('exports.report.openManifest')}
               </button>
             </div>
           )}
           <div className="row-actions">
             <button className="ghost" disabled={working} onClick={() => void againFromReport()}>
-              再次导出
+              {t('exports.report.again')}
             </button>
             <button className="ghost" disabled={working} onClick={returnToCenter}>
-              返回交付中心
+              {t('exports.report.back')}
             </button>
-            <span className="muted">再次导出只载入本次配置，确认后重新预检 / 导出。</span>
+            <span className="muted">{t('exports.report.againHint')}</span>
           </div>
           {report.failures.length > 0 && (
             <>
-              <h3 className="exp-subhead">失败明细（{report.failures.length}）</h3>
+              <h3 className="exp-subhead">{t('exports.report.failuresTitle', { count: report.failures.length })}</h3>
               <ul className="exp-fail-list">
                 {report.failures.map((f, i) => (
                   <li key={`${f.assetBizId}:${f.srcRelPath}:${i}`}>
@@ -2165,8 +2277,8 @@ export default function ExportPanel(): React.JSX.Element {
           {report.retryOfExportId !== null && (
             <p className="muted">
               {resumedFromId !== null
-                ? `本次是「续跑中断交付」：原交付记录 #${report.retryOfExportId} 保持「已中断」不动，本记录是新的续跑结果。`
-                : `本次是「只重试失败项」：原交付记录 #${report.retryOfExportId} 保持不动。`}
+                ? t('exports.report.resumedNote', { id: report.retryOfExportId })
+                : t('exports.report.retryNote', { id: report.retryOfExportId })}
             </p>
           )}
           {report.failed > 0 && (
@@ -2177,38 +2289,38 @@ export default function ExportPanel(): React.JSX.Element {
                 loading={busy === 'retry'}
                 onClick={() => void retryFailed(report.exportId)}
               >
-                {busy === 'retry' ? '重试中…' : '只重试失败项'}
+                {busy === 'retry' ? t('exports.busy.retrying') : t('exports.actions.retryFailed')}
               </Button>
-              <span className="muted">写回同一交付目录，已成功文件不覆盖</span>
+              <span className="muted">{t('exports.report.retryHint')}</span>
             </div>
           )}
           <p className="muted">
-            「打开文件夹」走主进程的 export.openFolder（复用 system.openPath）；web / 测试环境没有 shell 时会提示不支持。
+            {t('exports.report.footerHint')}
           </p>
         </section>
       )}
 
       {/* U12-05 / §5.2 §11.1：底部固定 72px 交付操作栏；小窗口也保持可见 */}
-      <footer className="exp-actionbar" aria-label="交付操作">
+      <footer className="exp-actionbar" aria-label={t('exports.actionbar.aria')}>
         <div className="exp-actionbar-info">
-          <b className="exp-actionbar-name">{packageName.trim() || '未命名交付'}</b>
-          <span className="muted exp-actionbar-dir" title={targetDir || '未选择交付目录'}>
-            {targetDir.trim() || '未选择交付目录'}
+          <b className="exp-actionbar-name">{packageName.trim() || t('exports.actionbar.unnamed')}</b>
+          <span className="muted exp-actionbar-dir" title={targetDir || t('exports.actionbar.noTargetDir')}>
+            {targetDir.trim() || t('exports.actionbar.noTargetDir')}
           </span>
           <span className="muted">
-            {contentLabelOf(content)} · {NAMING_LABEL[namingMode]}
+            {contentLabelOf(content)} · {t(NAMING_LABEL[namingMode])}
           </span>
           {plan
             ? (
               <span className={plan.errors.length > 0 ? 'v bad' : plan.warnings.length > 0 ? 'v warn' : 'v good'}>
                 {plan.errors.length > 0
-                  ? `阻止 ${plan.errors.length} 项`
+                  ? t('exports.actionbar.blocked', { count: plan.errors.length })
                   : plan.warnings.length > 0
-                    ? `提示 ${plan.warnings.length} 项，确认后可导出`
-                    : '检查通过'}
+                    ? t('exports.actionbar.warnings', { count: plan.warnings.length })
+                    : t('exports.actionbar.passed')}
               </span>
             )
-            : <span className="muted">尚未预检</span>}
+            : <span className="muted">{t('exports.actionbar.notChecked')}</span>}
         </div>
         <div className="exp-actionbar-buttons">
           <Button
@@ -2217,7 +2329,7 @@ export default function ExportPanel(): React.JSX.Element {
             loading={busy === 'plan'}
             onClick={() => void onPlan()}
           >
-            {busy === 'plan' ? '预检中…' : '预检'}
+            {busy === 'plan' ? t('exports.busy.checking') : t('exports.actionbar.check')}
           </Button>
           <Button
             variant="primary"
@@ -2229,23 +2341,23 @@ export default function ExportPanel(): React.JSX.Element {
             loading={busy === 'run'}
             onClick={() => void onRun()}
           >
-            {busy === 'run' ? '导出中…' : '生成交付包'}
+            {busy === 'run' ? t('exports.busy.exporting') : t('exports.actionbar.run')}
           </Button>
         </div>
       </footer>
 
       {drawerOpen && (
         <Drawer
-          title={<span>交付历史 <span className="muted">{records.length} 条</span></span>}
+          title={<span>{t('exports.drawer.title')} <span className="muted">{t('exports.drawer.count', { count: records.length })}</span></span>}
           size="complex"
-          ariaLabel="导出记录"
+          ariaLabel={t('exports.drawer.aria')}
           onClose={() => setDrawerOpen(false)}
         >
           {drawerOpenError && <p className="exp-error">{drawerOpenError}</p>}
-          {records.length === 0 && <EmptyState title="还没有交付记录" />}
+          {records.length === 0 && <EmptyState title={t('exports.drawer.empty')} />}
 
           {records.length > 0 && (
-            <div className="exp-record-filter" role="group" aria-label="按交付状态筛选">
+            <div className="exp-record-filter" role="group" aria-label={t('exports.drawer.filterAria')}>
               {RECORD_STATUS_FILTERS.map((f) => {
                 const count = f.value === 'all'
                   ? recordCounts.all
@@ -2256,7 +2368,7 @@ export default function ExportPanel(): React.JSX.Element {
                     className={recordFilter === f.value ? 'on' : 'ghost'}
                     onClick={() => setRecordFilter(f.value)}
                   >
-                    {f.label}
+                    {t(f.labelKey)}
                     <span className="exp-cat-count">{count}</span>
                   </button>
                 )
@@ -2265,7 +2377,7 @@ export default function ExportPanel(): React.JSX.Element {
           )}
 
           {records.length > 0 && filteredRecords.length === 0 && (
-            <p className="empty">当前状态下没有交付记录。</p>
+            <p className="empty">{t('exports.drawer.filterEmpty')}</p>
           )}
 
           <div className="exp-record-list">
@@ -2275,39 +2387,44 @@ export default function ExportPanel(): React.JSX.Element {
                   key={r.id}
                 >
                   <div className="exp-record-main">
-                    <StatusChip status={STATUS_CHIP[r.status]} label={STATUS_LABEL[r.status]} />
+                    <StatusChip status={STATUS_CHIP[r.status]} label={t(STATUS_LABEL[r.status])} />
                     <b>{r.packageName}</b>
                     <span className="muted">{r.bizId}</span>
                     <span className="muted">{formatTime(r.createdAt)}</span>
                   </div>
                   <div className="exp-record-meta">
-                    <span>{SCOPE_LABEL[r.scope]} · {contentLabelOf(r.content)}</span>
-                    <span>成功 {r.succeeded} / 失败 {r.failed} / 跳过 {r.skipped} / 共 {r.total}</span>
+                    <span>{t(SCOPE_LABEL[r.scope])} · {contentLabelOf(r.content)}</span>
+                    <span>{t('exports.drawer.summary', {
+                      succeeded: r.succeeded,
+                      failed: r.failed,
+                      skipped: r.skipped,
+                      total: r.total,
+                    })}</span>
                   </div>
                   <div className="exp-record-meta">
                     <code className="exp-path" title={r.targetDir}>{r.targetDir}</code>
-                    <button className="ghost" onClick={() => void selectRecord(r.id)}>明细</button>
-                    <button className="ghost" onClick={() => void loadRerun(r)}>再次交付</button>
+                    <button className="ghost" onClick={() => void selectRecord(r.id)}>{t('exports.drawer.details')}</button>
+                    <button className="ghost" onClick={() => void loadRerun(r)}>{t('exports.drawer.again')}</button>
                     {r.status === 'interrupted' && (
                       <button
                         className="ghost"
                         disabled={working}
-                        title="写回同一交付目录：已有相同文件跳过、不同加唯一后缀，不覆盖"
+                        title={t('exports.drawer.resumeTitle')}
                         onClick={() => void resumeDelivery(r)}
                       >
-                        {busy === 'resume' ? '续跑中…' : '继续交付'}
+                        {busy === 'resume' ? t('exports.busy.resuming') : t('exports.drawer.resume')}
                       </button>
                     )}
                     {r.failed > 0 && (
                       <button className="ghost" disabled={working} onClick={() => void retryFailed(r.id)}>
-                        只重试失败项
+                        {t('exports.actions.retryFailed')}
                       </button>
                     )}
                     <button
                       className="ghost"
                       onClick={() => void openFolder(r.targetDir, 'drawer')}
                     >
-                      打开文件夹
+                      {t('exports.actions.openFolder')}
                     </button>
                   </div>
                 </div>
@@ -2316,49 +2433,57 @@ export default function ExportPanel(): React.JSX.Element {
 
             {detail && (
               <div className="exp-record-detail">
-                <h3 className="exp-subhead">交付明细（{detail.items.length}）</h3>
+                <h3 className="exp-subhead">{t('exports.drawer.detailTitle', { count: detail.items.length })}</h3>
                 <div className="exp-summary">
-                  <span>名称 <b>{detail.record.packageName}</b></span>
-                  <span className="muted">创建 {formatTime(detail.record.createdAt)}</span>
-                  <span className="muted">完成 {formatTime(detail.record.finishedAt)}</span>
+                  <span>{t('exports.drawer.name')} <b>{detail.record.packageName}</b></span>
+                  <span className="muted">{t('exports.drawer.created', { time: formatTime(detail.record.createdAt) })}</span>
+                  <span className="muted">{t('exports.drawer.finished', { time: formatTime(detail.record.finishedAt) })}</span>
                 </div>
                 <div className="exp-record-meta">
-                  <span>{SCOPE_LABEL[detail.rerun.scope]} · {contentLabelOf(detail.rerun.content)}</span>
+                  <span>{t(SCOPE_LABEL[detail.rerun.scope])} · {contentLabelOf(detail.rerun.content)}</span>
                   <span>
                     {detail.rerun.versionMode === 'manual'
-                      ? `手动版本 ${detail.rerun.manualVersions.length} 个`
-                      : '默认版本'}
+                      ? t('exports.drawer.manualVersions', { count: detail.rerun.manualVersions.length })
+                      : t('exports.versionModes.default')}
                   </span>
-                  <span>{NAMING_LABEL[detail.rerun.namingMode]}</span>
-                  <span>输出目录 {detail.rerun.targetDir}</span>
+                  <span>{t(NAMING_LABEL[detail.rerun.namingMode])}</span>
+                  <span>{t('exports.drawer.targetDir', { dir: detail.rerun.targetDir })}</span>
                 </div>
                 <div className="row-actions">
-                  <button className="ghost" onClick={() => void loadRerun(detail.record, detail)}>再次交付</button>
+                  <button className="ghost" onClick={() => void loadRerun(detail.record, detail)}>{t('exports.drawer.again')}</button>
                   {detail.record.status === 'interrupted' && (
                     <button
                       className="ghost"
                       disabled={working}
-                      title="写回同一交付目录：已有相同文件跳过、不同加唯一后缀，不覆盖"
+                      title={t('exports.drawer.resumeTitle')}
                       onClick={() => void resumeDelivery(detail.record)}
                     >
-                      {busy === 'resume' ? '续跑中…' : '继续交付'}
+                      {busy === 'resume' ? t('exports.busy.resuming') : t('exports.drawer.resume')}
                     </button>
                   )}
                   {detail.record.failed > 0 && (
                     <button className="ghost" disabled={working} onClick={() => void retryFailed(detail.record.id)}>
-                      只重试失败项
+                      {t('exports.actions.retryFailed')}
                     </button>
                   )}
-                  <span className="muted">再次交付只载入配置，不直接导出</span>
+                  <span className="muted">{t('exports.drawer.againHint')}</span>
                 </div>
                 <ul className="exp-detail-list">
                   {detail.items.map((it, i) => (
                     <li key={`${it.versionBizId ?? 'x'}:${i}`}>
                       <span className={`chip ${it.status === 'done' ? 'c-ok' : it.status === 'failed' ? 'c-missing' : 'c-pending'}`}>
-                        {it.status === 'done' ? '已交付' : it.status === 'failed' ? '失败' : '跳过'}
+                        {it.status === 'done'
+                          ? t('exports.drawer.itemDelivered')
+                          : it.status === 'failed'
+                            ? t('exports.drawer.itemFailed')
+                            : t('exports.drawer.itemSkipped')}
                       </span>
-                      <span className="muted">{it.assetType === 'shot' ? '镜头' : ASSET_TYPE_LABEL[it.assetType as Exclude<ExportAssetType, 'shot'>]}</span>
-                      <span className="muted">{it.mediaKind === 'image' ? '图片' : it.mediaKind === 'video' ? '视频' : '—'}</span>
+                      <span className="muted">{it.assetType === 'shot'
+                        ? t('exports.drawer.itemKindShot')
+                        : t(ASSET_TYPE_LABEL[it.assetType as Exclude<ExportAssetType, 'shot'>])}</span>
+                      <span className="muted">{it.mediaKind === 'image'
+                        ? t('exports.media.image')
+                        : it.mediaKind === 'video' ? t('exports.media.video') : '—'}</span>
                       <span className="exp-detail-ver">{it.versionBizId ?? '—'}</span>
                       <span className="exp-material-file" title={it.destRelPath ?? ''}>
                         {it.destRelPath ?? it.srcFileName ?? '—'}
@@ -2371,7 +2496,7 @@ export default function ExportPanel(): React.JSX.Element {
                   ))}
                 </ul>
                 <p className="muted exp-hint">
-                  记录保存的是交付当时的版本快照（版本 ID / 原始文件名 / 哈希）；之后换默认或删素材不会改变这条记录。
+                  {t('exports.drawer.snapshotHint')}
                 </p>
               </div>
             )}

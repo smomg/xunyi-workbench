@@ -21,6 +21,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ClearScope, DocObjectType } from './types.ts'
 import { TABLE_SPEC } from './types.ts'
+import mainI18n from '../i18n.ts'
 
 /** 库里的行（列名即 snake_case 字段名）—— 与 preview.ts 的 DbRow 同形 */
 type DbRow = Record<string, unknown>
@@ -98,19 +99,22 @@ export function parseClearScope(meta: {
   if (bad.length > 0) {
     return {
       ok: false,
-      reason: `clear_types 里有未知资料类型：${bad.join('、')}（可选：${Object.keys(TABLE_SPEC)
-        .filter((t) => t !== 'Project')
-        .join(' / ')}）`,
+      reason: mainI18n.t('mainDocs.clear.unknownTypes', {
+        types: bad.join(mainI18n.t('mainDocs.common.listSeparator')),
+        options: Object.keys(TABLE_SPEC)
+          .filter((t) => t !== 'Project')
+          .join(' / '),
+      }),
     }
   }
   if (types.includes('Project' as DocObjectType)) {
-    return { ok: false, reason: 'Project 是单例，不能通过 clear 操作清空' }
+    return { ok: false, reason: mainI18n.t('mainDocs.clear.projectSingleton') }
   }
   const ids = parseClearIds(meta.clearIds)
   if (types.length === 0 && ids.length === 0) {
     return {
       ok: false,
-      reason: 'operation: clear 必须给出清空范围（clear_types 或 clear_ids），空范围已拒绝',
+      reason: mainI18n.t('mainDocs.clear.scopeRequired'),
     }
   }
   return { ok: true, scope: { types, ids } }
@@ -147,7 +151,7 @@ function aliveRowsOfType(db: DatabaseSync, type: DocObjectType): DbRow[] {
 export function collectClearTargets(db: DatabaseSync, scope: ClearScope): ClearTargetsResult {
   const { types, ids } = scope
   if (types.length === 0 && ids.length === 0) {
-    return { ok: false, reason: '清空范围为空' }
+    return { ok: false, reason: mainI18n.t('mainDocs.clear.emptyScope') }
   }
 
   const targets: ClearTarget[] = []
@@ -180,7 +184,9 @@ export function collectClearTargets(db: DatabaseSync, scope: ClearScope): ClearT
         if (type === 'Project') continue
         const row = aliveRow(db, type, id)
         if (!row) continue
-        if (found) return { ok: false, reason: `ID ${id} 同时出现在多个资料类型里，请用 clear_types 限定` }
+        if (found) {
+          return { ok: false, reason: mainI18n.t('mainDocs.clear.idAmbiguous', { id }) }
+        }
         found = { type, bizId: id, row }
       }
       if (found) {
@@ -191,10 +197,15 @@ export function collectClearTargets(db: DatabaseSync, scope: ClearScope): ClearT
   }
 
   if (notFound.length > 0) {
-    return { ok: false, reason: `clear_ids 里这些资料不存在或已删除：${notFound.join('、')}` }
+    return {
+      ok: false,
+      reason: mainI18n.t('mainDocs.clear.idsMissing', {
+        ids: notFound.join(mainI18n.t('mainDocs.common.listSeparator')),
+      }),
+    }
   }
   if (targets.length === 0) {
-    return { ok: false, reason: '清空范围没有匹配到任何存活资料（空范围不执行）' }
+    return { ok: false, reason: mainI18n.t('mainDocs.clear.noTargets') }
   }
   return { ok: true, targets }
 }
@@ -230,6 +241,8 @@ export function logicallyDeleteDoc(
 
 /** 记录来源说明，写进 change_log.note；`reason` 是用户可读的补充。 */
 export function clearReason(packageBizId: string, reason?: string): string {
-  const suffix = reason && reason.trim() ? `：${reason.trim()}` : ''
-  return `清空操作（导入包 ${packageBizId}）${suffix}`
+  const suffix = reason && reason.trim()
+    ? mainI18n.t('mainDocs.clear.reasonSuffix', { reason: reason.trim() })
+    : ''
+  return mainI18n.t('mainDocs.clear.reason', { packageId: packageBizId, suffix })
 }

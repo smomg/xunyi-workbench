@@ -23,6 +23,7 @@ import {
   type AlignedLine,
   type ForcedAligner,
 } from './types.ts'
+import mainI18n from '../../i18n.ts'
 
 interface WhisperToken {
   p?: number
@@ -65,11 +66,11 @@ function languageOf(req: AlignRequest): string {
 export function createWhisperCliAligner(bin: string, modelPath: string): ForcedAligner {
   return {
     name: 'whisper-cli',
-    label: 'whisper.cpp（仅取时间戳）',
-    requires: 'whisper-cli 在 PATH，且 DSH_WHISPER_MODEL 指向 ggml 模型；严格的字级对齐请用 aeneas',
+    get label() { return mainI18n.t('mainAdapters.alignment.whisper.label') },
+    get requires() { return mainI18n.t('mainAdapters.alignment.whisper.requires') },
     async align(req: AlignRequest): Promise<AlignResult> {
       if (req.lines.length === 0) {
-        throw new AlignError({ message: '没有台词行，无法对齐', code: 'alignFailed' })
+        throw new AlignError({ message: mainI18n.t('mainAdapters.alignment.noLines'), code: 'alignFailed' })
       }
       const dir = mkdtempSync(join(tmpdir(), 'dsw-align-whisper-'))
       const outPrefix = join(dir, 'out')
@@ -90,7 +91,7 @@ export function createWhisperCliAligner(bin: string, modelPath: string): ForcedA
           parsed = JSON.parse(readFileSync(`${outPrefix}.json`, 'utf8')) as WhisperJson
         } catch (e) {
           throw new AlignError({
-            message: `whisper-cli 没有产出可解析的时间戳：${(e as Error).message}`,
+            message: mainI18n.t('mainAdapters.alignment.whisper.unparseable', { message: (e as Error).message }),
             detail: (e as Error).message,
           })
         }
@@ -98,16 +99,17 @@ export function createWhisperCliAligner(bin: string, modelPath: string): ForcedA
         const segments = Array.isArray(parsed.transcription) ? parsed.transcription : []
         if (segments.length !== req.lines.length) {
           throw new AlignError({
-            message:
-              `whisper-cli 识别出 ${segments.length} 段，台词有 ${req.lines.length} 行 —— ` +
-              '段数不一致时拒绝猜时间码；请改用 aeneas（文本+音频强制对齐）',
+            message: mainI18n.t('mainAdapters.alignment.whisper.segmentMismatch', {
+              segments: segments.length,
+              lines: req.lines.length,
+            }),
           })
         }
 
         const produced: AlignedLine[] = segments.map((seg) => {
           const range = segmentRange(seg)
           if (!range) {
-            throw new AlignError({ message: 'whisper-cli 的时间戳字段缺失（offsets / timestamps）' })
+            throw new AlignError({ message: mainI18n.t('mainAdapters.alignment.whisper.missingTimestamps') })
           }
           const probs = (seg.tokens ?? [])
             .map((t) => t.p)
@@ -128,7 +130,7 @@ export function createWhisperCliAligner(bin: string, modelPath: string): ForcedA
             ? confidences.reduce((a, b) => a + b, 0) / confidences.length
             : null,
           aligner: 'whisper-cli',
-          note: '仅采用时间戳；识别文本已丢弃，字幕文本来自已知台词',
+          note: mainI18n.t('mainAdapters.alignment.whisper.note'),
         }
       } finally {
         try { rmSync(dir, { recursive: true, force: true }) } catch { /* ignore */ }

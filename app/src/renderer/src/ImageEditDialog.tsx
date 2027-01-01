@@ -11,6 +11,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { useUnsavedChanges } from './unsaved'
 import type {
   AssetType,
@@ -21,6 +22,7 @@ import type {
 } from '@shared/ipc-contract'
 import { Button, Dialog } from './ui'
 import './image-edit.css'
+import i18n from './i18n'
 
 /** 涂抹笔刷直径（原图像素） */
 const BRUSH = 28
@@ -39,15 +41,8 @@ interface Rect {
   h: number
 }
 
-const STATUS_LABEL: Record<JobStatus, string> = {
-  pending: '待提交',
-  submitting: '提交中',
-  queued: '排队中',
-  generating: '生成中',
-  succeeded: '成功',
-  failed: '失败',
-  unknown: '状态未知',
-  cancelled: '已取消',
+function statusText(status: JobStatus): string {
+  return i18n.t(`imageEditDialog.status.${status}`)
 }
 
 const TERMINAL: readonly JobStatus[] = ['succeeded', 'failed', 'cancelled']
@@ -76,6 +71,7 @@ export default function ImageEditDialog({
   /** 新候选建好后通知父级刷新候选列表 */
   onSaved: (versionBizId: string) => void
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const [models, setModels] = useState<ImageModelOption[]>([])
   const [modelState, setModelState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [providerId, setProviderId] = useState('')
@@ -106,7 +102,7 @@ export default function ImageEditDialog({
   useUnsavedChanges(
     'imageEdit',
     hasDraft && draftSnapshot !== savedDraftRef.current,
-    '图片局部优化（修改要求 / 遮罩草稿）',
+    t('imageEditDialog.unsavedLabel'),
   )
 
   // ---------- 读模型（只列 inpaint） ----------
@@ -268,12 +264,12 @@ export default function ImageEditDialog({
 
   // ---------- 生成遮罩（黑底白区，原图分辨率 PNG） ----------
   function buildMask(): { dataUrl: string; region: ImageEditRegion } {
-    if (!imgSize) throw new Error('原图还没加载完')
+    if (!imgSize) throw new Error(t('imageEditDialog.errors.imageNotReady'))
     const canvas = document.createElement('canvas')
     canvas.width = imgSize.w
     canvas.height = imgSize.h
     const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('浏览器不支持 Canvas 2D，无法生成遮罩')
+    if (!ctx) throw new Error(t('imageEditDialog.errors.noCanvas2d'))
 
     ctx.fillStyle = '#000000'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
@@ -314,7 +310,7 @@ export default function ImageEditDialog({
     }
 
     if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
-      throw new Error('请先在原图上框选或涂抹修改区域')
+      throw new Error(t('imageEditDialog.errors.maskRequired'))
     }
     const x = Math.max(0, Math.floor(minX))
     const y = Math.max(0, Math.floor(minY))
@@ -326,7 +322,7 @@ export default function ImageEditDialog({
   // ---------- 提交 ----------
   async function submit(): Promise<void> {
     if (!currentModel) {
-      setError('当前没有支持局部编辑（inpaint）的模型')
+      setError(t('imageEditDialog.errors.noInpaintModel'))
       return
     }
     setBusy(true)
@@ -358,12 +354,12 @@ export default function ImageEditDialog({
 
       const detail = await window.api.query('job.get', { root, jobBizId: created.jobBizId })
       if (detail.status !== 'succeeded') {
-        setError(detail.errorMessage ?? `任务未成功（${STATUS_LABEL[detail.status]}）`)
+        setError(detail.errorMessage ?? t('imageEditDialog.errors.jobNotSucceeded', { status: statusText(detail.status) }))
         return
       }
       const result = detail.results.find((r) => r.mediaType === 'image' && r.fileStatus === 'downloaded')
       if (!result) {
-        setError('任务成功，但没有可保存的图片结果（下载失败或文件缺失）')
+        setError(t('imageEditDialog.errors.noResult'))
         return
       }
       // 这里就是用户的显式「生成新候选」：保存为候选（R-026 / R-035，不覆盖原图）
@@ -390,53 +386,54 @@ export default function ImageEditDialog({
 
   return (
     <Dialog
-      title="图片局部优化"
+      title={t('imageEditDialog.title')}
       size="complex"
-      ariaLabel="图片局部优化"
+      ariaLabel={t('imageEditDialog.title')}
       busy={busy}
       onClose={onClose}
       maskClosable={false}
       bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 12, maxHeight: '70vh', overflowY: 'auto' }}
       footer={(
         <>
-          <Button variant="ghost" onClick={onClose} disabled={busy}>取消</Button>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>{t('common.cancel')}</Button>
           <Button
             variant="primary"
             onClick={() => void submit()}
             disabled={!canSubmit}
             title={
               noModel
-                ? '当前没有支持局部优化的模型'
+                ? t('imageEditDialog.disabled.noModel')
                 : !hasMask
-                  ? '先在原图上框选或涂抹修改区域'
+                  ? t('imageEditDialog.disabled.noMask')
                   : !requirement.trim()
-                    ? '请先填写修改要求'
+                    ? t('imageEditDialog.disabled.noRequirement')
                     : ''
             }
           >
-            {busy ? '生成中…' : '生成新候选'}
+            {busy ? t('imageEditDialog.generating') : t('imageEditDialog.generateNewCandidate')}
           </Button>
         </>
       )}
     >
       <p className="ie-note">
-        基础版本 <span className="mono">{baseVersion.bizId}</span> · 原图始终保留；
-        生成结果保存为该资产的新候选，不覆盖原图、不自动采用。
+        {t('imageEditDialog.notePrefix')}
+        <span className="mono">{baseVersion.bizId}</span>
+        {t('imageEditDialog.noteBody')}
       </p>
 
       {/* 原图画布 */}
       <section className="ie-section">
         <div className="ie-section-head">
-          <h3>原图</h3>
+          <h3>{t('imageEditDialog.originalImage')}</h3>
           <div className="ie-tools">
-            <div className="ie-mode" role="group" aria-label="编辑方式">
+            <div className="ie-mode" role="group" aria-label={t('imageEditDialog.editMode')}>
               <button
                 type="button"
                 className={mode === 'rect' ? 'is-active' : ''}
                 onClick={() => setMode('rect')}
                 disabled={busy}
               >
-                框选
+                {t('imageEditDialog.mode.rect')}
               </button>
               <button
                 type="button"
@@ -444,17 +441,17 @@ export default function ImageEditDialog({
                 onClick={() => setMode('brush')}
                 disabled={busy}
               >
-                涂抹
+                {t('imageEditDialog.mode.brush')}
               </button>
             </div>
             <Button variant="ghost" size="sm" onClick={clearMask} disabled={busy || !hasMask}>
-              清除
+              {t('imageEditDialog.clear')}
             </Button>
           </div>
         </div>
         <div className="ie-stage">
-          {imgError && <p className="ie-error">原图读取失败：{imgError}</p>}
-          {!imgError && !src && <p className="ie-placeholder">正在加载原图…</p>}
+          {imgError && <p className="ie-error">{t('imageEditDialog.imageLoadFailed', { error: imgError })}</p>}
+          {!imgError && !src && <p className="ie-placeholder">{t('imageEditDialog.loadingImage')}</p>}
           {src && (
             <div className="ie-canvas-wrap">
               <img
@@ -481,20 +478,20 @@ export default function ImageEditDialog({
         </div>
         <p className="ie-hint">
           {mode === 'rect'
-            ? '在原图上拖拽出矩形修改区域'
-            : '在原图上按住拖动涂抹修改区域'}
-          {hasMask ? '（已记录修改区域，可点「清除」重来）' : ''}
+            ? t('imageEditDialog.hint.rect')
+            : t('imageEditDialog.hint.brush')}
+          {hasMask ? t('imageEditDialog.hint.maskRecorded') : ''}
         </p>
       </section>
 
       {/* 修改要求 */}
       <label className="ie-field">
-        <span>修改要求 <em className="ie-req">*</em></span>
+        <span>{t('imageEditDialog.requirement')} <em className="ie-req">*</em></span>
         <textarea
           rows={3}
           value={requirement}
           onChange={(e) => setRequirement(e.target.value)}
-          placeholder="输入希望修改的内容，例如「把外套换成深灰色」"
+          placeholder={t('imageEditDialog.requirementPlaceholder')}
           disabled={busy}
         />
       </label>
@@ -502,12 +499,12 @@ export default function ImageEditDialog({
       {/* 模型 + 尺寸 */}
       <div className="ie-row">
         <label className="ie-field">
-          <span>模型</span>
-          {modelState === 'loading' && <span className="ie-placeholder">正在读取模型清单…</span>}
-          {modelState === 'error' && <span className="ie-error">模型清单读取失败</span>}
+          <span>{t('imageEditDialog.model')}</span>
+          {modelState === 'loading' && <span className="ie-placeholder">{t('imageEditDialog.loadingModels')}</span>}
+          {modelState === 'error' && <span className="ie-error">{t('imageEditDialog.modelsLoadFailed')}</span>}
           {noModel && (
             <span className="ie-placeholder">
-              当前没有支持局部编辑的模型 —— 请在「模型与接口设置」里配置并启用局部编辑能力。
+              {t('imageEditDialog.noModelHint')}
             </span>
           )}
           {models.length > 0 && (
@@ -531,9 +528,9 @@ export default function ImageEditDialog({
 
         {currentModel && currentModel.sizes.length > 0 && (
           <label className="ie-field ie-field-narrow">
-            <span>尺寸</span>
+            <span>{t('imageEditDialog.size')}</span>
             <select value={size} onChange={(e) => setSize(e.target.value)} disabled={busy}>
-              <option value="">模型默认</option>
+              <option value="">{t('imageEditDialog.modelDefault')}</option>
               {currentModel.sizes.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </label>
@@ -543,14 +540,18 @@ export default function ImageEditDialog({
       {/* 任务状态 / 失败原因 */}
       {(status || savedVersion || error) && (
         <div className="ie-status">
-          {status && <span>任务状态：{STATUS_LABEL[status]}</span>}
+          {status && <span>{t('imageEditDialog.jobStatus', { status: statusText(status) })}</span>}
           {savedVersion && (
-            <span className="ie-ok">已生成新候选 <span className="mono">{savedVersion}</span>（未自动采用）</span>
+            <span className="ie-ok">
+              {t('imageEditDialog.savedBefore')}
+              <span className="mono">{savedVersion}</span>
+              {t('imageEditDialog.savedAfter')}
+            </span>
           )}
-          {error && <span className="ie-error">失败原因：{error}</span>}
+          {error && <span className="ie-error">{t('imageEditDialog.failureReason', { error })}</span>}
         </div>
       )}
-      {busy && !status && <p className="ie-hint">正在提交局部优化任务…</p>}
+      {busy && !status && <p className="ie-hint">{t('imageEditDialog.submitting')}</p>}
     </Dialog>
   )
 }

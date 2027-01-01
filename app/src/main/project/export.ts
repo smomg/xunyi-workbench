@@ -83,7 +83,7 @@ import { withTransaction } from '../db/change-log.ts'
 import { allocateReadableId } from '../domain/readable-id.ts'
 import { inputVersionByVideoVersion } from './media-usage.ts'
 import { freeBytesOf } from '../jobs/disk-space.ts'
-import { DURATION_MISSING_LABEL, isShotDurationMissing } from '../../shared/shot-rules.ts'
+import { isShotDurationMissing } from '../../shared/shot-rules.ts'
 import {
   DEFAULT_EXPORT_FOLDER_NAMES,
   assetDeliveryDir,
@@ -101,6 +101,7 @@ import {
   shotDeliveryFileName,
   uniqueFileName,
 } from './export-naming.ts'
+import mainI18n from '../i18n.ts'
 
 export class ExportError extends Error {
   readonly code: string
@@ -118,10 +119,10 @@ const ASSET_TABLE: Record<'character' | 'scene' | 'prop', string> = {
 }
 
 /** 交付清单「关联资产」字段用的类型名（§12.2：角色、场景、道具等） */
-const ASSET_NAME_CN: Record<'character' | 'scene' | 'prop', string> = {
-  character: '角色',
-  scene: '场景',
-  prop: '道具',
+function assetTypeLabel(type: 'character' | 'scene' | 'prop'): string {
+  if (type === 'character') return mainI18n.t('mainExport.assetTypes.character')
+  if (type === 'scene') return mainI18n.t('mainExport.assetTypes.scene')
+  return mainI18n.t('mainExport.assetTypes.prop')
 }
 
 const MAX_SQL_PARAMS = 800
@@ -129,10 +130,22 @@ const MAX_PACKAGE_NAME = 80
 const INVALID_NAME_CHARS = /[<>:"/\\|?*\u0000-\u001F]/
 const RESERVED_NAME = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$/i
 
-const DELIVERY_HEADER = [
-  '交付文件名', '原始文件名', '素材 ID', '素材类型', '所属分集', '所属场次',
-  '所属镜头', '关联资产', '来源', '文件大小', '原始格式', '交付路径',
-]
+function deliveryHeader(): string[] {
+  return [
+    mainI18n.t('mainExport.manifestHeaders.deliveryFileName'),
+    mainI18n.t('mainExport.manifestHeaders.originalFileName'),
+    mainI18n.t('mainExport.manifestHeaders.mediaId'),
+    mainI18n.t('mainExport.manifestHeaders.mediaType'),
+    mainI18n.t('mainExport.manifestHeaders.episode'),
+    mainI18n.t('mainExport.manifestHeaders.scene'),
+    mainI18n.t('mainExport.manifestHeaders.shot'),
+    mainI18n.t('mainExport.manifestHeaders.relatedAsset'),
+    mainI18n.t('mainExport.manifestHeaders.source'),
+    mainI18n.t('mainExport.manifestHeaders.fileSize'),
+    mainI18n.t('mainExport.manifestHeaders.originalFormat'),
+    mainI18n.t('mainExport.manifestHeaders.deliveryPath'),
+  ]
+}
 
 function chunk<T>(list: T[], size: number): T[][] {
   const out: T[][] = []
@@ -184,12 +197,12 @@ function contentFromJson(raw: string): ExportContent {
 
 function contentLabel(content: ExportContent): string {
   const labels: string[] = []
-  if (content.image) labels.push('分镜图片')
-  if (content.video) labels.push('生成视频')
-  if (content.assets) labels.push('资产参考图')
-  if (content.otherMedia) labels.push('其他媒体')
-  if (content.projectDocs) labels.push('项目资料')
-  return labels.join(' + ') || '未选择'
+  if (content.image) labels.push(mainI18n.t('mainExport.content.image'))
+  if (content.video) labels.push(mainI18n.t('mainExport.content.video'))
+  if (content.assets) labels.push(mainI18n.t('mainExport.content.assets'))
+  if (content.otherMedia) labels.push(mainI18n.t('mainExport.content.otherMedia'))
+  if (content.projectDocs) labels.push(mainI18n.t('mainExport.content.projectDocs'))
+  return labels.join(' + ') || mainI18n.t('mainExport.content.none')
 }
 
 function mediaKindsOf(content: ExportContent): ExportMediaKind[] {
@@ -204,31 +217,33 @@ function mediaKindsOf(content: ExportContent): ExportMediaKind[] {
 function validatePackageName(raw: string): string {
   const value = String(raw ?? '')
   const name = value.trim()
-  if (!name) throw new ExportError('badPackageName', '交付名称不能为空')
+  if (!name) throw new ExportError('badPackageName', mainI18n.t('mainExport.packageNameErrors.empty'))
   if (name !== value) {
-    throw new ExportError('badPackageName', '交付名称首尾不能有空格')
+    throw new ExportError('badPackageName', mainI18n.t('mainExport.packageNameErrors.edgeSpaces'))
   }
   if (name.length > MAX_PACKAGE_NAME) {
-    throw new ExportError('badPackageName', `交付名称最多 ${MAX_PACKAGE_NAME} 个字符`)
+    throw new ExportError('badPackageName', mainI18n.t('mainExport.packageNameErrors.tooLong', {
+      max: MAX_PACKAGE_NAME,
+    }))
   }
   if (name === '.' || name === '..') {
-    throw new ExportError('badPackageName', '交付名称不能是 . 或 ..')
+    throw new ExportError('badPackageName', mainI18n.t('mainExport.packageNameErrors.dotOnly'))
   }
   if (INVALID_NAME_CHARS.test(name)) {
-    throw new ExportError('badPackageName', '交付名称含非法字符（\\ / : * ? " < > |）')
+    throw new ExportError('badPackageName', mainI18n.t('mainExport.packageNameErrors.invalidChars'))
   }
   if (/[. ]$/.test(name)) {
-    throw new ExportError('badPackageName', '交付名称不能以点或空格结尾')
+    throw new ExportError('badPackageName', mainI18n.t('mainExport.packageNameErrors.trailingDotOrSpace'))
   }
   if (RESERVED_NAME.test(name)) {
-    throw new ExportError('badPackageName', `交付名称不能使用系统保留名：${name}`)
+    throw new ExportError('badPackageName', mainI18n.t('mainExport.packageNameErrors.reserved', { name }))
   }
   return name
 }
 
 function sanitizePart(s: string): string {
   const cleaned = String(s).trim().replace(/[\\/:*?"<>|]/g, '_')
-  return cleaned || '项目'
+  return cleaned || mainI18n.t('mainExport.labels.projectFallback')
 }
 
 // ---------- 基础读取 ----------
@@ -305,7 +320,9 @@ function mediaKindOf(v: { media_kind: string }): ExportMediaKind {
 }
 
 function kindLabel(kind: ExportMediaKind): string {
-  return kind === 'image' ? '图片' : '视频'
+  return kind === 'image'
+    ? mainI18n.t('mainExport.mediaKinds.image')
+    : mainI18n.t('mainExport.mediaKinds.video')
 }
 
 function assetTypeOf(v: { asset_type: string }): ExportAssetType {
@@ -335,7 +352,7 @@ function readScopeShots(db: DatabaseSync, input: PlanExportInput): ScopeShot[] {
   } else if (input.scope === 'episode') {
     const episodeBizId = String(input.episodeBizId ?? '').trim()
     if (!episodeBizId) {
-      throw new ExportError('missingEpisode', '导出范围是「指定分集」，但没有给 episodeBizId')
+      throw new ExportError('missingEpisode', mainI18n.t('mainExport.errors.missingEpisodeBizId'))
     }
     rows = db
       .prepare(
@@ -346,7 +363,7 @@ function readScopeShots(db: DatabaseSync, input: PlanExportInput): ScopeShot[] {
   } else {
     const ids = [...new Set((input.shotBizIds ?? []).map((s) => String(s).trim()).filter(Boolean))]
     if (ids.length === 0) {
-      throw new ExportError('missingShots', '导出范围是「选中镜头」，但没有选择镜头')
+      throw new ExportError('missingShots', mainI18n.t('mainExport.errors.missingShots'))
     }
     rows = []
     for (const part of chunk(ids, MAX_SQL_PARAMS)) {
@@ -412,15 +429,17 @@ function episodeNumberOf(bizId: string, known: Map<string, number>): number {
 
 /** 素材类型：图片 / 视频 / 音频 / 其他（§12.2） */
 function mediaTypeLabelOf(kind: ExportMediaKind | ExportOtherMediaType | null): string {
-  if (kind === 'image') return '图片'
-  if (kind === 'video') return '视频'
-  if (kind === 'audio') return '音频'
-  return '其他'
+  if (kind === 'image') return mainI18n.t('mainExport.mediaKinds.image')
+  if (kind === 'video') return mainI18n.t('mainExport.mediaKinds.video')
+  if (kind === 'audio') return mainI18n.t('mainExport.mediaKinds.audio')
+  return mainI18n.t('mainExport.mediaKinds.other')
 }
 
 /** 来源：外部导入或生成（doc_media_file.source_type；§12.2） */
 function sourceLabel(sourceType: string): string {
-  return sourceType === 'generated' ? '生成' : '外部导入'
+  return sourceType === 'generated'
+    ? mainI18n.t('mainExport.sources.generated')
+    : mainI18n.t('mainExport.sources.imported')
 }
 
 function versionSelect(): string {
@@ -555,7 +574,7 @@ function readProjectName(db: DatabaseSync): string {
   const fromDoc = db.prepare(`SELECT name FROM doc_project_info WHERE id = 1`).get() as
     | { name?: string }
     | undefined
-  return String(fromDoc?.name ?? '项目')
+  return String(fromDoc?.name ?? mainI18n.t('mainExport.labels.projectFallback'))
 }
 
 function timestamp(d: Date): string {
@@ -570,7 +589,10 @@ function projectNameOf(db: DatabaseSync): string {
 
 /** U12-13 / 13.txt §9.1：默认名称 = <项目名称>_交付_<YYYYMMDD-HHmmss> */
 function defaultPackageName(db: DatabaseSync, d: Date): string {
-  return `${projectNameOf(db)}_交付_${timestamp(d)}`
+  return mainI18n.t('mainExport.defaultPackageName', {
+    project: projectNameOf(db),
+    timestamp: timestamp(d),
+  })
 }
 
 /** 最近的已存在目录（目标目录可能还没创建；磁盘容量只能问已存在的祖先） */
@@ -594,7 +616,7 @@ function nearestExistingDir(targetDir: string | undefined): string | null {
 /** 人读字节数（预检提示用） */
 function formatBytes(bytes: number): string {
   const n = Number(bytes)
-  if (!Number.isFinite(n) || n < 0) return '未知'
+  if (!Number.isFinite(n) || n < 0) return mainI18n.t('mainExport.labels.unknownBytes')
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
   if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
@@ -651,8 +673,9 @@ function targetWritableOf(targetDir: string | undefined): boolean | null {
 
 /** 目录不可写时给可操作的权限提示（不静默、不只报路径） */
 function dirNotWritableMessage(dir: string): string {
-  return `导出目录不可写（没有写入权限 / 目录只读 / 磁盘被保护）：${dir || '（未选择）'}。`
-    + '请选择一个有写权限的目录，或修复目录权限后重试；必要时以管理员权限运行。'
+  return mainI18n.t('mainExport.dirNotWritable', {
+    dir: dir || mainI18n.t('mainExport.labels.dirNotSelected'),
+  })
 }
 
 // ---------- 其他媒体（素材库 audio / other） ----------
@@ -740,7 +763,7 @@ function selectOtherMedia(
         assetType: 'media',
         assetBizId: id,
         mediaKind: null,
-        reason: `其他媒体 ${id} 不存在、已删除或已归属镜头 / 资产，已跳过`,
+        reason: mainI18n.t('mainExport.skipped.otherMediaUnavailable', { id }),
       })
       continue
     }
@@ -890,32 +913,52 @@ function projectInfoDoc(
       '项目信息.json',
       `${JSON.stringify(object, null, 2)}\n`,
       null,
-      '导出时生成（JSON）',
+      mainI18n.t('mainExport.docNotes.generatedJson'),
     )
   }
   const lines = [
-    '# 项目信息',
+    mainI18n.t('mainExport.projectInfo.title'),
     '',
-    `- 项目名称：${String(info.name ?? readProjectName(db))}`,
-    `- 项目类型：${String(info.project_type ?? '') || '未填写'}`,
-    `- 项目描述：${String(info.description ?? '') || '未填写'}`,
-    `- 视觉风格：${String(info.visual_style ?? '') || '未填写'}`,
-    `- 画面比例：${String(info.aspect_ratio ?? '') || '未填写'}`,
-    `- 语言：${String(info.language ?? '') || '未填写'}`,
-    `- 备注：${String(info.notes ?? '') || '未填写'}`,
+    mainI18n.t('mainExport.projectInfo.fields.projectName', {
+      value: String(info.name ?? readProjectName(db)),
+    }),
+    mainI18n.t('mainExport.projectInfo.fields.projectType', {
+      value: String(info.project_type ?? '') || mainI18n.t('mainExport.labels.notFilled'),
+    }),
+    mainI18n.t('mainExport.projectInfo.fields.description', {
+      value: String(info.description ?? '') || mainI18n.t('mainExport.labels.notFilled'),
+    }),
+    mainI18n.t('mainExport.projectInfo.fields.visualStyle', {
+      value: String(info.visual_style ?? '') || mainI18n.t('mainExport.labels.notFilled'),
+    }),
+    mainI18n.t('mainExport.projectInfo.fields.aspectRatio', {
+      value: String(info.aspect_ratio ?? '') || mainI18n.t('mainExport.labels.notFilled'),
+    }),
+    mainI18n.t('mainExport.projectInfo.fields.language', {
+      value: String(info.language ?? '') || mainI18n.t('mainExport.labels.notFilled'),
+    }),
+    mainI18n.t('mainExport.projectInfo.fields.notes', {
+      value: String(info.notes ?? '') || mainI18n.t('mainExport.labels.notFilled'),
+    }),
     '',
-    '## 资料统计',
+    mainI18n.t('mainExport.projectInfo.statsHeading'),
     '',
-    `- 分集：${counts.episodes}`,
-    `- 镜头：${counts.shots}`,
-    `- 角色：${counts.characters}`,
-    `- 场景：${counts.scenes}`,
-    `- 道具：${counts.props}`,
+    mainI18n.t('mainExport.projectInfo.stats.episodes', { count: counts.episodes }),
+    mainI18n.t('mainExport.projectInfo.stats.shots', { count: counts.shots }),
+    mainI18n.t('mainExport.projectInfo.stats.characters', { count: counts.characters }),
+    mainI18n.t('mainExport.projectInfo.stats.scenes', { count: counts.scenes }),
+    mainI18n.t('mainExport.projectInfo.stats.props', { count: counts.props }),
     '',
-    `> 本文件由交付中心生成于 ${generatedAt.toLocaleString()}。`,
+    mainI18n.t('mainExport.projectInfo.generatedNote', { time: generatedAt.toLocaleString() }),
     '',
   ]
-  return makeDoc('projectInfo', '项目信息.md', lines.join('\n'), null, '导出时生成')
+  return makeDoc(
+    'projectInfo',
+    '项目信息.md',
+    lines.join('\n'),
+    null,
+    mainI18n.t('mainExport.docNotes.generated'),
+  )
 }
 
 /**
@@ -937,7 +980,7 @@ function tableDocs(
       `${baseName}.json`,
       jsonDocText(kind, title, header, rows, generatedAt),
       null,
-      '导出时生成（JSON）',
+      mainI18n.t('mainExport.docNotes.generatedJson'),
     )]
   }
   const md = makeDoc(
@@ -945,11 +988,17 @@ function tableDocs(
     `${baseName}.md`,
     mdDocText(title, header, rows),
     null,
-    format === 'markdown' ? '导出时生成（Markdown）' : '导出时生成（Markdown）',
+    mainI18n.t('mainExport.docNotes.generatedMarkdown'),
   )
   if (format === 'markdown') return [md]
   return [
-    makeDoc(kind, `${baseName}.csv`, csvText(header, rows), null, '导出时生成'),
+    makeDoc(
+      kind,
+      `${baseName}.csv`,
+      csvText(header, rows),
+      null,
+      mainI18n.t('mainExport.docNotes.generated'),
+    ),
     md,
   ]
 }
@@ -965,12 +1014,31 @@ function characterDocs(
     `SELECT biz_id, name, gender, age, identity, appearance, clothing, personality, background, notes
      FROM doc_character WHERE deleted_at IS NULL ORDER BY biz_id`,
   )
-  const header = ['编号', '名称', '性别', '年龄', '身份', '外貌', '服装', '性格', '背景', '备注']
+  const header = [
+    mainI18n.t('mainExport.docHeaders.characters.id'),
+    mainI18n.t('mainExport.docHeaders.characters.name'),
+    mainI18n.t('mainExport.docHeaders.characters.gender'),
+    mainI18n.t('mainExport.docHeaders.characters.age'),
+    mainI18n.t('mainExport.docHeaders.characters.identity'),
+    mainI18n.t('mainExport.docHeaders.characters.appearance'),
+    mainI18n.t('mainExport.docHeaders.characters.clothing'),
+    mainI18n.t('mainExport.docHeaders.characters.personality'),
+    mainI18n.t('mainExport.docHeaders.characters.background'),
+    mainI18n.t('mainExport.docHeaders.characters.notes'),
+  ]
   const body = rows.map((r) => [
     r.biz_id, r.name, r.gender, r.age, r.identity,
     r.appearance, r.clothing, r.personality, r.background, r.notes,
   ])
-  return tableDocs('characters', '角色资料', '角色资料', header, body, format, generatedAt)
+  return tableDocs(
+    'characters',
+    mainI18n.t('mainExport.docTitles.characters'),
+    '角色资料',
+    header,
+    body,
+    format,
+    generatedAt,
+  )
 }
 
 /** 场景资料：按用户选择的格式生成 */
@@ -984,12 +1052,29 @@ function sceneDocs(
     `SELECT biz_id, name, location_type, description, fixed_elements, lighting, visual_style, notes
      FROM doc_scene WHERE deleted_at IS NULL ORDER BY biz_id`,
   )
-  const header = ['编号', '名称', '地点类型', '描述', '固定元素', '光线', '视觉风格', '备注']
+  const header = [
+    mainI18n.t('mainExport.docHeaders.scenes.id'),
+    mainI18n.t('mainExport.docHeaders.scenes.name'),
+    mainI18n.t('mainExport.docHeaders.scenes.locationType'),
+    mainI18n.t('mainExport.docHeaders.scenes.description'),
+    mainI18n.t('mainExport.docHeaders.scenes.fixedElements'),
+    mainI18n.t('mainExport.docHeaders.scenes.lighting'),
+    mainI18n.t('mainExport.docHeaders.scenes.visualStyle'),
+    mainI18n.t('mainExport.docHeaders.scenes.notes'),
+  ]
   const body = rows.map((r) => [
     r.biz_id, r.name, r.location_type, r.description,
     r.fixed_elements, r.lighting, r.visual_style, r.notes,
   ])
-  return tableDocs('scenes', '场景资料', '场景资料', header, body, format, generatedAt)
+  return tableDocs(
+    'scenes',
+    mainI18n.t('mainExport.docTitles.scenes'),
+    '场景资料',
+    header,
+    body,
+    format,
+    generatedAt,
+  )
 }
 
 /** 道具资料：按用户选择的格式生成 */
@@ -1003,9 +1088,24 @@ function propDocs(
     `SELECT biz_id, name, category, description, special_features, notes
      FROM doc_prop WHERE deleted_at IS NULL ORDER BY biz_id`,
   )
-  const header = ['编号', '名称', '分类', '描述', '特殊特征', '备注']
+  const header = [
+    mainI18n.t('mainExport.docHeaders.props.id'),
+    mainI18n.t('mainExport.docHeaders.props.name'),
+    mainI18n.t('mainExport.docHeaders.props.category'),
+    mainI18n.t('mainExport.docHeaders.props.description'),
+    mainI18n.t('mainExport.docHeaders.props.specialFeatures'),
+    mainI18n.t('mainExport.docHeaders.props.notes'),
+  ]
   const body = rows.map((r) => [r.biz_id, r.name, r.category, r.description, r.special_features, r.notes])
-  return tableDocs('props', '道具资料', '道具资料', header, body, format, generatedAt)
+  return tableDocs(
+    'props',
+    mainI18n.t('mainExport.docTitles.props'),
+    '道具资料',
+    header,
+    body,
+    format,
+    generatedAt,
+  )
 }
 
 /** 分镜资料：按用户选择的格式生成 */
@@ -1044,8 +1144,25 @@ function shotDocs(
       r.notes ?? '',
     ]
   })
-  const header = ['分集', '场次', '镜号', '时长(秒)', '景别', '画面描述', '台词', '备注']
-  return tableDocs('shots', '分镜资料', '分镜资料', header, body, format, generatedAt)
+  const header = [
+    mainI18n.t('mainExport.docHeaders.shots.episode'),
+    mainI18n.t('mainExport.docHeaders.shots.scene'),
+    mainI18n.t('mainExport.docHeaders.shots.shotNumber'),
+    mainI18n.t('mainExport.docHeaders.shots.duration'),
+    mainI18n.t('mainExport.docHeaders.shots.shotSize'),
+    mainI18n.t('mainExport.docHeaders.shots.description'),
+    mainI18n.t('mainExport.docHeaders.shots.dialogue'),
+    mainI18n.t('mainExport.docHeaders.shots.notes'),
+  ]
+  return tableDocs(
+    'shots',
+    mainI18n.t('mainExport.docTitles.shots'),
+    '分镜资料',
+    header,
+    body,
+    format,
+    generatedAt,
+  )
 }
 
 /** 当前剧本：doc_script.content（旧 episode.script_file 已下线） */
@@ -1064,7 +1181,13 @@ function scriptDocs(db: DatabaseSync, _root: string): ExportProjectDoc[] {
     if (!text.trim()) continue
     const ep = Number(r.episode_number ?? 0)
     const name = `剧本_${ep > 0 ? `EP${String(ep).padStart(3, '0')}` : '未编号'}.md`
-    out.push(makeDoc('script', name, text, 'doc_script', '来源 doc_script.content'))
+    out.push(makeDoc(
+      'script',
+      name,
+      text,
+      'doc_script',
+      mainI18n.t('mainExport.docNotes.scriptSource'),
+    ))
   }
   return out
 }
@@ -1373,7 +1496,7 @@ function itemOfRow(
 export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan {
   const selection = normalizeContent(input.selection)
   if (!contentSelected(selection)) {
-    throw new ExportError('noContent', '交付内容至少勾选一项（图片 / 视频 / 资产参考图 / 其他媒体 / 项目资料）')
+    throw new ExportError('noContent', mainI18n.t('mainExport.errors.noContent'))
   }
   const namingMode: ExportNamingMode = input.namingMode === 'original' ? 'original' : 'unified'
   // U12-08：文件夹名称可改；非法 / 重名在预检阶段明确拒绝（不悄悄回落默认）
@@ -1412,7 +1535,12 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
     for (const id of input.shotBizIds ?? []) {
       const shotId = String(id).trim()
       if (shotId && !shotById.has(shotId)) {
-        skipped.push({ assetType: 'shot', assetBizId: shotId, mediaKind: null, reason: '镜头不存在，已跳过' })
+        skipped.push({
+          assetType: 'shot',
+          assetBizId: shotId,
+          mediaKind: null,
+          reason: mainI18n.t('mainExport.skipped.shotNotFound'),
+        })
       }
     }
   }
@@ -1435,8 +1563,10 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
       assetType: 'shot',
       assetBizId: shot.shotBizId,
       label,
-      message: `${DURATION_MISSING_LABEL}：镜头 ${label} 还没有大于 0 的时长`
-        + '（台词与时长在拆镜时同时定死），补齐后才能交付',
+      message: mainI18n.t('mainExport.issues.durationMissing', {
+        durationLabel: mainI18n.t('mainExport.labels.durationMissing'),
+        label,
+      }),
     })
   }
 
@@ -1456,8 +1586,8 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
       assetBizId: shot.shotBizId,
       label: shotLabel(episodeNumberOf(shot.episodeBizId, episodes), shot.shotNumber),
       message: manualMode
-        ? `有 ${pending.length} 个待审核版本，不会导出（手动选择只能选已采用版本）`
-        : `有 ${pending.length} 个待审核版本，需先采用才会导出`,
+        ? mainI18n.t('mainExport.issues.unauditedManual', { count: pending.length })
+        : mainI18n.t('mainExport.issues.unauditedDefault', { count: pending.length }),
     })
   }
 
@@ -1473,13 +1603,15 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
           && r.selectedByDefault,
       )
       if (hasDefault) continue
-      const message = kind === 'image' ? '没有当前采用图片' : '没有已采用视频'
+      const message = kind === 'image'
+        ? mainI18n.t('mainExport.issues.noImageAdopted')
+        : mainI18n.t('mainExport.issues.noVideoAdopted')
       warnings.push({ kind: 'noDefault', assetType: 'shot', assetBizId: shot.shotBizId, label, message })
       skipped.push({
         assetType: 'shot',
         assetBizId: shot.shotBizId,
         mediaKind: kind,
-        reason: `${message}（未审核 / 未采用 / 未设为默认）`,
+        reason: mainI18n.t('mainExport.skipped.noDefaultReason', { message }),
       })
     }
   }
@@ -1492,7 +1624,7 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
           assetType: 'shot',
           assetBizId: '',
           mediaKind: null,
-          reason: `版本 ${versionBizId} 不存在，已跳过`,
+          reason: mainI18n.t('mainExport.skipped.versionNotFound', { version: versionBizId }),
         })
         continue
       }
@@ -1504,7 +1636,10 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
           assetType: row.assetType,
           assetBizId: row.assetBizId,
           mediaKind: row.mediaKind,
-          reason: `导出内容不含${kindLabel(row.mediaKind)}，跳过 ${versionBizId}`,
+          reason: mainI18n.t('mainExport.skipped.mediaKindNotSelected', {
+            kind: kindLabel(row.mediaKind),
+            version: versionBizId,
+          }),
         })
         continue
       }
@@ -1513,7 +1648,7 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
           assetType: 'shot',
           assetBizId: row.assetBizId,
           mediaKind: row.mediaKind,
-          reason: `版本 ${versionBizId} 的镜头不在导出范围内`,
+          reason: mainI18n.t('mainExport.skipped.shotOutOfScope', { version: versionBizId }),
         })
         continue
       }
@@ -1522,7 +1657,10 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
           assetType: row.assetType,
           assetBizId: row.assetBizId,
           mediaKind: row.mediaKind,
-          reason: `版本 ${versionBizId} 未采用（${row.reviewStatus}），不导出`,
+          reason: mainI18n.t('mainExport.skipped.versionNotAdopted', {
+            version: versionBizId,
+            status: row.reviewStatus,
+          }),
         })
         continue
       }
@@ -1534,7 +1672,10 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
           assetType: row.assetType,
           assetBizId: row.assetBizId,
           label: row.assetName,
-          message: `手动选择的是非默认版本 ${versionBizId}（V${pad2(row.versionNo)}），不影响导出`,
+          message: mainI18n.t('mainExport.issues.nonDefaultSelected', {
+            version: versionBizId,
+            versionNo: pad2(row.versionNo),
+          }),
         })
       }
     }
@@ -1556,7 +1697,10 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
       label: item.assetType === 'shot'
         ? shotLabel(item.episodeNumber, item.shotNumber)
         : (byVersion.get(item.versionBizId)?.assetName ?? item.assetBizId),
-      message: `${kindLabel(item.mediaKind)}文件不存在或已不可用：${item.srcRelPath}`,
+      message: mainI18n.t('mainExport.issues.missingMediaFile', {
+        kind: kindLabel(item.mediaKind),
+        path: item.srcRelPath,
+      }),
     })
   }
 
@@ -1574,7 +1718,7 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
           assetType: type,
           assetBizId: bizId,
           label: name,
-          message: '没有已采用且设为默认的参考图，不进入交付包',
+          message: mainI18n.t('mainExport.issues.assetMissing'),
         })
       }
     }
@@ -1592,7 +1736,7 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
       assetType: 'media',
       assetBizId: media.fileBizId,
       label: media.fileName,
-      message: `其他媒体文件不存在或已不可用：${media.relPath}`,
+      message: mainI18n.t('mainExport.issues.missingOtherMediaFile', { path: media.relPath }),
     })
   }
 
@@ -1651,8 +1795,10 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
       assetType: first.assetType,
       assetBizId: first.bizId,
       label: first.path,
-      message: `有 ${group.length} 个文件会写同一个交付路径：${first.path}`
-        + '；导出时自动追加 -2 / -3，不覆盖已有文件',
+      message: mainI18n.t('mainExport.issues.nameConflict', {
+        count: group.length,
+        path: first.path,
+      }),
     })
   }
 
@@ -1673,7 +1819,7 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
       kind: 'dirNotWritable',
       assetType: null,
       assetBizId: null,
-      label: '交付目录',
+      label: mainI18n.t('mainExport.labels.deliveryDir'),
       message: dirNotWritableMessage(String(input.targetDir ?? '').trim()),
     })
   }
@@ -1682,8 +1828,11 @@ export function planExport(db: DatabaseSync, input: PlanExportInput): ExportPlan
       kind: 'noSpace',
       assetType: null,
       assetBizId: null,
-      label: '磁盘空间',
-      message: `目标磁盘剩余空间不足：预计需要 ${formatBytes(totalBytes)}，只剩 ${formatBytes(freeBytes)}`,
+      label: mainI18n.t('mainExport.labels.diskSpace'),
+      message: mainI18n.t('mainExport.issues.noSpace', {
+        needed: formatBytes(totalBytes),
+        free: formatBytes(freeBytes),
+      }),
     })
   }
   const canExport = errors.length === 0
@@ -1815,7 +1964,7 @@ function writeDeliveryManifest(
     f.format,
     f.destRelPath,
   ])
-  writeFileSync(path, csvText(DELIVERY_HEADER, rows), 'utf8')
+  writeFileSync(path, csvText(deliveryHeader(), rows), 'utf8')
   return { path, fileName }
 }
 
@@ -1838,82 +1987,109 @@ function writeDeliveryReadme(
   const otherMedia = done.filter((f) => f.kind === 'media').length
   const docs = done.filter((f) => f.kind === 'projectDoc').length
   const lines: string[] = [
-    `# 交付包：${plan.packageName}`,
+    mainI18n.t('mainExport.readme.title', { packageName: plan.packageName }),
     '',
-    '## 1. 项目名称',
+    mainI18n.t('mainExport.readme.projectNameHeading'),
     '',
     projectName,
     '',
-    '## 2. 交付包名称',
+    mainI18n.t('mainExport.readme.packageNameHeading'),
     '',
     plan.packageName,
     '',
-    '## 3. 交付时间',
+    mainI18n.t('mainExport.readme.deliveryTimeHeading'),
     '',
     new Date(finishedAt).toLocaleString(),
     '',
-    '## 4. 交付内容概述',
+    mainI18n.t('mainExport.readme.overviewHeading'),
     '',
-    `- 交付范围：${scopeLabel(plan.scope)}`,
-    `- 内容勾选：${contentLabel(plan.selection)}`,
-    `- 版本策略：${versionModeLabel(plan.versionMode)}`,
-    `- 命名规则：${namingModeLabel(plan.namingMode)}`,
+    mainI18n.t('mainExport.readme.scope', { scope: scopeLabel(plan.scope) }),
+    mainI18n.t('mainExport.readme.content', { content: contentLabel(plan.selection) }),
+    mainI18n.t('mainExport.readme.versionMode', { versionMode: versionModeLabel(plan.versionMode) }),
+    mainI18n.t('mainExport.readme.namingMode', { namingMode: namingModeLabel(plan.namingMode) }),
     '',
-    '## 5. 文件夹结构说明',
+    mainI18n.t('mainExport.readme.folderStructureHeading'),
     '',
-    `- 00 说明目录：${plan.folderNames.info}（README.md、交付清单.csv）`,
-    `- 分镜图片：${plan.folderNames.shotImage}（按集 / 场分目录，镜头图片命名为 EP01_SC01_SH001_IMAGE_V01.ext）`,
-    `  例：${plan.folderNames.shotImage}/第01集/第01场/EP01_SC01_SH001_IMAGE_V01.png`,
-    `- 生成视频：${plan.folderNames.shotVideo}（同样的集 / 场结构，镜头视频命名为 EP01_SC01_SH001_VIDEO_V01.ext）`,
-    `  例：${plan.folderNames.shotVideo}/第01集/第01场/EP01_SC01_SH001_VIDEO_V01.mp4`,
-    `- 资产参考：${plan.folderNames.character} / ${plan.folderNames.scene} / ${plan.folderNames.prop}`,
-    `- 其他素材：${plan.folderNames.otherMedia}（素材库中未归属镜头 / 资产的图片、视频、音频、其他文件，保留原文件名）`,
-    `- 项目资料：${plan.folderNames.projectDocs}（项目信息 + 用户勾选的资料类型；格式见交付配置）`,
-    '- 只创建本次有内容的目录，不建空目录',
+    mainI18n.t('mainExport.readme.folderInfo', { info: plan.folderNames.info }),
+    mainI18n.t('mainExport.readme.folderShotImage', { dir: plan.folderNames.shotImage }),
+    mainI18n.t('mainExport.readme.exampleShotImage', { dir: plan.folderNames.shotImage }),
+    mainI18n.t('mainExport.readme.folderShotVideo', { dir: plan.folderNames.shotVideo }),
+    mainI18n.t('mainExport.readme.exampleShotVideo', { dir: plan.folderNames.shotVideo }),
+    mainI18n.t('mainExport.readme.folderAssets', {
+      character: plan.folderNames.character,
+      scene: plan.folderNames.scene,
+      prop: plan.folderNames.prop,
+    }),
+    mainI18n.t('mainExport.readme.folderOtherMedia', { dir: plan.folderNames.otherMedia }),
+    mainI18n.t('mainExport.readme.folderProjectDocs', { dir: plan.folderNames.projectDocs }),
+    mainI18n.t('mainExport.readme.onlyNonEmptyFolders'),
     '',
-    '## 6. 文件命名规则',
+    mainI18n.t('mainExport.readme.namingRulesHeading'),
     '',
-    '- 集：第NN集（取分集编号，两位补零）；场：第NN场（取场次顺序号，两位补零；无场次归第01场）',
+    mainI18n.t('mainExport.readme.episodeSceneRule'),
     ...(plan.namingMode === 'original'
       ? [
-        '- 本次选择「保留原始文件名」：镜头 / 资产文件沿用源文件名',
-        `  例：${plan.folderNames.shotImage}/第01集/第01场/IMG_000001.png`,
+        mainI18n.t('mainExport.readme.originalNamingRule'),
+        mainI18n.t('mainExport.readme.originalExample', { dir: plan.folderNames.shotImage }),
       ]
       : [
-        '- 镜头：分集编号_场次编号_镜头编号_素材类型_版本号.扩展名',
-        '  例：EP01_SC01_SH001_IMAGE_V01.png / EP01_SC01_SH001_VIDEO_V01.mp4',
+        mainI18n.t('mainExport.readme.unifiedNamingRule'),
+        mainI18n.t('mainExport.readme.unifiedExample'),
       ]),
-    '- 资产：CHAR / SCENE / PROP_资产编号_版本号.扩展名',
-    '- 其他媒体与项目资料保留原文件名 / 生成名',
-    '- 同名文件不覆盖：自动追加 -2 / -3；目标已有内容相同的文件直接跳过；清单记录实际交付名',
+    mainI18n.t('mainExport.readme.assetNamingRule'),
+    mainI18n.t('mainExport.readme.otherNamingRule'),
+    mainI18n.t('mainExport.readme.noOverwriteRule'),
     '',
-    '## 7. 文件数量统计',
+    mainI18n.t('mainExport.readme.countsHeading'),
     '',
-    `- 交付文件：成功 ${report.succeeded} / 失败 ${report.failed} / 跳过 ${report.skipped}`,
-    `- 图片 ${images} · 视频 ${videos} · 资产参考图 ${assets} · 其他媒体 ${otherMedia} · 项目资料 ${docs}`,
-    `- 清单：${plan.folderNames.info}/${manifestName}`,
+    mainI18n.t('mainExport.readme.deliveryCounts', {
+      succeeded: report.succeeded,
+      failed: report.failed,
+      skipped: report.skipped,
+    }),
+    mainI18n.t('mainExport.readme.mediaCounts', {
+      images,
+      videos,
+      assets,
+      otherMedia,
+      docs,
+    }),
+    mainI18n.t('mainExport.readme.manifestLine', {
+      info: plan.folderNames.info,
+      manifestName,
+    }),
     '',
-    '## 8. 异常或警告说明',
+    mainI18n.t('mainExport.readme.warningsHeading'),
     '',
   ]
   if (plan.warnings.length === 0 && report.failed === 0) {
-    lines.push('- 无告警')
+    lines.push(mainI18n.t('mainExport.readme.noWarnings'))
   } else {
     const tagOf = (kind: ExportWarning['kind']): string => {
-      if (kind === 'unaudited') return '未审核'
-      if (kind === 'noDefault') return '无默认'
-      if (kind === 'missingFile') return '文件缺失'
-      if (kind === 'nonDefault') return '版本非默认'
-      return '资产参考图缺失'
+      if (kind === 'unaudited') return mainI18n.t('mainExport.warningTags.unaudited')
+      if (kind === 'noDefault') return mainI18n.t('mainExport.warningTags.noDefault')
+      if (kind === 'missingFile') return mainI18n.t('mainExport.warningTags.missingFile')
+      if (kind === 'nonDefault') return mainI18n.t('mainExport.warningTags.nonDefault')
+      return mainI18n.t('mainExport.warningTags.assetMissing')
     }
-    for (const w of plan.warnings) lines.push(`- [${tagOf(w.kind)}] ${w.label}：${w.message}`)
+    for (const w of plan.warnings) {
+      lines.push(mainI18n.t('mainExport.readme.warningLine', {
+        tag: tagOf(w.kind),
+        label: w.label,
+        message: w.message,
+      }))
+    }
     for (const f of files.filter((x) => x.status === 'failed')) {
-      lines.push(`- [复制失败] ${f.destRelPath}：${f.reason ?? '复制失败'}`)
+      lines.push(mainI18n.t('mainExport.readme.failureLine', {
+        tag: mainI18n.t('mainExport.labels.copyFailed'),
+        path: f.destRelPath,
+        reason: f.reason ?? mainI18n.t('mainExport.labels.copyFailed'),
+      }))
     }
   }
   lines.push(
     '',
-    '> 本包由交付中心按「复制不移动、不覆盖」生成；交付记录保存素材版本快照，后续变更不影响本包。',
+    mainI18n.t('mainExport.readme.footerNote'),
     '',
   )
   writeFileSync(path, lines.join('\n'), 'utf8')
@@ -1922,15 +2098,23 @@ function writeDeliveryReadme(
 
 /** README 里项目名称用记录里的包名兜底，避免再查库 */
 function scopeLabel(scope: ExportScope): string {
-  return scope === 'project' ? '整个项目' : scope === 'episode' ? '指定分集' : '选中镜头'
+  return scope === 'project'
+    ? mainI18n.t('mainExport.scope.project')
+    : scope === 'episode'
+      ? mainI18n.t('mainExport.scope.episode')
+      : mainI18n.t('mainExport.scope.shots')
 }
 
 function versionModeLabel(mode: ExportVersionMode): string {
-  return mode === 'manual' ? '手动选择' : '默认版本（当前采用）'
+  return mode === 'manual'
+    ? mainI18n.t('mainExport.versionModes.manual')
+    : mainI18n.t('mainExport.versionModes.default')
 }
 
 function namingModeLabel(mode: ExportNamingMode): string {
-  return mode === 'original' ? '保留原始文件名' : '统一交付命名'
+  return mode === 'original'
+    ? mainI18n.t('mainExport.namingModes.original')
+    : mainI18n.t('mainExport.namingModes.unified')
 }
 
 /** E-32：`EXP_000001` 统一走可读 ID 发号器（不再扫 doc_export 取 MAX+1）。 */
@@ -1984,10 +2168,15 @@ function buildBaseInfo(item: ExportPlanItem): Omit<DeliveryFile, 'status' | 'rea
     // §12.2：只有镜头素材才有分集 / 场次 / 镜头
     episode: item.assetType === 'shot' ? episodeFolder(item.episodeNumber) : '',
     scene: item.assetType === 'shot' ? sceneFolder(item.sceneNumber) : '',
-    shot: item.assetType === 'shot' ? `镜头${pad3(item.shotNumber)}` : '',
+    shot: item.assetType === 'shot'
+      ? mainI18n.t('mainExport.labels.shotNumber', { number: pad3(item.shotNumber) })
+      : '',
     relatedAsset: item.assetType === 'shot'
       ? ''
-      : `${ASSET_NAME_CN[item.assetType as 'character' | 'scene' | 'prop']}：${item.assetName}`,
+      : mainI18n.t('mainExport.labels.relatedAsset', {
+        type: assetTypeLabel(item.assetType as 'character' | 'scene' | 'prop'),
+        name: item.assetName,
+      }),
     typeLabel: mediaTypeLabelOf(item.mediaKind),
     sourceLabel: sourceLabel(item.sourceType),
     format: extOf(item.srcRelPath),
@@ -2003,7 +2192,7 @@ export async function exportPackage(
 ): Promise<ExportReport> {
   const parent = String(targetDir ?? '').trim()
     || (options.packageDir ? dirname(String(options.packageDir)) : '')
-  if (!parent) throw new ExportError('badTarget', '没有选择导出目录')
+  if (!parent) throw new ExportError('badTarget', mainI18n.t('mainExport.errors.noExportDir'))
   // 落盘前再校验一次（预检之后目录权限可能变化；续跑 / 重试也要检查原包目录）
   const writeTarget = options.packageDir ? String(options.packageDir) : parent
   if (targetWritableOf(writeTarget) === false) {
@@ -2027,7 +2216,10 @@ export async function exportPackage(
   const plannedTotal = plan.items.length + plan.otherMedia.length + plan.projectDocs.length
 
   // ① 复制前先落库：状态 queued（还没开始复制）。中断后这条记录就是续跑入口。
-  const exportId = withTransaction(db, { actor: 'user', note: `交付（${packageName}）` }, (tx) => {
+  const exportId = withTransaction(db, {
+    actor: 'user',
+    note: mainI18n.t('mainExport.notes.exportStarted', { packageName }),
+  }, (tx) => {
     const r = db
       .prepare(
         `INSERT INTO doc_export(
@@ -2118,7 +2310,7 @@ export async function exportPackage(
       mediaKind: f.mediaKind ?? 'other',
       srcRelPath: f.srcRelPath ?? '',
       destRelPath: f.destRelPath || null,
-      reason: f.reason ?? '复制失败',
+      reason: f.reason ?? mainI18n.t('mainExport.labels.copyFailed'),
     })
   }
 
@@ -2126,7 +2318,10 @@ export async function exportPackage(
     // ② 准备：建交付目录，记录置 running
     emit('prepare', null)
     mkdirSync(packageDir, { recursive: true })
-    withTransaction(db, { actor: 'user', note: `开始复制（${packageName}）` }, (tx) => {
+    withTransaction(db, {
+      actor: 'user',
+      note: mainI18n.t('mainExport.notes.copyStarted', { packageName }),
+    }, (tx) => {
       db.prepare(`UPDATE doc_export SET status = 'running' WHERE id = ?`).run(exportId)
       tx.record({
         op: 'export-running',
@@ -2143,7 +2338,7 @@ export async function exportPackage(
       emit('copy', item.destRelPath)
       try {
         const src = abs(root, item.srcRelPath)
-        if (!existsSync(src)) throw new Error('源文件不存在')
+        if (!existsSync(src)) throw new Error(mainI18n.t('mainExport.errors.sourceFileMissing'))
         const destDirAbs = join(packageDir, destDirOf(item.destRelPath))
         await mkdir(destDirAbs, { recursive: true })
         // 已有同哈希文件 → 视为已完成，不重复复制、不产生 -2 副本（U12-02 续跑）
@@ -2164,7 +2359,7 @@ export async function exportPackage(
         // 内容不同 / 未登记哈希 → 唯一后缀，绝不覆盖已有文件
         const fileName = uniqueFileName(destDirAbs, item.fileName)
         if (!isValidDeliveryFileName(fileName)) {
-          throw new Error(`交付文件名不合法：${fileName}`)
+          throw new Error(mainI18n.t('mainExport.errors.invalidDeliveryFileName', { fileName }))
         }
         const destAbs = join(destDirAbs, fileName)
         await copyFile(src, destAbs)
@@ -2212,7 +2407,7 @@ export async function exportPackage(
       emit('copy', `${plan.folderNames.otherMedia}/${fileName}`)
       try {
         const src = abs(root, media.relPath)
-        if (!existsSync(src)) throw new Error('源文件不存在')
+        if (!existsSync(src)) throw new Error(mainI18n.t('mainExport.errors.sourceFileMissing'))
         const dir = join(packageDir, plan.folderNames.otherMedia)
         await mkdir(dir, { recursive: true })
         const existing = join(dir, fileName)
@@ -2247,8 +2442,10 @@ export async function exportPackage(
         scene: '',
         shot: '',
         relatedAsset: '',
-        typeLabel: doc.kind === 'script' ? '剧本' : '项目资料',
-        sourceLabel: '生成',
+        typeLabel: doc.kind === 'script'
+          ? mainI18n.t('mainExport.labels.docTypeScript')
+          : mainI18n.t('mainExport.labels.docTypeProject'),
+        sourceLabel: mainI18n.t('mainExport.sources.generated'),
         format: extOf(doc.destRelPath),
       }
       const wantHash = sha256Text(doc.content)
@@ -2323,7 +2520,10 @@ export async function exportPackage(
           ? 'failed'
           : 'partial'
 
-    withTransaction(db, { actor: 'user', note: `交付完成（${packageName}）` }, (tx) => {
+    withTransaction(db, {
+      actor: 'user',
+      note: mainI18n.t('mainExport.notes.exportFinished', { packageName }),
+    }, (tx) => {
       const insert = db.prepare(
         `INSERT INTO doc_export_item(
            export_id, asset_type, asset_biz_id, shot_biz_id, media_kind, version_biz_id,
@@ -2398,7 +2598,10 @@ export async function exportPackage(
     const succeeded = files.filter((f) => f.status === 'done').length
     const fallbackStatus: ExportStatus = succeeded > 0 ? 'partial' : 'failed'
     try {
-      withTransaction(db, { actor: 'user', note: `交付异常中止（${packageName}）` }, (tx) => {
+      withTransaction(db, {
+        actor: 'user',
+        note: mainI18n.t('mainExport.notes.exportAborted', { packageName }),
+      }, (tx) => {
         db.prepare(
           `UPDATE doc_export SET status = ?, succeeded = ?, failed = ?, finished_at = ? WHERE id = ?`,
         ).run(fallbackStatus, succeeded, files.filter((f) => f.status === 'failed').length, Date.now(), exportId)
@@ -2442,11 +2645,15 @@ export function retryFailedExport(
   onProgress?: ExportProgressSink,
 ): Promise<ExportReport> {
   const id = Number(exportId)
-  if (!Number.isFinite(id) || id <= 0) throw new ExportError('badRecord', '交付记录 ID 不合法')
+  if (!Number.isFinite(id) || id <= 0) {
+    throw new ExportError('badRecord', mainI18n.t('mainExport.errors.badRecordId'))
+  }
   const row = db
     .prepare(`SELECT ${RECORD_COLUMNS} FROM doc_export WHERE id = ?`)
     .get(id) as unknown as ExportRow | undefined
-  if (!row) throw new ExportError('recordNotFound', `没有这条交付记录：${exportId}`)
+  if (!row) {
+    throw new ExportError('recordNotFound', mainI18n.t('mainExport.errors.recordNotFound', { exportId }))
+  }
 
   const failed = db
     .prepare(
@@ -2455,7 +2662,7 @@ export function retryFailedExport(
     )
     .all(id) as unknown as FailedDeliveryRow[]
   if (failed.length === 0) {
-    throw new ExportError('noFailedItems', '这条交付记录没有失败项，无需重试')
+    throw new ExportError('noFailedItems', mainI18n.t('mainExport.errors.noFailedItems'))
   }
 
   const selection = contentFromJson(String(row.content ?? ''))
@@ -2528,13 +2735,13 @@ export function retryFailedExport(
       assetType,
       assetBizId: String(f.asset_biz_id ?? ''),
       mediaKind: (f.media_kind as ExportMediaKind | ExportOtherMediaType | null) ?? null,
-      reason: '失败项对应的素材已不可用（版本 / 文件已变更），本次未重试',
+      reason: mainI18n.t('mainExport.skipped.failedItemUnavailable'),
     })
   }
   if (items.length + otherMedia.length + projectDocs.length === 0) {
     throw new ExportError(
       'noFailedItems',
-      '失败项对应的素材都已不可用（已删除 / 未采用 / 文件缺失），无法重试',
+      mainI18n.t('mainExport.errors.failedItemsUnavailable'),
     )
   }
 
@@ -2580,13 +2787,17 @@ export function resumeExport(
   onProgress?: ExportProgressSink,
 ): Promise<ExportReport> {
   const id = Number(exportId)
-  if (!Number.isFinite(id) || id <= 0) throw new ExportError('badRecord', '交付记录 ID 不合法')
+  if (!Number.isFinite(id) || id <= 0) {
+    throw new ExportError('badRecord', mainI18n.t('mainExport.errors.badRecordId'))
+  }
   const row = db
     .prepare(`SELECT ${RECORD_COLUMNS} FROM doc_export WHERE id = ?`)
     .get(id) as unknown as ExportRow | undefined
-  if (!row) throw new ExportError('recordNotFound', `没有这条交付记录：${exportId}`)
+  if (!row) {
+    throw new ExportError('recordNotFound', mainI18n.t('mainExport.errors.recordNotFound', { exportId }))
+  }
   if (row.status === 'done') {
-    throw new ExportError('alreadyDone', '这条交付记录已完成，无需继续')
+    throw new ExportError('alreadyDone', mainI18n.t('mainExport.errors.alreadyDone'))
   }
   const cfg = rerunConfigOf(row)
   const plan = planExport(db, {
@@ -2608,7 +2819,7 @@ export function resumeExport(
   if (plan.items.length + plan.otherMedia.length + plan.projectDocs.length === 0) {
     throw new ExportError(
       'noItems',
-      '按原配置重新规划后没有可交付文件（素材可能已删除 / 未采用），无法继续',
+      mainI18n.t('mainExport.errors.noDeliverableAfterReplan'),
     )
   }
   return exportPackage(db, root, plan, cfg.targetDir, {
@@ -2634,7 +2845,10 @@ export function recoverInterruptedExports(db: DatabaseSync): { count: number; id
     .filter((r) => Number.isFinite(r.id) && r.id > 0 && !activeExportIds.has(r.id))
   if (stale.length === 0) return { count: 0, ids: [] }
   const finishedAt = Date.now()
-  withTransaction(db, { actor: 'system', note: '启动恢复：把未完成的交付标为已中断' }, (tx) => {
+  withTransaction(db, {
+    actor: 'system',
+    note: mainI18n.t('mainExport.notes.recoverTransaction'),
+  }, (tx) => {
     const stmt = db.prepare(
       `UPDATE doc_export SET status = 'interrupted', finished_at = ? WHERE id = ? AND status IN ('queued','running')`,
     )
@@ -2646,7 +2860,7 @@ export function recoverInterruptedExports(db: DatabaseSync): { count: number; id
         entityId: r.id,
         before: { status: r.status },
         after: { status: 'interrupted' },
-        note: '上次退出时复制未完成，启动恢复标为已中断（可续跑）',
+        note: mainI18n.t('mainExport.notes.recoverRecord'),
       })
     }
   })
@@ -2775,12 +2989,14 @@ export function listDeliveryRecords(db: DatabaseSync): ExportRecordRow[] {
 export function deliveryRecordDetail(db: DatabaseSync, exportId: number): ExportRecordDetail {
   const id = Number(exportId)
   if (!Number.isFinite(id) || id <= 0) {
-    throw new ExportError('badRecord', '交付记录 ID 不合法')
+    throw new ExportError('badRecord', mainI18n.t('mainExport.errors.badRecordId'))
   }
   const row = db
     .prepare(`SELECT ${RECORD_COLUMNS} FROM doc_export WHERE id = ?`)
     .get(id) as unknown as ExportRow | undefined
-  if (!row) throw new ExportError('recordNotFound', `没有这条交付记录：${exportId}`)
+  if (!row) {
+    throw new ExportError('recordNotFound', mainI18n.t('mainExport.errors.recordNotFound', { exportId }))
+  }
 
   const items = db
     .prepare(

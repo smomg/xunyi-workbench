@@ -24,6 +24,7 @@ import {
   type WaitResult,
 } from './async.ts'
 import type { ConnectionConfig, CredentialResolver } from './types.ts'
+import mainI18n from '../i18n.ts'
 
 export const DASHSCOPE_BASE = 'https://dashscope.aliyuncs.com/api/v1'
 
@@ -73,7 +74,10 @@ export function createDashScopeImage(
   async function apiKey(): Promise<string> {
     if (cachedKey !== undefined) {
       if (!cachedKey) throw new AdapterError({
-        message: `通道「${conn.name}」缺少 DashScope API Key（credentialRef=${conn.credentialRef ?? '未设置'}）`,
+        message: mainI18n.t('mainAdapters.dashscope.missingApiKey', {
+          name: conn.name,
+          credentialRef: conn.credentialRef ?? mainI18n.t('mainAdapters.common.notSet'),
+        }),
         kind: 'needs_input',
         code: 'missingCredential',
       })
@@ -100,7 +104,7 @@ export function createDashScopeImage(
       })
     } catch (e) {
       throw new AdapterError({
-        message: `连不上 DashScope：${(e as Error).message}`,
+        message: mainI18n.t('mainAdapters.dashscope.networkError', { message: (e as Error).message }),
         kind: 'retryable',
         code: 'network',
       })
@@ -116,7 +120,11 @@ export function createDashScopeImage(
         message = j.message ?? message
       } catch { /* 非 JSON */ }
       throw new AdapterError({
-        message: `DashScope HTTP ${res.status}${code ? ' ' + code : ''}：${message}`,
+        message: mainI18n.t('mainAdapters.dashscope.httpError', {
+          status: res.status,
+          code: code ? ' ' + code : '',
+          message,
+        }),
         kind: kindOfHttp(res.status) === 'needs_input' ? 'needs_input' : kindOfVendorCode(code, message),
         status: res.status,
         code: code ?? 'http',
@@ -125,7 +133,7 @@ export function createDashScopeImage(
     try {
       return JSON.parse(text) as TaskBody
     } catch {
-      throw new AdapterError({ message: 'DashScope 响应不是 JSON', kind: 'needs_input', code: 'badJson' })
+      throw new AdapterError({ message: mainI18n.t('mainAdapters.dashscope.badJson'), kind: 'needs_input', code: 'badJson' })
     }
   }
 
@@ -150,7 +158,7 @@ export function createDashScopeImage(
       const id = r.output?.task_id
       if (!id) {
         throw new AdapterError({
-          message: `DashScope 没回 task_id：${JSON.stringify(r).slice(0, 200)}`,
+          message: mainI18n.t('mainAdapters.dashscope.missingTaskId', { body: JSON.stringify(r).slice(0, 200) }),
           kind: 'needs_input',
           code: 'badResponse',
         })
@@ -168,11 +176,11 @@ export function createDashScopeImage(
       }
       if (mapped === 'failed') {
         const code = r.output?.code ?? r.code
-        const message = r.output?.message ?? r.message ?? `任务状态 ${st}`
+        const message = r.output?.message ?? r.message ?? mainI18n.t('mainAdapters.dashscope.taskStatus', { status: st })
         return {
           state: 'failed',
           errorKind: kindOfVendorCode(code, message),
-          errorMessage: `DashScope：${message}`,
+          errorMessage: mainI18n.t('mainAdapters.dashscope.failure', { message }),
           raw: r,
         }
       }
@@ -211,7 +219,7 @@ export const DASHSCOPE_T2I_CAPABILITY: ModelCapability = {
   withAudio: false,
   resolutions: ['1024*1024', '1080*1920', '720*1280'],
   extraSchema: {
-    size: { type: 'string', description: '如 1080*1920' },
-    n: { type: 'number', description: '一次几张' },
+    size: { type: 'string', get description() { return mainI18n.t('mainAdapters.dashscope.extraSchema.size') } },
+    n: { type: 'number', get description() { return mainI18n.t('mainAdapters.dashscope.extraSchema.n') } },
   },
 }

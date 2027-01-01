@@ -9,6 +9,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import i18n from '../i18n'
 
 export interface ImageOriginalState {
   /** 原图 data URL；未加载 / 复位后为 null */
@@ -65,7 +66,7 @@ export function useImageOriginal(root: string, relPath: string): ImageOriginalSt
         src: null,
         bytes: null,
         loading: false,
-        error: '缺少图片路径，无法读取原图',
+        error: i18n.t('ui.imageOriginal.missingPath'),
       })
       return
     }

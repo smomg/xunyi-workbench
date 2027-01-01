@@ -7,6 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   MAX_TOASTS,
   dismissToast,
@@ -151,6 +152,7 @@ export function ToastStack({
   toasts: ToastItem[]
   onDismiss?: (id: number) => void
 }): React.JSX.Element {
+  const { i18n } = useTranslation()
   return (
     <div className="ui-toast-stack" role="status" aria-live="polite">
       {toasts.map((t) => (
@@ -165,14 +167,14 @@ export function ToastStack({
         >
           {t.message}
           {typeof t.count === 'number' && t.count > 1 && (
-            <span className="ui-toast-count" aria-label={`同类事件 ${t.count} 次`}>×{t.count}</span>
+            <span className="ui-toast-count" aria-label={i18n.t('ui.toast.countAria', { count: t.count })}>×{t.count}</span>
           )}
           {t.action && <span className="ui-toast-action"> · {t.action.label}</span>}
           {t.sticky && onDismiss && (
             <button
               type="button"
               className="ui-toast-close"
-              aria-label="关闭通知"
+              aria-label={i18n.t('ui.toast.closeAria')}
               onClick={(e) => {
                 e.stopPropagation()
                 onDismiss(t.id)

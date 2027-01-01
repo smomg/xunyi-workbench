@@ -47,6 +47,7 @@ const head = (t) => console.log('\n' + t)
 const read = (rel) => readFileSync(join(process.cwd(), rel), 'utf8')
 const norm = (p) => String(p ?? '').replace(/\\/g, '/')
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'))
+const zh = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
 
 async function errorOf(fn) {
   try {
@@ -80,7 +81,8 @@ try {
     'ExportPanel 默认目录 = <项目根>/exports')
   ok(/saved\.targetDir\.trim\(\) \|\| projectDirOf\(root, EXPORTS_DIR\)/.test(panel),
     '保存过的 targetDir 优先于默认目录')
-  ok(/未选择交付目录/.test(panel) && /targetDir\.trim\(\) \|\| '未选择交付目录'/.test(panel),
+  ok(/targetDir\.trim\(\)\s*\|\|\s*t\('exports\.actionbar\.noTargetDir'\)/.test(panel)
+    && zh.exports?.actionbar?.noTargetDir === '未选择交付目录',
     'targetDir 为空时界面明说「未选择」，不静默回退 08_交付')
   ok(!/08_交付/.test(panel), 'ExportPanel 不再出现 08_交付 回退')
 

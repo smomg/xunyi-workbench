@@ -13,7 +13,9 @@
  */
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type {
+  AnchorKind,
   AssetDeleteResult,
   AssetDetail,
   AssetImportResult,
@@ -33,19 +35,13 @@ import type {
 import {
   buildAnchorPromptDraft,
   buildAssetPromptDraft,
-  promptPurposeLabel,
-  promptShortTypeLabel,
 } from '@shared/prompt-draft'
-  import { buildViewPrompt } from '@shared/view-prompt'
-  import { zhId } from '@shared/display-id'
+import { buildViewPrompt } from '@shared/view-prompt'
 import { EDIT_FIELDS, editFieldOf } from '@shared/doc-fields'
-import { FILE_STATUS_LABEL, MEDIA_FILE_STATUS_LABEL } from '@shared/status'
 import {
   UNLABELED_VIEW,
   defaultViewKind,
   filterByViewKind,
-  viewKindLabel,
-  viewKindTagLabel,
   viewKindsPresent,
   viewsFor,
 } from '@shared/view-kind'
@@ -73,7 +69,6 @@ import { useImageOriginal } from './hooks/useImageOriginal'
 import { copyText } from './clipboard'
 import { useUnsavedChanges } from './unsaved'
 import {
-  ASSET_SOURCE_LABEL,
   COMPARE_LIMIT,
   buildAssetPreviewItems,
   canStartCompare,
@@ -83,10 +78,10 @@ import {
   resolvePreviewIndex,
   stepPreviewIndex,
   toggleComparePick,
-  versionLabel,
   versionPreviewKey,
   type AssetPreviewItem,
 } from './asset-preview'
+import i18n from './i18n'
 import './asset-panel.css'
 
   /** 资产类型标签页：B-07 增加「全部资产」；镜头图片走 UI-08 */
@@ -116,11 +111,148 @@ interface RefDraft {
   description: string
 }
 
-/** 引用类型的中文标签（与后端 relation_type 一一对应，不认别的值） */
+/** 引用类型的显示标签（与后端 relation_type 一一对应，不认别的值） */
 function referenceUsageLabel(relationType: string): string {
-  if (relationType === 'face') return '面部特写'
-  if (relationType === 'body') return '全身 / 三视图'
-  return `非法类型：${relationType || '（空）'}`
+  if (relationType === 'face') return i18n.t('assets.referenceUsage.face')
+  if (relationType === 'body') return i18n.t('assets.referenceUsage.body')
+  return i18n.t('assets.referenceUsage.invalid', {
+    type: relationType || i18n.t('assets.referenceUsage.empty'),
+  })
+}
+
+/** 资产类型标签（角色 / 场景 / 道具 / 镜头） */
+function typeLabel(assetType: AssetType): string {
+  return i18n.t(`assets.types.${assetType}`)
+}
+
+/** 视图注册表只提供中文 label；按 kind 映射到当前语言的文案，未知值原样显示。 */
+function viewKindText(viewKind: string, assetType: AnchorKind): string {
+  const raw = String(viewKind ?? '').trim()
+  if (!raw) return viewKindText(defaultViewKind(assetType), assetType)
+  const key = `assets.viewKinds.${raw}`
+  return i18n.exists(key) ? i18n.t(key) : raw
+}
+
+/** 版本标签上的视图名：空串是「未标注」，不冒充默认视图。 */
+function viewKindTagText(viewKind: string, assetType: AnchorKind): string {
+  const raw = String(viewKind ?? '').trim()
+  return raw ? viewKindText(raw, assetType) : i18n.t('assets.viewKinds.unlabeled')
+}
+
+/** 业务编号的本地化短称（沿用 zhId 的前缀约定，只做展示）。 */
+const ID_PREFIX_KEYS: Record<string, string> = {
+  CHAR: 'character',
+  CHARACTER: 'character',
+  PROP: 'prop',
+  SCENE: 'scene',
+  EP: 'episode',
+  SHOT: 'shot',
+  MV: 'version',
+  JOB: 'job',
+  RES: 'result',
+  REF: 'reference',
+  REL: 'relation',
+  MF: 'media',
+  FILE: 'file',
+  PKG: 'package',
+  BG: 'batch',
+  BATCH: 'batch',
+  IMG: 'image',
+  VID: 'video',
+}
+
+function idText(raw: unknown): string {
+  const s = String(raw ?? '').trim()
+  if (!s) return '—'
+  const epShot = /^EP(\d+)_SH(\d+)$/i.exec(s)
+  if (epShot) return i18n.t('assets.ids.epShot', { ep: epShot[1], shot: epShot[2] })
+  for (const [prefix, key] of Object.entries(ID_PREFIX_KEYS)) {
+    if (!s.toUpperCase().startsWith(`${prefix}_`)) continue
+    const rest = s.slice(prefix.length + 1)
+    if (!/^\d+$/.test(rest)) continue
+    return i18n.t(`assets.ids.${key}`, { n: rest.padStart(3, '0') })
+  }
+  return s
+}
+
+function versionText(versionNo: number | undefined): string {
+  const n = Number(versionNo ?? 0)
+  return n > 0
+    ? i18n.t('assets.ids.versionLabel', { n: String(n).padStart(3, '0') })
+    : i18n.t('assets.ids.noVersion')
+}
+
+/** @shared/status 的中文标签在展示层按当前语言映射，不改源文件。 */
+function fileStatusLabel(status: string): string {
+  const key = `assets.fileStatus.${status}`
+  return i18n.exists(key) ? i18n.t(key) : status
+}
+
+function mediaFileStatusLabel(status: string): string {
+  const key = `assets.mediaFileStatus.${status}`
+  return i18n.exists(key) ? i18n.t(key) : status
+}
+
+/** 图片状态内部值仍是中文（业务判断用）；仅展示时映射文案。 */
+function imageStatusLabel(status: '候选' | '已采用' | '当前默认'): string {
+  if (status === '当前默认') return i18n.t('assets.imageStatus.currentDefault')
+  if (status === '已采用') return i18n.t('assets.imageStatus.adopted')
+  return i18n.t('assets.imageStatus.candidate')
+}
+
+function assetSourceLabel(source: string): string {
+  const key = `assets.sources.${source}`
+  return i18n.exists(key) ? i18n.t(key) : source
+}
+
+/** 删除资产时的引用分类标签（主进程带回中文 label，这里按 kind 映射）。 */
+function deleteRefLabel(kind: string, fallback: string): string {
+  const key = `assets.deleteAsset.refLabels.${kind}`
+  return i18n.exists(key) ? i18n.t(key) : fallback
+}
+
+/**
+ * asset-preview 是纯逻辑模块（有测试断言中文返回值），不能改源文件；
+ * 预览 / 对比展示时在这里按当前语言重新映射。
+ */
+function previewVersionText(item: AssetPreviewItem): string {
+  if (item.kind === 'pending') return i18n.t('assets.image.unsaved')
+  return versionText(item.version?.versionNo)
+}
+
+function previewSourceText(item: AssetPreviewItem): string {
+  if (item.kind === 'pending') return i18n.t('assets.sources.pending')
+  return item.version ? assetSourceLabel(item.version.source) : item.sourceText
+}
+
+function promptPurposeText(purpose: string | null | undefined): string {
+  const v = (purpose ?? '').trim()
+  if (!v) return i18n.t('assets.promptPurpose.unlabeled')
+  const key = `assets.promptPurpose.${v}`
+  return i18n.exists(key) ? i18n.t(key) : v
+}
+
+function promptTypeText(promptType: string | null | undefined): string {
+  const v = (promptType ?? '').trim()
+  if (!v) return i18n.t('assets.promptType.default')
+  const key = `assets.promptType.${v.toLowerCase()}`
+  return i18n.exists(key) ? i18n.t(key) : v
+}
+
+/** doc-fields 的字段中文名：按资产类型 + 字段 key 映射，未知字段原样显示。 */
+function editFieldLabel(assetType: AssetType, key: string, fallback: string): string {
+  const fieldKey = `assets.edit.fields.${assetType}.${key}`
+  return i18n.exists(fieldKey) ? i18n.t(fieldKey) : fallback
+}
+
+/** 枚举值显示名（主体类型 / 画面人物）：按字段 key + 枚举值映射。 */
+function editOptionLabel(fieldKey: string, value: string, fallback: string): string {
+  const key = fieldKey === 'subject_type'
+    ? `assets.edit.options.subjectType.${value}`
+    : fieldKey === 'contains_person'
+      ? `assets.edit.options.containsPerson.${value}`
+      : ''
+  return key && i18n.exists(key) ? i18n.t(key) : fallback
 }
 
 /** 任务栏「资产快捷入口」跳过来时要选中的资产（token 让重复点同一个也生效） */
@@ -131,24 +263,17 @@ export interface AssetFocus {
 }
 
 /** B-07：设计稿 §5.1 四选项；顺序固定「全部资产 / 角色 / 场景 / 道具」 */
-const TYPE_TABS: { type: AssetTab; label: string }[] = [
-  { type: 'all', label: '全部资产' },
-  { type: 'character', label: '角色' },
-  { type: 'scene', label: '场景' },
-  { type: 'prop', label: '道具' },
+const TYPE_TABS: { type: AssetTab; labelKey: string }[] = [
+  { type: 'all', labelKey: 'assets.tabs.all' },
+  { type: 'character', labelKey: 'assets.types.character' },
+  { type: 'scene', labelKey: 'assets.types.scene' },
+  { type: 'prop', labelKey: 'assets.types.prop' },
 ]
 
 /** 新建资产只能选三类（「全部」不是实体类型） */
 const CREATE_TABS = TYPE_TABS.filter(
-  (t): t is { type: AssetKindTab; label: string } => t.type !== 'all',
+  (t): t is { type: AssetKindTab; labelKey: string } => t.type !== 'all',
 )
-
-const TYPE_LABEL: Record<AssetType, string> = {
-  character: '角色',
-  scene: '场景',
-  prop: '道具',
-  shot: '镜头',
-}
 
 /** 资产文字描述落在哪一列（角色没有 description 列，用 background） */
 const DESCR_FIELD: Record<AssetKindTab, string> = {
@@ -161,44 +286,44 @@ const DESCR_FIELD: Record<AssetKindTab, string> = {
  * 右栏「资料字段」：只读展示资料管理里的关键字段（顺序固定）。
  * 与 `shared/doc-templates.ts` 的字段中文名一致；空值显示「（未填写）」。
  */
-const PROFILE_FIELDS: Record<AssetKindTab, { key: string; label: string }[]> = {
+const PROFILE_FIELDS: Record<AssetKindTab, { key: string; labelKey: string }[]> = {
   character: [
-    { key: 'subject_type', label: '主体类型' },
-    { key: 'appearance', label: '外貌' },
-    { key: 'clothing', label: '常规服装' },
-    { key: 'visual_prompt', label: '画面提示词' },
+    { key: 'subject_type', labelKey: 'assets.profileFields.subjectType' },
+    { key: 'appearance', labelKey: 'assets.profileFields.appearance' },
+    { key: 'clothing', labelKey: 'assets.profileFields.clothing' },
+    { key: 'visual_prompt', labelKey: 'assets.profileFields.visualPrompt' },
   ],
   scene: [
-    { key: 'description', label: '环境描述' },
-    { key: 'location_type', label: '空间类型' },
-    { key: 'fixed_elements', label: '固定元素' },
-    { key: 'visual_prompt', label: '画面提示词' },
+    { key: 'description', labelKey: 'assets.profileFields.environment' },
+    { key: 'location_type', labelKey: 'assets.profileFields.locationType' },
+    { key: 'fixed_elements', labelKey: 'assets.profileFields.fixedElements' },
+    { key: 'visual_prompt', labelKey: 'assets.profileFields.visualPrompt' },
   ],
   prop: [
-    { key: 'description', label: '外观描述' },
-    { key: 'special_features', label: '特殊特征' },
-    { key: 'visual_prompt', label: '画面提示词' },
-    { key: 'contains_person', label: '画面人物' },
+    { key: 'description', labelKey: 'assets.profileFields.appearanceDescription' },
+    { key: 'special_features', labelKey: 'assets.profileFields.specialFeatures' },
+    { key: 'visual_prompt', labelKey: 'assets.profileFields.visualPrompt' },
+    { key: 'contains_person', labelKey: 'assets.profileFields.containsPerson' },
   ],
 }
 
-/** 资料字段的展示值：空 → ''（调用方显示「（未填写）」）；JSON 数组 → 「、」分隔 */
-function profileValueText(v: string | number | null | undefined): string {
+/** 资料字段的展示值：空 → ''（调用方显示「（未填写）」）；JSON 数组按指定分隔符拼接（默认「、」） */
+function profileValueText(v: string | number | null | undefined, separator = '、'): string {
   if (v === null || v === undefined) return ''
   const s = String(v).trim()
   if (!s) return ''
   if (s.startsWith('[')) {
     try {
       const parsed = JSON.parse(s) as unknown
-      if (Array.isArray(parsed)) return parsed.map((x) => String(x)).join('、')
+      if (Array.isArray(parsed)) return parsed.map((x) => String(x)).join(separator)
     } catch { /* 不是合法 JSON：原样显示 */ }
   }
   return s
 }
 
-/** B-12 编辑弹窗回填：列表列（别名 / 固定元素）用「、」便于人改，保存时 doc.update 会转回 JSON */
+/** B-12 编辑弹窗回填：列表列（别名 / 固定元素）按当前语言的分隔符便于人改，保存时 doc.update 会转回 JSON */
 function editValueText(v: string | number | null | undefined): string {
-  return profileValueText(v)
+  return profileValueText(v, i18n.t('assets.listSeparator'))
 }
 
 /** 提示词预览：前 2 行；超出时末尾补「…」 */
@@ -208,10 +333,10 @@ function promptPreview(text: string, maxLines = 2): string {
   return lines.length > maxLines ? `${head}\n…` : head
 }
 
-  const FILTERS: { key: FilterKey; label: string }[] = [
-    { key: 'hasImage', label: '有图' },
-    { key: 'noImage', label: '无图' },
-    { key: 'failed', label: '生成失败' },
+  const FILTERS: { key: FilterKey; labelKey: string }[] = [
+    { key: 'hasImage', labelKey: 'assets.filters.hasImage' },
+    { key: 'noImage', labelKey: 'assets.filters.noImage' },
+    { key: 'failed', labelKey: 'assets.filters.failed' },
   ]
 
 /**
@@ -279,11 +404,11 @@ function statusChipClass(s: '候选' | '已采用' | '当前默认'): string {
 
 /** 列表项「图片状态摘要」（UI-06 §6.4 的四个示例） */
 function summaryOf(a: AssetSummary): string {
-  if (a.versionCount === 0) return '暂无图片'
+  if (a.versionCount === 0) return i18n.t('assets.summary.noImages')
   const parts: string[] = []
-  if (a.pendingCount > 0) parts.push(`${a.pendingCount} 张候选待审核`)
-  if (a.adoptedCount > 0) parts.push(`已采用 ${a.adoptedCount} 张`)
-  if (parts.length === 0) parts.push('有图片')
+  if (a.pendingCount > 0) parts.push(i18n.t('assets.summary.pending', { count: a.pendingCount }))
+  if (a.adoptedCount > 0) parts.push(i18n.t('assets.summary.adopted', { count: a.adoptedCount }))
+  if (parts.length === 0) parts.push(i18n.t('assets.summary.hasImages'))
   return parts.join(' · ')
 }
 
@@ -340,7 +465,7 @@ function fallbackBatchPrompt(asset: { name: string; assetType: AssetType }): str
     description: '',
     visualPrompt: null,
     projectVisualStyle: null,
-  })
+  }, i18n.language)
 }
 
 export default function AssetPanel({
@@ -360,6 +485,7 @@ export default function AssetPanel({
   /** B-28：从分镜工作台跳来编辑资产时，提供「返回分镜工作台」入口 */
   onBack?: () => void
 } = {}): React.JSX.Element {
+  const { t } = useTranslation()
   const { root, projName } = useProject()
   const [projectId, setProjectId] = useState('')
 
@@ -573,7 +699,7 @@ export default function AssetPanel({
   useUnsavedChanges(
     'assets',
     refDraftDirty || createDirty || editDirty || importDirty || voiceDirty || batchDirty,
-    '资产工作台（编辑 / 引用 / 批量生成草稿）',
+    t('assets.unsavedLabel'),
   )
   useEffect(() => { rootRef.current = root }, [root])
 
@@ -1038,10 +1164,10 @@ export default function AssetPanel({
   }, [imageVersions, viewFilter])
   /** 当前视图名（'all' 时不适用） */
   const activeViewLabel = !activeDetail || viewFilter === 'all'
-    ? '全部'
+    ? t('assets.viewKinds.all')
     : viewFilter === UNLABELED_VIEW
-      ? '未标注'
-      : viewKindTagLabel(viewFilter, assetKindOf(activeDetail.assetType))
+      ? t('assets.viewKinds.unlabeled')
+      : viewKindTagText(viewFilter, assetKindOf(activeDetail.assetType))
   /** 候选版本 → 它是哪次局部优化的结果（卡片标注「来自局部优化」用） */
   const editByVersion = useMemo(() => {
     const map = new Map<string, ImageEditHistoryRow>()
@@ -1109,7 +1235,7 @@ export default function AssetPanel({
       setDialog(null)
       setCompareMode(false)
       setComparePick([])
-      setNotice('对比的图片已变化，请重新选择')
+      setNotice(t('assets.notices.compareChanged'))
     }
   }, [dialog, previewItems])
 
@@ -1207,11 +1333,11 @@ export default function AssetPanel({
     const r = rootRef.current.trim()
     if (!sel || !draft || !r) return
     if (sel.assetType !== 'prop') {
-      setError('只有道具可以建立「引用资产」（道具 → 角色）')
+      setError(t('assets.errors.referencePropOnly'))
       return
     }
     if (!draft.characterBizId) {
-      setError('先选择要引用的角色')
+      setError(t('assets.errors.referencePickCharacter'))
       return
     }
     setRefBusy(true)
@@ -1228,8 +1354,8 @@ export default function AssetPanel({
       })
       setRefDraft(null)
       setNotice(res.created
-        ? `已新增引用 ${res.relationBizId}（生成道具图时会自动带上该角色的已采用图）`
-        : `已更新引用 ${res.relationBizId}`)
+        ? t('assets.notices.referenceCreated', { id: res.relationBizId })
+        : t('assets.notices.referenceUpdated', { id: res.relationBizId }))
       await refresh()
     } catch (e) {
       setError(errText(e))
@@ -1251,7 +1377,7 @@ export default function AssetPanel({
         relationBizId: row.relationBizId,
       })
       if (refDraft?.relationBizId === row.relationBizId) setRefDraft(null)
-      setNotice(`已删除引用 ${row.relationBizId}（关系行逻辑删除，图片与历史任务保留）`)
+      setNotice(t('assets.notices.referenceRemoved', { id: row.relationBizId }))
       await refresh()
     } catch (e) {
       setError(errText(e))
@@ -1265,7 +1391,7 @@ export default function AssetPanel({
     setBatchMode(true)
     setBatchPicked([])
     setError(null)
-    setNotice('多选模式：勾选资产后点「批量生成」')
+    setNotice(t('assets.notices.batchModeEntered'))
   }
 
     function exitBatchMode(): void {
@@ -1319,7 +1445,7 @@ export default function AssetPanel({
   async function openBatchGenerate(): Promise<void> {
     const picked = batchPickedAssets
     if (picked.length === 0) {
-      setError('先在左侧勾选要批量生成的资产（多选模式下点资产行前面的勾选框）')
+      setError(t('assets.errors.batchNothingPicked'))
       return
     }
     setBatchOpen(true)
@@ -1377,7 +1503,7 @@ export default function AssetPanel({
               if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 120))
             }
           }
-          if (!detail) throw lastError ?? new Error('资产详情读取失败')
+          if (!detail) throw lastError ?? new Error(t('assets.errors.assetDetailReadFailed'))
           const imageRows = (detail.versions ?? []).filter((v) => v.mediaKind === 'image')
         const viewCounts: Record<string, number> = {}
         for (const v of imageRows) {
@@ -1395,7 +1521,7 @@ export default function AssetPanel({
           ? buildAnchorPromptDraft({
             promptContent: anchor.content,
             projectVisualStyle: detail.projectVisualStyle,
-          })
+          }, i18n.language)
           : null
         const profilePrompt = buildAssetPromptDraft({
           assetName: detail.name || a.name,
@@ -1405,7 +1531,7 @@ export default function AssetPanel({
             ? null
             : String(detail.fields.visual_prompt),
           projectVisualStyle: detail.projectVisualStyle,
-        })
+        }, i18n.language)
         const containsPerson = kind === 'prop'
           ? String(detail.fields.contains_person ?? '').trim()
           : ''
@@ -1468,10 +1594,12 @@ export default function AssetPanel({
       }
       setBatchState('ready')
       if (failed.length > 0) {
-      setBatchError(`以下资产资料读取失败：${failed.map(([, info]) => info.name).join('、')}；请返回后重试`)
+      setBatchError(t('assets.notices.batchDetailFailed', {
+        names: failed.map(([, info]) => info.name).join(t('assets.listSeparator')),
+      }))
       }
       if (available.length === 0) {
-        setBatchError('还没有可用的图片生成服务：先在「模型与接口设置」里配置服务商与接口密钥')
+        setBatchError(t('assets.errors.batchNoImageService'))
       }
     } catch (e) {
       setBatchState('error')
@@ -1556,7 +1684,9 @@ export default function AssetPanel({
     if (!r || picked.length === 0 || batchBusy) return
     const failedDetails = picked.filter((a) => batchDetails[batchAssetKey(a)]?.detailError)
     if (failedDetails.length > 0) {
-      setBatchError(`以下资产资料读取失败：${failedDetails.map((a) => a.name).join('、')}；请返回后重试`)
+      setBatchError(t('assets.notices.batchDetailFailed', {
+        names: failedDetails.map((a) => a.name).join(t('assets.listSeparator')),
+      }))
       return
     }
     for (const a of picked) {
@@ -1564,7 +1694,7 @@ export default function AssetPanel({
       if (!(key in batchPromptEdits)) continue
       const value = (batchPromptEdits[key] ?? '').trim()
       if (!value) {
-        setBatchError('提示词不能为空；请填写内容')
+        setBatchError(t('assets.errors.promptEmpty'))
         return
       }
     }
@@ -1575,17 +1705,17 @@ export default function AssetPanel({
       if (!raw.trim()) return undefined
       const n = Number(raw)
       if (!Number.isFinite(n)) {
-        setBatchError(`${label}必须是数字`)
+        setBatchError(t('assets.errors.mustBeNumber', { label }))
         return NaN
       }
       return n
     }
-    const seedValue = advancedNumber('种子', batchSeedText)
-    const styleStrengthValue = advancedNumber('风格强度', batchStyleStrengthText)
-    const referenceWeightValue = advancedNumber('参考图权重', batchReferenceWeightText)
+    const seedValue = advancedNumber(t('assets.batch.fields.seed'), batchSeedText)
+    const styleStrengthValue = advancedNumber(t('assets.batch.fields.styleStrength'), batchStyleStrengthText)
+    const referenceWeightValue = advancedNumber(t('assets.batch.fields.referenceWeight'), batchReferenceWeightText)
     if ([seedValue, styleStrengthValue, referenceWeightValue].some((v) => Number.isNaN(v))) return
     if (seedValue !== undefined && (!Number.isInteger(seedValue) || seedValue < 0)) {
-      setBatchError('种子必须是非负整数')
+      setBatchError(t('assets.errors.seedNonNegative'))
       return
     }
     setBatchBusy(true)
@@ -1659,13 +1789,21 @@ export default function AssetPanel({
       window.dispatchEvent(new Event('wb:jobs-changed'))
       const skipped = res.skipped
       setNotice(
-        `已创建 ${res.jobs.length} 个任务（${picked.length} 个资产，共 ${totalExpected} 张；`
-        + `批次 ${res.batchGroupId}）。每张一个任务，结果仍是临时结果：`
-        + '在各资产的「待保存」区或生成页保存（不自动采用）。'
-        + (skipped.length > 0 ? `跳过 ${skipped.length} 个资产。` : ''),
+        t('assets.notices.batchSubmitted', {
+          jobs: res.jobs.length,
+          assets: picked.length,
+          images: totalExpected,
+          batch: res.batchGroupId,
+        })
+        + (skipped.length > 0 ? t('assets.notices.batchSkipped', { count: skipped.length }) : ''),
       )
       if (skipped.length > 0) {
-        setError(`以下资产没有生成：${skipped.map((s) => `${s.assetBizId}（${s.reason}）`).join('；')}`)
+        setError(t('assets.notices.batchSkippedAssets', {
+          list: skipped.map((s) => t('assets.notices.itemWithReasonParens', {
+            item: s.assetBizId,
+            reason: s.reason,
+          })).join(t('assets.semicolonSeparator')),
+        }))
       }
       setBatchOpen(false)
       setBatchMode(false)
@@ -1702,8 +1840,8 @@ export default function AssetPanel({
         ...(p.viewKind ? { viewKind: p.viewKind } : {}),
       })
       setNotice(saved.reused
-        ? `这条结果已经保存过：${saved.versionBizId}（候选，未自动采用）`
-        : `已保存为候选 ${saved.versionBizId}（未自动采用、未设为默认；可在下方版本列表审核）`)
+        ? t('assets.notices.pendingAlreadySaved', { id: saved.versionBizId })
+        : t('assets.notices.pendingSaved', { id: saved.versionBizId }))
       await refresh()
     } catch (e) {
       setError(errText(e))
@@ -1740,15 +1878,15 @@ export default function AssetPanel({
           if (res.reused) reusedCount += 1
           else savedCount += 1
         } catch (e) {
-          failed.push(`${p.resultBizId}：${errText(e)}`)
+          failed.push(t('assets.notices.itemWithReason', { item: p.resultBizId, reason: errText(e) }))
         }
       }
-      const parts = [`已保存 ${savedCount} 张`]
-      if (reusedCount > 0) parts.push(`${reusedCount} 张之前已保存`)
-      if (failed.length > 0) parts.push(`失败 ${failed.length} 条`)
-      parts.push('（保存为候选，未自动采用、未设为默认）')
+      const parts = [t('assets.notices.savedCount', { count: savedCount })]
+      if (reusedCount > 0) parts.push(t('assets.notices.reusedCount', { count: reusedCount }))
+      if (failed.length > 0) parts.push(t('assets.notices.failedCount', { count: failed.length }))
+      parts.push(t('assets.notices.savedAsCandidateNote'))
       setNotice(parts.join(' · '))
-      if (failed.length > 0) setError(failed.join('；'))
+      if (failed.length > 0) setError(failed.join(t('assets.semicolonSeparator')))
       await refresh()
     } finally {
       setBusy(null)
@@ -1788,19 +1926,22 @@ export default function AssetPanel({
               if (res.reused) reusedCount++
               else savedCount++
             } catch (e) {
-              failed.push(`${a.name}/${p.resultBizId}：${errText(e)}`)
+              failed.push(t('assets.notices.itemWithReason', {
+                item: `${a.name}/${p.resultBizId}`,
+                reason: errText(e),
+              }))
             }
           }
         } catch (e) {
-          failed.push(`${a.name}：${errText(e)}`)
+          failed.push(t('assets.notices.itemWithReason', { item: a.name, reason: errText(e) }))
         }
       }
-      const parts = [`当前类别统一保存：已保存 ${savedCount} 张`]
-      if (reusedCount > 0) parts.push(`${reusedCount} 张之前已保存`)
-      if (failed.length > 0) parts.push(`失败 ${failed.length} 条`)
-      parts.push('（保存为候选，未自动采用、未设为默认）')
+      const parts = [t('assets.notices.categorySaveSaved', { count: savedCount })]
+      if (reusedCount > 0) parts.push(t('assets.notices.reusedCount', { count: reusedCount }))
+      if (failed.length > 0) parts.push(t('assets.notices.failedCount', { count: failed.length }))
+      parts.push(t('assets.notices.savedAsCandidateNote'))
       setNotice(parts.join(' · '))
-      if (failed.length > 0) setError(failed.join('；'))
+      if (failed.length > 0) setError(failed.join(t('assets.semicolonSeparator')))
       await refresh()
     } finally {
       setBusy(null)
@@ -1820,15 +1961,15 @@ export default function AssetPanel({
     setNotice(null)
     try {
       const picked = await window.api.cmd('mediaLibrary.pickFiles', {
-        title: '重新定位图片文件',
+        title: t('assets.relink.dialogTitle'),
         multi: false,
       })
       if (picked.unsupported) {
-        setError('当前环境不支持系统文件选择框，请在桌面版重新定位。')
+        setError(t('assets.errors.relinkUnsupported'))
         return
       }
       if (picked.canceled || picked.files.length === 0) {
-        setNotice('已取消重新定位')
+        setNotice(t('assets.notices.relinkCancelled'))
         return
       }
       const res = await window.api.cmd('mediaLibrary.relink', {
@@ -1837,7 +1978,7 @@ export default function AssetPanel({
         newPath: picked.files[0]!,
       })
       if (!res.ok) {
-        setError(res.message ?? '重新定位失败')
+        setError(res.message ?? t('assets.errors.relinkFailed'))
         return
       }
       // 文件回来了：清掉这张图的缩略图失败缓存，刷新后再取一次
@@ -1856,10 +1997,10 @@ export default function AssetPanel({
         delete next[v.relPath]
         return next
       })
-      setNotice('已重新定位；文件内容哈希与登记一致，状态恢复正常。')
+      setNotice(t('assets.notices.relinkSucceeded'))
       await refresh()
     } catch (e) {
-      setError(`重新定位失败：${errText(e)}`)
+      setError(t('assets.notices.relinkFailedWithError', { error: errText(e) }))
     } finally {
       setBusy(null)
     }
@@ -1867,13 +2008,16 @@ export default function AssetPanel({
 
   /** 导入结果 → 摘要（按钮导入与拖拽导入共用同一套文案） */
   function reportImport(r: AssetImportResult): void {
-    const parts = [`导入 ${r.imported} 张`]
-    if (r.skipped > 0) parts.push(`跳过 ${r.skipped} 张（内容相同）`)
-    if (r.rejected.length > 0) parts.push(`拒绝 ${r.rejected.length} 个`)
-    parts.push('（进入候选，未自动采用）')
+    const parts = [t('assets.notices.importedCount', { count: r.imported })]
+    if (r.skipped > 0) parts.push(t('assets.notices.importSkipped', { count: r.skipped }))
+    if (r.rejected.length > 0) parts.push(t('assets.notices.importRejectedCount', { count: r.rejected.length }))
+    parts.push(t('assets.notices.importCandidateNote'))
     setNotice(parts.join(' · '))
     if (r.rejected.length > 0) {
-      setError(r.rejected.slice(0, 3).map((x) => `${x.file}：${x.reason}`).join('；'))
+      setError(r.rejected.slice(0, 3).map((x) => t('assets.notices.itemWithReason', {
+        item: x.file,
+        reason: x.reason,
+      })).join(t('assets.semicolonSeparator')))
     }
   }
 
@@ -1891,7 +2035,7 @@ export default function AssetPanel({
         ...(importTool.trim() ? { sourceTool: importTool.trim() } : {}),
       })
       if (r.canceled) {
-        setNotice('已取消导入')
+        setNotice(t('assets.notices.importCancelled'))
         return
       }
       reportImport(r)
@@ -1910,11 +2054,11 @@ export default function AssetPanel({
    */
   async function importPaths(paths: string[]): Promise<void> {
     if (!selected) {
-      setError('先在左侧选择一个资产')
+      setError(t('assets.errors.pickAssetFirst'))
       return
     }
     if (paths.length === 0) {
-      setError('当前版本无法读取拖拽文件的路径，请点「导入图片」选择文件。')
+      setError(t('assets.errors.dropPathUnavailable'))
       return
     }
     setBusy('import')
@@ -1930,7 +2074,7 @@ export default function AssetPanel({
         ...(importTool.trim() ? { sourceTool: importTool.trim() } : {}),
       })
       if (r.canceled) {
-        setNotice('已取消导入')
+        setNotice(t('assets.notices.importCancelled'))
         return
       }
       reportImport(r)
@@ -1957,11 +2101,11 @@ export default function AssetPanel({
       if (p) paths.push(p)
     }
     if (paths.length === 0) {
-      setError('当前版本无法读取拖拽文件的路径，请点「导入图片」选择文件。')
+      setError(t('assets.errors.dropPathUnavailable'))
       return
     }
     if (paths.length < all.length) {
-      setNotice(`有 ${all.length - paths.length} 个文件取不到路径，已跳过；其余正在导入。`)
+      setNotice(t('assets.notices.dropSomePathsSkipped', { count: all.length - paths.length }))
     }
     void importPaths(paths)
   }
@@ -1979,12 +2123,14 @@ export default function AssetPanel({
         characterBizId: selected.assetBizId,
       })
       if (r.canceled) {
-        setNotice('已取消选择音频')
+        setNotice(t('assets.notices.voiceImportCancelled'))
         return
       }
       setVoice(r)
       setVoiceAudio(null)
-      setNotice(`音色参考已${voice ? '替换' : '设置'}：${r.originalName}（旧文件保留，不移除）`)
+      setNotice(voice
+        ? t('assets.notices.voiceReplaced', { name: r.originalName })
+        : t('assets.notices.voiceSet', { name: r.originalName }))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -2004,7 +2150,7 @@ export default function AssetPanel({
       })
       setVoice(null)
       setVoiceAudio(null)
-      setNotice(r.removed ? '已移除角色音色（音频文件保留）' : '这个角色没有角色音色')
+      setNotice(r.removed ? t('assets.notices.voiceRemoved') : t('assets.notices.voiceNone'))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -2023,7 +2169,7 @@ export default function AssetPanel({
       })
       setVoiceAudio(r.dataUrl)
     } catch (e) {
-      setError(`音频试听失败：${errText(e)}`)
+      setError(t('assets.notices.voicePlayFailed', { error: errText(e) }))
     } finally {
       setBusy(null)
     }
@@ -2046,7 +2192,9 @@ export default function AssetPanel({
       })
       setVoiceProfile(profile)
       setVoiceDesc(profile?.description ?? '')
-      setNotice(profile?.description ? '角色音色设定已保存（拆镜时会作为输入）' : '已清空角色音色设定')
+      setNotice(profile?.description
+        ? t('assets.notices.voiceProfileSaved')
+        : t('assets.notices.voiceProfileCleared'))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -2067,33 +2215,46 @@ export default function AssetPanel({
     setNotice(null)
     try {
       if (send.length === 0) {
-        setError(`文件无法读取，不能采用：${blocked.join('、')}；请先恢复文件或重新导入。`)
+        setError(t('assets.notices.adoptBlockedAll', {
+          ids: blocked.join(t('assets.listSeparator')),
+        }))
         setDialog(null)
         return
       }
       if (send.length === 1) {
         await window.api.cmd('asset.adopt', { root: root.trim(), versionBizId: send[0] })
-        setNotice(`已采用 ${send[0]}（未自动设为默认）`)
+        setNotice(t('assets.notices.adoptedOne', { id: send[0] }))
       } else {
         const r = await window.api.cmd('asset.adoptBatch', {
           root: root.trim(),
           versionBizIds: send,
         })
-        const parts = [`已采用 ${r.adopted} 张`]
-        if (r.alreadyAdopted > 0) parts.push(`原本已采用 ${r.alreadyAdopted} 张`)
+        const parts = [t('assets.notices.adoptedCount', { count: r.adopted })]
+        if (r.alreadyAdopted > 0) parts.push(t('assets.notices.alreadyAdoptedCount', { count: r.alreadyAdopted }))
         if (r.skipped.length + blocked.length > 0) {
-          parts.push(`跳过 ${r.skipped.length + blocked.length} 张`)
+          parts.push(t('assets.notices.skippedCount', { count: r.skipped.length + blocked.length }))
         }
-        parts.push('（未自动设为默认）')
+        parts.push(t('assets.notices.notSetDefaultNote'))
         setNotice(parts.join(' · '))
         const reasons = [
-          ...r.skipped.map((s) => `${s.versionBizId}：${s.reason}`),
-          ...blocked.map((id) => `${id}：图片文件无法读取`),
+          ...r.skipped.map((s) => t('assets.notices.itemWithReason', {
+            item: s.versionBizId,
+            reason: s.reason,
+          })),
+          ...blocked.map((id) => t('assets.notices.itemWithReason', {
+            item: id,
+            reason: t('assets.notices.fileUnreadableReason'),
+          })),
         ]
-        if (reasons.length > 0) setError(reasons.join('；'))
+        if (reasons.length > 0) setError(reasons.join(t('assets.semicolonSeparator')))
       }
       if (blocked.length > 0) {
-        setError((prev) => [prev, `文件不可读未采用：${blocked.join('、')}`].filter(Boolean).join('；'))
+        setError((prev) => [
+          prev,
+          t('assets.notices.blockedNotAdopted', {
+            ids: blocked.join(t('assets.listSeparator')),
+          }),
+        ].filter(Boolean).join(t('assets.semicolonSeparator')))
       }
       setChecked([])
       setDialog(null)
@@ -2116,7 +2277,7 @@ export default function AssetPanel({
         // R-032：在某个视图下点「设默认」= 把这一版归入该视图并设为它的默认
         ...(viewFilter !== 'all' ? { viewKind: viewFilter } : {}),
       })
-      setNotice(`已设为当前默认：${v.bizId}（旧图片保留，历史任务不受影响）`)
+      setNotice(t('assets.notices.defaultSet', { id: v.bizId }))
       setDialog(null)
       await refresh()
     } catch (e) {
@@ -2135,8 +2296,8 @@ export default function AssetPanel({
         root: root.trim(), versionBizId: v.bizId,
       })
       setNotice(out.changed
-        ? `已取消当前默认：${v.bizId}（采用状态与文件不变；如需默认请重新指定）`
-        : `${v.bizId} 本来就不是当前默认`)
+        ? t('assets.notices.defaultCleared', { id: v.bizId })
+        : t('assets.notices.defaultNotCurrent', { id: v.bizId }))
       setDialog(null)
       await refresh()
     } catch (e) {
@@ -2162,7 +2323,7 @@ export default function AssetPanel({
         ...(opts.force ? { confirmReferenced: true } : {}),
       })
       setDeleteRefusal(null)
-      setNotice(`已删除 ${v.bizId}（逻辑删除：列表隐藏，版本记录与文件保留）`)
+      setNotice(t('assets.notices.versionDeleted', { id: v.bizId }))
       setDialog(null)
       setChecked((prev) => prev.filter((id) => id !== v.bizId))
       await refresh()
@@ -2196,7 +2357,7 @@ export default function AssetPanel({
       })
       if (!r.ok) {
         setDeleteRefs(r)
-        setError(r.message ?? '这个资产还有引用，不能删除；请先解除引用。')
+        setError(r.message ?? t('assets.errors.assetDeleteReferenced'))
         return
       }
       setDialog(null)
@@ -2205,7 +2366,7 @@ export default function AssetPanel({
       setDetail(null)
       setDetailState('idle')
       setChecked([])
-      setNotice(r.message ?? '已删除资产（逻辑删除）')
+      setNotice(r.message ?? t('assets.notices.assetDeleted'))
       await loadAssets()
     } catch (e) {
       setError(errText(e))
@@ -2228,9 +2389,9 @@ export default function AssetPanel({
 
   async function onCreateAsset(): Promise<void> {
     const r = root.trim()
-    if (!r) { setError('先选一个项目'); return }
+    if (!r) { setError(t('assets.errors.pickProjectFirst')); return }
     const name = createName.trim()
-    if (!name) { setError('资产名称不能为空'); return }
+    if (!name) { setError(t('assets.errors.assetNameRequired')); return }
     setBusy('create')
     setError(null)
     setNotice(null)
@@ -2250,7 +2411,10 @@ export default function AssetPanel({
       setFilter('all')
       await loadAssets()
       setSelected({ assetType: createType, assetBizId: created.bizId })
-      setNotice(`已新建${TYPE_LABEL[createType]} ${created.bizId}（未生成图片、未创建任务）`)
+      setNotice(t('assets.notices.assetCreated', {
+        type: typeLabel(createType),
+        id: created.bizId,
+      }))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -2276,7 +2440,7 @@ export default function AssetPanel({
   async function saveEdit(): Promise<void> {
     if (!selected || !activeDetail || !editForm) return
     const name = String(editForm.name ?? '').trim()
-    if (!name) { setError('资产名称不能为空'); return }
+    if (!name) { setError(t('assets.errors.assetNameRequired')); return }
     setBusy('edit')
     setError(null)
     setNotice(null)
@@ -2290,7 +2454,7 @@ export default function AssetPanel({
       })
       setEditForm(null)
       setDialog(null)
-      setNotice('已保存资产资料（不自动重新生成图片）')
+      setNotice(t('assets.notices.assetProfileSaved'))
       await refresh()
     } catch (e) {
       setError(errText(e))
@@ -2353,13 +2517,13 @@ export default function AssetPanel({
   // ---------- 问题 7：图片对比 ----------
   function enterCompareMode(): void {
     if (previewItems.length < COMPARE_LIMIT) {
-      setNotice(`至少需要 ${COMPARE_LIMIT} 张可预览图片才能对比`)
+      setNotice(t('assets.notices.compareNeedTwo', { count: COMPARE_LIMIT }))
       return
     }
     setCompareMode(true)
     setComparePick([])
     setError(null)
-    setNotice(`对比模式：点击图片选择两张（最多 ${COMPARE_LIMIT} 张），选好后点「开始对比」`)
+    setNotice(t('assets.notices.compareModeEntered', { count: COMPARE_LIMIT }))
   }
 
   function exitCompareMode(): void {
@@ -2372,7 +2536,7 @@ export default function AssetPanel({
     if (!compareMode) return
     const next = toggleComparePick(comparePick, key)
     if (next.length === comparePick.length && !comparePick.includes(key)) {
-      setNotice(`对比最多选 ${COMPARE_LIMIT} 张；请先取消一张再选`)
+      setNotice(t('assets.notices.compareLimitReached', { count: COMPARE_LIMIT }))
       return
     }
     setComparePick(next)
@@ -2380,7 +2544,7 @@ export default function AssetPanel({
 
   function startCompare(keys: readonly string[]): void {
     if (!canStartCompare(keys)) {
-      setNotice(`至少选择 ${COMPARE_LIMIT} 张图片才能开始对比`)
+      setNotice(t('assets.notices.compareNeedSelected', { count: COMPARE_LIMIT }))
       return
     }
     const [first, second] = keys
@@ -2391,13 +2555,13 @@ export default function AssetPanel({
   /** 预览里点「对比」：收起预览、进入对比模式，并把当前这张先选上 */
   function startCompareFromPreview(item: AssetPreviewItem): void {
     if (previewItems.length < COMPARE_LIMIT) {
-      setNotice(`至少需要 ${COMPARE_LIMIT} 张可预览图片才能对比`)
+      setNotice(t('assets.notices.compareNeedTwo', { count: COMPARE_LIMIT }))
       return
     }
     setDialog(null)
     setCompareMode(true)
     setComparePick([item.key])
-    setNotice('已选 1 张；请在图片上再选 1 张，然后点「开始对比」')
+    setNotice(t('assets.notices.comparePickedOne'))
   }
 
   function closeCompare(): void {
@@ -2418,11 +2582,11 @@ export default function AssetPanel({
   async function copyPrompt(p: AssetPrompt): Promise<void> {
     const ok = await copyText(p.content)
     if (!ok) {
-      setError('复制失败：当前环境不允许操作剪贴板')
+      setError(t('assets.errors.copyFailed'))
       return
     }
     setCopiedPrompt(p.bizId)
-    setNotice(`已复制提示词内容：${p.bizId}`)
+    setNotice(t('assets.notices.promptCopied', { id: p.bizId }))
     window.setTimeout(() => {
       setCopiedPrompt((cur) => (cur === p.bizId ? null : cur))
     }, 2000)
@@ -2472,7 +2636,7 @@ export default function AssetPanel({
         viewKind: batchFocusView,
         basePrompt: batchFocusAutoBase,
         ...(batchFocusInfo?.viewContext ?? {}),
-      }).prompt
+      }, i18n.language).prompt
       : ''
     const batchFocusPrompt = batchFocusKey === ''
       ? ''
@@ -2483,7 +2647,7 @@ export default function AssetPanel({
         viewKind: batchFocusView,
         basePrompt: batchFocusPrompt,
         ...(batchFocusInfo?.viewContext ?? {}),
-      }).prompt
+      }, i18n.language).prompt
       : batchFocusPrompt
 
     // 批量工作区上方的提示词编辑框随内容伸缩（宽度变化时重算换行后的高度）。
@@ -2520,21 +2684,21 @@ export default function AssetPanel({
   return (
     <div className="asset-page">
       <PageTitleBar
-        title="资产工作台"
-        subtitle="管理角色、场景和道具视觉资产"
+        title={t('assets.title')}
+        subtitle={t('assets.subtitle')}
       />
 
-      <div className="asset-tabbar" role="tablist" aria-label="资产类型">
-        {TYPE_TABS.map((t) => (
+      <div className="asset-tabbar" role="tablist" aria-label={t('assets.aria.assetTypes')}>
+        {TYPE_TABS.map((tabItem) => (
           <button
-            key={t.type}
+            key={tabItem.type}
             role="tab"
-            aria-selected={tab === t.type}
-            className={`asset-tab${tab === t.type ? ' on' : ''}`}
-            onClick={() => pickTab(t.type)}
+            aria-selected={tab === tabItem.type}
+            className={`asset-tab${tab === tabItem.type ? ' on' : ''}`}
+            onClick={() => pickTab(tabItem.type)}
           >
-            {t.label}
-            <span className="asset-tab-count">{typeCounts[t.type]}</span>
+            {t(tabItem.labelKey)}
+            <span className="asset-tab-count">{typeCounts[tabItem.type]}</span>
           </button>
         ))}
         <div className="asset-tabbar-actions">
@@ -2543,9 +2707,9 @@ export default function AssetPanel({
                 <button
                   className="asset-btn-104"
                   onClick={onBack}
-                  title="返回分镜工作台：镜头选择与展开状态保留"
+                  title={t('assets.actions.backTitle')}
                 >
-                  ← 返回分镜
+                  {t('assets.actions.back')}
                 </button>
               )}
               {batchMode ? (
@@ -2553,18 +2717,18 @@ export default function AssetPanel({
                   className="asset-btn-104"
                   onClick={exitBatchMode}
                   disabled={working}
-                  title="退出多选模式（已勾选的资产会被清空）"
+                  title={t('assets.actions.exitMultiTitle')}
                 >
-                  退出多选
+                  {t('assets.actions.exitMulti')}
                 </button>
               ) : (
                 <button
                   className="asset-btn-104"
                   onClick={enterBatchMode}
                   disabled={!hasRoot || working}
-                  title="勾选多个资产，一次提交批量出图（每张一个任务）"
+                  title={t('assets.actions.enterMultiTitle')}
                 >
-                  多选
+                  {t('assets.actions.multi')}
                 </button>
               )}
               <button
@@ -2572,24 +2736,26 @@ export default function AssetPanel({
                 onClick={() => void openBatchGenerate()}
                 disabled={!hasRoot || working || batchPicked.length === 0}
                 title={batchPicked.length === 0
-                  ? '先在多选模式下勾选资产'
-                  : `对已勾选的 ${batchPicked.length} 个资产批量生成（每个资产 × 张数 = 若干条任务）`}
+                  ? t('assets.actions.batchGenDisabledTitle')
+                  : t('assets.actions.batchGenTitle', { count: batchPicked.length })}
               >
-                批量生成{batchPicked.length > 0 ? `（${batchPicked.length}）` : ''}
+                {batchPicked.length > 0
+                  ? t('assets.actions.batchGenWithCount', { count: batchPicked.length })
+                  : t('assets.actions.batchGen')}
               </button>
                 <button
                   className="asset-btn-104"
                 onClick={() => openCreateAsset()}
                 disabled={!hasRoot}
               >
-                新建资产
+                {t('assets.actions.newAsset')}
               </button>
-              <Tooltip content="刷新资产列表">
+              <Tooltip content={t('assets.actions.refreshTooltip')}>
                 <button
                   className="asset-btn-36"
                   onClick={() => void refresh()}
                   disabled={!hasRoot || working}
-                  aria-label="刷新"
+                  aria-label={t('assets.actions.refreshAria')}
                 >
                   <Icon name="refresh" size={16} />
                 </button>
@@ -2606,16 +2772,16 @@ export default function AssetPanel({
         style={{ gridTemplateColumns: `${leftWidth}px 6px minmax(0, 1fr)` }}
       >
         {/* ---------------- 左栏：搜索 / 筛选 / 资产列表 ---------------- */}
-        <section className="asset-panel asset-left" aria-label="资产列表">
+        <section className="asset-panel asset-left" aria-label={t('assets.aria.assetList')}>
           <input
             className="asset-search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索资产名称 / 编号 / 描述"
-            aria-label="搜索资产"
+            placeholder={t('assets.search.placeholder')}
+            aria-label={t('assets.search.aria')}
           />
 
-          <div className="asset-filterbar" role="group" aria-label="资产筛选">
+          <div className="asset-filterbar" role="group" aria-label={t('assets.aria.filters')}>
             {FILTERS.map((f) => (
               <button
                 key={f.key}
@@ -2623,7 +2789,7 @@ export default function AssetPanel({
                 onClick={() => setFilter(filter === f.key ? 'all' : f.key)}
                 aria-pressed={filter === f.key}
               >
-                {f.label}
+                {t(f.labelKey)}
               </button>
             ))}
             <Button
@@ -2632,38 +2798,40 @@ export default function AssetPanel({
               className="asset-filter-save"
               disabled={!hasRoot || busy !== null || categoryAssets.length === 0}
               loading={busy === 'saveCategoryAll'}
-              title={`统一保存当前分类（${tab === 'all' ? '全部资产' : TYPE_LABEL[tab]}）下所有资产的待保存图片`}
+              title={t('assets.actions.saveCategoryTitle', {
+                type: tab === 'all' ? t('assets.tabs.all') : typeLabel(tab),
+              })}
               onClick={() => void saveCategoryPendingResults()}
             >
-              全部保存
+              {t('assets.actions.saveAll')}
             </Button>
           </div>
 
-          {!hasRoot && <p className="asset-empty">先选一个项目</p>}
+          {!hasRoot && <p className="asset-empty">{t('assets.empty.pickProject')}</p>}
 
           {hasRoot && listState === 'loading' && (
-            <p className="asset-empty">正在加载资产…</p>
+            <p className="asset-empty">{t('assets.empty.loadingAssets')}</p>
           )}
 
           {hasRoot && listState === 'error' && (
             <ErrorBlock
-              title="资产数据暂时无法读取"
-              description={listError ?? '请重试，不能把加载失败当成「项目没有资产」。'}
-              action={<Button variant="ghost" onClick={() => void loadAssets()}>重试</Button>}
+              title={t('assets.errors.listLoadTitle')}
+              description={listError ?? t('assets.errors.listLoadDescription')}
+              action={<Button variant="ghost" onClick={() => void loadAssets()}>{t('common.retry')}</Button>}
             />
           )}
 
           {hasRoot && listState === 'ready' && assets.length === 0 && (
             <EmptyState
-              title="当前项目还没有视觉资产。"
-              description="可以从资料管理导入角色、场景和道具资料，也可以直接创建资产。"
+              title={t('assets.empty.noAssetsTitle')}
+              description={t('assets.empty.noAssetsDescription')}
               action={(
                 <div className="row-actions">
                   {onOpenDocs && (
-                    <Button variant="ghost" onClick={() => onOpenDocs()}>前往资料管理</Button>
+                    <Button variant="ghost" onClick={() => onOpenDocs()}>{t('assets.empty.goDocs')}</Button>
                   )}
                   <Button variant="primary" onClick={() => openCreateAsset()}>
-                    新建资产
+                    {t('assets.actions.newAsset')}
                   </Button>
                 </div>
               )}
@@ -2671,26 +2839,26 @@ export default function AssetPanel({
           )}
 
           {hasRoot && listState === 'ready' && assets.length > 0 && visible.length === 0 && (
-            <EmptyState title="没有匹配的资产" description="换个关键词或筛选条件试试。" />
+            <EmptyState title={t('assets.empty.noMatchTitle')} description={t('assets.empty.noMatchDescription')} />
           )}
 
           <div className="asset-list" role="list">
             {batchMode && (
-              <div className="asset-batchbar" role="group" aria-label="批量选择操作">
-                <span>已选 {batchPicked.length} 个</span>
+              <div className="asset-batchbar" role="group" aria-label={t('assets.aria.batchBar')}>
+                <span>{t('assets.batch.pickedCount', { count: batchPicked.length })}</span>
                 <button
                   className="ghost asset-mini"
                   onClick={() => setBatchPicked(visible.filter((a) => a.assetType !== 'shot').map(batchAssetKey))}
                   disabled={visible.length === 0}
                 >
-                  全选当前列表
+                  {t('assets.batch.selectAll')}
                 </button>
                 <button
                   className="ghost asset-mini"
                   onClick={() => setBatchPicked([])}
                   disabled={batchPicked.length === 0}
                 >
-                  清空
+                  {t('assets.batch.clear')}
                 </button>
               </div>
             )}
@@ -2707,7 +2875,7 @@ export default function AssetPanel({
                       className="asset-item-pick"
                       checked={isPicked}
                       onChange={() => toggleBatchPick(a)}
-                      aria-label={`选择 ${a.name}`}
+                      aria-label={t('assets.batch.pickAssetAria', { name: a.name })}
                     />
                   )}
                   <button
@@ -2717,27 +2885,27 @@ export default function AssetPanel({
                       if (batchMode) toggleBatchPick(a)
                       else pickAsset(a)
                     }}
-                  title={`${a.name} · ${zhId(a.assetBizId)}`}
+                   title={`${a.name} · ${idText(a.assetBizId)}`}
                   >
                     <span className="asset-item-thumb">
                       {cover
                         ? <img src={cover} alt={a.name} />
                         : coverFailed
-                          ? <span className="asset-thumb-fail">无法读取</span>
-                          : <span className="asset-thumb-ph">无默认图</span>}
+                          ? <span className="asset-thumb-fail">{t('assets.image.unreadable')}</span>
+                          : <span className="asset-thumb-ph">{t('assets.image.noDefault')}</span>}
                     </span>
                     <span className="asset-item-main">
                       <span className="asset-item-name">
                         {a.name}
-                        {tab === 'all' && <em className="asset-item-type">{TYPE_LABEL[a.assetType]}</em>}
+                        {tab === 'all' && <em className="asset-item-type">{typeLabel(a.assetType)}</em>}
                       </span>
-                  <span className="asset-item-id">{zhId(a.assetBizId)}</span>
+                  <span className="asset-item-id">{idText(a.assetBizId)}</span>
                         <span className="asset-item-status">
                           <span className="asset-item-status-text">
                             {summaryOf(a)}
-                            {a.defaultVersion && <em className="asset-item-default">默认图片已设置</em>}
+                            {a.defaultVersion && <em className="asset-item-default">{t('assets.image.defaultSet')}</em>}
                           </span>
-                          {a.generationFailed && <span className="asset-item-fail">生成失败</span>}
+                          {a.generationFailed && <span className="asset-item-fail">{t('assets.image.generationFailed')}</span>}
                         </span>
                     </span>
                   </button>
@@ -2751,7 +2919,7 @@ export default function AssetPanel({
                         setRightOpen(true)
                       }}
                     >
-                      详情
+                      {t('assets.actions.details')}
                     </Button>
                   )}
                 </div>
@@ -2761,7 +2929,7 @@ export default function AssetPanel({
         </section>
 
         <PanelSplitter
-          label="拖动调整左栏宽度"
+          label={t('assets.aria.resizeLeft')}
           side="left"
           width={leftWidth}
           spec={LEFT_SPEC}
@@ -2769,13 +2937,13 @@ export default function AssetPanel({
         />
 
         {batchOpen ? (
-          <section className="asset-panel asset-batch-workspace" aria-label="批量生成工作区">
+          <section className="asset-panel asset-batch-workspace" aria-label={t('assets.aria.batchWorkspace')}>
             <header className="asset-batch-head">
               <div>
-                <h2>批量生成资产图片</h2>
+                <h2>{t('assets.batch.title')}</h2>
                 <p className="muted">
-                  每个资产使用与单资产页相同的提示词、视图和参考图配置。
-                  {' · '}已选 {batchPickedAssets.length} 个资产 · 共 {batchTotalCount} 个任务
+                  {t('assets.batch.subtitle')}
+                  {' · '}{t('assets.batch.summary', { assets: batchPickedAssets.length, tasks: batchTotalCount })}
                 </p>
               </div>
               <div className="row-actions">
@@ -2784,7 +2952,7 @@ export default function AssetPanel({
                   disabled={batchBusy}
                   onClick={requestCloseBatch}
                 >
-                  取消
+                  {t('common.cancel')}
                 </Button>
                 <Button
                   variant="primary"
@@ -2792,19 +2960,19 @@ export default function AssetPanel({
                   onClick={() => void submitBatchGenerate()}
                   disabled={batchBusy || batchState !== 'ready' || batchPickedAssets.length === 0}
                 >
-                  {batchBusy ? '提交中…' : `生成 ${batchTotalCount} 个任务`}
+                  {batchBusy ? t('assets.batch.submitting') : t('assets.batch.generateTasks', { count: batchTotalCount })}
                 </Button>
                 <Button
                   variant="ghost"
                   disabled={batchBusy}
                   onClick={requestCloseBatch}
                 >
-                  返回图片工作区
+                  {t('assets.batch.backToWorkspace')}
                 </Button>
               </div>
             </header>
 
-            {batchState === 'loading' && <p className="muted">正在读取资产与模型清单…</p>}
+            {batchState === 'loading' && <p className="muted">{t('assets.batch.loading')}</p>}
             {batchState === 'error' && <p className="asset-error" role="alert">{batchError}</p>}
             {batchState === 'ready' && batchError && <p className="asset-error" role="alert">{batchError}</p>}
 
@@ -2815,9 +2983,9 @@ export default function AssetPanel({
                         <label
                           key={kind}
                           className="asset-batch-field"
-                          title={`统一指定本批${TYPE_LABEL[kind]}资产的目标视图`}
+                          title={t('assets.batch.kindViewTitle', { type: typeLabel(kind) })}
                         >
-                          <span>{TYPE_LABEL[kind]}视图</span>
+                          <span>{t('assets.batch.kindViewLabel', { type: typeLabel(kind) })}</span>
                           <select
                             value={batchKindViews[kind]}
                             onChange={(e) => {
@@ -2835,21 +3003,21 @@ export default function AssetPanel({
                               }
                             }}
                           >
-                            <option value="">默认（按资产类型）</option>
+                            <option value="">{t('assets.batch.defaultByType')}</option>
                             {viewsFor(kind).map((v) => (
-                              <option key={v.kind} value={v.kind}>{v.label}</option>
+                              <option key={v.kind} value={v.kind}>{viewKindText(v.kind, kind)}</option>
                             ))}
                           </select>
                         </label>
                       ))}
                     <label className="asset-batch-field">
-                    <span>默认每资产张数</span>
+                    <span>{t('assets.batch.defaultCount')}</span>
                     <select value={batchCount} onChange={(e) => setBatchCount(Number(e.target.value))}>
-                      {[1, 2, 4].map((c) => <option key={c} value={c}>{c} 张</option>)}
+                      {[1, 2, 4].map((c) => <option key={c} value={c}>{t('assets.batch.countOption', { count: c })}</option>)}
                     </select>
                   </label>
                   <label className="asset-batch-field">
-                    <span>图片模型</span>
+                    <span>{t('assets.batch.imageModel')}</span>
                     <select value={batchModelKey} onChange={(e) => {
                       setBatchModelKey(e.target.value)
                       setBatchAspect('')
@@ -2857,8 +3025,11 @@ export default function AssetPanel({
                     }}>
                       <option value="">
                         {batchModels.length > 0
-                          ? `默认图片模型（${batchModels[0]!.providerName} · ${batchModels[0]!.modelId}）`
-                          : '默认图片模型（未配置）'}
+                          ? t('assets.batch.defaultModel', {
+                            provider: batchModels[0]!.providerName,
+                            model: batchModels[0]!.modelId,
+                          })
+                          : t('assets.batch.defaultModelUnconfigured')}
                       </option>
                       {batchModels.map((m) => (
                         <option key={`${m.providerId}::${m.modelId}`} value={`${m.providerId}::${m.modelId}`}>
@@ -2868,51 +3039,53 @@ export default function AssetPanel({
                     </select>
                   </label>
                   <label className="asset-batch-field">
-                    <span>画面比例</span>
+                    <span>{t('assets.batch.aspect')}</span>
                     <select value={batchAspect} onChange={(e) => setBatchAspect(e.target.value)}>
-                      <option value="">自动（按提示词比例，缺省按模型）</option>
+                      <option value="">{t('assets.batch.aspectAuto')}</option>
                       {(batchSelectedModel?.aspectRatios ?? []).map((r) => (
                         <option key={r} value={r}>{r}</option>
                       ))}
                     </select>
                   </label>
                   <label className="asset-batch-field">
-                    <span>尺寸</span>
+                    <span>{t('assets.batch.size')}</span>
                     <select value={batchSize} onChange={(e) => setBatchSize(e.target.value)}>
-                      <option value="">自动（按比例映射，缺省按模型）</option>
+                      <option value="">{t('assets.batch.sizeAuto')}</option>
                       {(batchSelectedModel?.sizes ?? []).map((s) => (
                         <option key={s} value={s}>{s}</option>
                       ))}
                     </select>
                   </label>
                   <label className="asset-batch-field">
-                    <span>默认提示词来源</span>
+                    <span>{t('assets.batch.source')}</span>
                     <select
                       value={batchSource}
                       onChange={(e) => setBatchSource(e.target.value as PromptSource)}
                     >
-                      <option value="anchorPrompt">资产锚点提示词（没有则用资产资料）</option>
-                      <option value="assetProfile">资产资料（名称 / 描述 / 画面提示词）</option>
+                      <option value="anchorPrompt">{t('assets.batch.sourceAnchor')}</option>
+                      <option value="assetProfile">{t('assets.batch.sourceProfile')}</option>
                     </select>
                   </label>
                 </div>
 
                 <div className="asset-batch-workspace-body">
-                  <aside className="asset-batch-queue" aria-label="已选资产队列">
+                  <aside className="asset-batch-queue" aria-label={t('assets.batch.queueAria')}>
                     <div className="asset-batch-queue-head">
-                      <span>已选资产 {batchPickedAssets.length}</span>
+                      <span>{t('assets.batch.queueCount', { count: batchPickedAssets.length })}</span>
                       {batchFocusAsset && (
                         <span className="asset-batch-queue-status">
-                          已有：已采用 {batchFocusInfo?.imageVersions.filter((v) => String(v.reviewStatus) === 'adopted').length ?? 0}
-                          {' · '}候选 {batchFocusInfo?.imageVersions.filter((v) => String(v.reviewStatus) === 'candidate').length ?? 0}
-                          {batchFocusInfo?.viewCounts?.[batchFocusView]
-                            ? ` · 当前视图 ${batchFocusInfo.viewCounts[batchFocusView]} 张`
-                            : ''}
+                          {t('assets.batch.queueStatus', {
+                            adopted: batchFocusInfo?.imageVersions.filter((v) => String(v.reviewStatus) === 'adopted').length ?? 0,
+                            candidates: batchFocusInfo?.imageVersions.filter((v) => String(v.reviewStatus) === 'candidate').length ?? 0,
+                            view: batchFocusInfo?.viewCounts?.[batchFocusView]
+                              ? t('assets.batch.viewCountNote', { count: batchFocusInfo.viewCounts[batchFocusView] })
+                              : '',
+                          })}
                         </span>
                       )}
                     </div>
                     {batchPickedAssets.length === 0 && (
-                      <p className="asset-empty">在左侧勾选资产后，这里会显示批量队列。</p>
+                      <p className="asset-empty">{t('assets.batch.queueEmpty')}</p>
                     )}
                     {batchPickedAssets.map((a) => {
                       const key = batchAssetKey(a)
@@ -2933,23 +3106,23 @@ export default function AssetPanel({
                             {cover
                               ? <img src={cover} alt={a.name} />
                               : failed
-                                ? <span className="asset-thumb-fail">无法读取</span>
-                                : <span className="asset-thumb-ph">无默认图</span>}
+                                ? <span className="asset-thumb-fail">{t('assets.image.unreadable')}</span>
+                                : <span className="asset-thumb-ph">{t('assets.image.noDefault')}</span>}
                           </span>
                           <span className="asset-batch-queue-main">
                             <span className="asset-batch-name">
-                              <em className="asset-item-type">{TYPE_LABEL[a.assetType]}</em>
+                              <em className="asset-item-type">{typeLabel(a.assetType)}</em>
                               {info?.name ?? a.name}
                             </span>
                             <span className="muted">
                                 {batchViewForAsset(a)
-                                  ? viewKindLabel(batchViewForAsset(a), assetKindOf(a.assetType))
-                                  : '默认视图'}
-                              {' · '}{count} 张
+                                  ? viewKindText(batchViewForAsset(a), assetKindOf(a.assetType))
+                                  : t('assets.batch.defaultView')}
+                              {' · '}{t('assets.batch.imagesCount', { count })}
                             </span>
                             <span className="muted">
-                              {custom ? '提示词已编辑' : '自动提示词'}
-                              {refs.length > 0 ? ` · 参考 ${refs.length}` : ''}
+                              {custom ? t('assets.batch.promptEdited') : t('assets.batch.promptAuto')}
+                              {refs.length > 0 ? ` · ${t('assets.batch.referenceCount', { count: refs.length })}` : ''}
                             </span>
                           </span>
                         </button>
@@ -2957,21 +3130,21 @@ export default function AssetPanel({
                     })}
                   </aside>
 
-                  <div className="asset-batch-editor" aria-label="当前资产生成配置">
+                  <div className="asset-batch-editor" aria-label={t('assets.batch.editorAria')}>
                     {!batchFocusAsset ? (
-                      <p className="asset-empty">先从左侧资产队列选择一个资产。</p>
+                      <p className="asset-empty">{t('assets.batch.editorEmpty')}</p>
                     ) : (
                       <>
                         <header className="asset-batch-editor-head">
                           <div className="asset-batch-editor-title">
                             <strong>{batchFocusInfo?.name ?? batchFocusAsset.name}</strong>
                             <span className="asset-meta">
-                        {TYPE_LABEL[batchFocusAsset.assetType]} · {zhId(batchFocusAsset.assetBizId)}
+                        {typeLabel(batchFocusAsset.assetType)} · {idText(batchFocusAsset.assetBizId)}
                             </span>
                           </div>
                           <div className="asset-batch-editor-controls">
                             <label className="asset-batch-field">
-                              <span>目标视图</span>
+                              <span>{t('assets.batch.targetView')}</span>
                               <select
                                       value={batchViews[batchFocusKey] ?? batchKindViews[batchFocusKind]}
                                 onChange={(e) => setBatchViews((prev) => ({
@@ -2979,19 +3152,19 @@ export default function AssetPanel({
                                   [batchFocusKey]: e.target.value,
                                 }))}
                               >
-                                <option value="">默认（{viewKindLabel('', batchFocusKind)}）</option>
+                                <option value="">{t('assets.batch.defaultWithView', { view: viewKindText('', batchFocusKind) })}</option>
                                 {viewsFor(batchFocusKind).map((v) => (
                                   <option key={v.kind} value={v.kind}>
-                                    {v.label}
+                                    {viewKindText(v.kind, batchFocusKind)}
                                     {(batchFocusInfo?.viewCounts?.[v.kind] ?? 0) > 0
-                                      ? `（已有 ${batchFocusInfo?.viewCounts?.[v.kind] ?? 0} 张）`
+                                      ? t('assets.batch.viewCount', { count: batchFocusInfo?.viewCounts?.[v.kind] ?? 0 })
                                       : ''}
                                   </option>
                                 ))}
                               </select>
                             </label>
                             <label className="asset-batch-field">
-                              <span>本资产张数</span>
+                              <span>{t('assets.batch.assetCount')}</span>
                               <select
                                 value={batchCounts[batchFocusKey] ?? batchCount}
                                 onChange={(e) => {
@@ -3004,7 +3177,7 @@ export default function AssetPanel({
                                   })
                                 }}
                               >
-                                {[1, 2, 4].map((c) => <option key={c} value={c}>{c} 张</option>)}
+                                {[1, 2, 4].map((c) => <option key={c} value={c}>{t('assets.batch.countOption', { count: c })}</option>)}
                               </select>
                             </label>
                           </div>
@@ -3015,7 +3188,7 @@ export default function AssetPanel({
                               disabled={batchBusy}
                               onClick={openBatchImport}
                             >
-                              导入图片
+                              {t('assets.batch.importImages')}
                             </Button>
                             <Button
                               size="sm"
@@ -3025,7 +3198,7 @@ export default function AssetPanel({
                                 setRightOpen(true)
                               }}
                             >
-                              查看详情
+                              {t('assets.batch.viewDetails')}
                             </Button>
                           </div>
                         </header>
@@ -3034,10 +3207,10 @@ export default function AssetPanel({
                           <div className="asset-batch-prompt-col">
                           <div className="asset-batch-prompt-section">
                             <div className="asset-batch-prompt-head">
-                              <span>提示词（默认展开，直接修改）</span>
+                              <span>{t('assets.batch.promptHead')}</span>
                             </div>
                             <label className="asset-batch-field">
-                            <span>提示词（含当前视图模板，可直接修改）</span>
+                            <span>{t('assets.batch.promptLabel')}</span>
                               <textarea
                                   ref={batchPromptTextareaRef}
                                   rows={2}
@@ -3046,12 +3219,12 @@ export default function AssetPanel({
                                   ...prev,
                                   [batchFocusKey]: e.target.value,
                                 }))}
-                                placeholder="填写该资产的提示词……"
+                                placeholder={t('assets.batch.promptPlaceholder')}
                               />
                             </label>
                             <div className="asset-batch-preview">
-                              <span>最终提示词预览</span>
-                              <pre>{batchFocusFinalPrompt || '（空）'}</pre>
+                              <span>{t('assets.batch.previewLabel')}</span>
+                              <pre>{batchFocusFinalPrompt || t('assets.batch.previewEmpty')}</pre>
                             </div>
                           </div>
                           <div className="asset-batch-advanced">
@@ -3060,23 +3233,23 @@ export default function AssetPanel({
                               variant="ghost"
                               onClick={() => setBatchAdvancedOpen((v) => !v)}
                             >
-                              高级参数 {batchAdvancedOpen ? '收起' : '展开'}
+                              {t('assets.batch.advanced')} {batchAdvancedOpen ? t('assets.batch.collapse') : t('assets.batch.expand')}
                             </Button>
                             {batchAdvancedOpen && !batchHasAdvancedFields && (
                               <p className="muted asset-batch-advanced-empty">
-                                当前模型没有登记可选高级参数，生成会按模型默认设置执行。
+                                {t('assets.batch.noAdvanced')}
                               </p>
                             )}
                             {batchAdvancedOpen && (
                               <div className="asset-batch-advanced-grid">
                                 {(batchSelectedModel?.resolutions ?? []).length > 0 && (
                                   <label className="asset-batch-field">
-                                    <span>分辨率</span>
+                                    <span>{t('assets.batch.resolution')}</span>
                                     <select
                                       value={batchResolution}
                                       onChange={(e) => setBatchResolution(e.target.value)}
                                     >
-                                      <option value="">默认（模型）</option>
+                                      <option value="">{t('assets.batch.modelDefault')}</option>
                                       {(batchSelectedModel?.resolutions ?? []).map((r) => (
                                         <option key={r} value={r}>{r}</option>
                                       ))}
@@ -3085,20 +3258,20 @@ export default function AssetPanel({
                                 )}
                                 {batchSelectedModel?.supportsNegativePrompt && (
                                   <label className="asset-batch-field asset-batch-advanced-wide">
-                                    <span>负向提示词</span>
+                                    <span>{t('assets.batch.negativePrompt')}</span>
                                     <textarea
                                       rows={2}
                                       value={batchNegativePrompt}
                                       onChange={(e) => setBatchNegativePrompt(e.target.value)}
-                                      placeholder="不希望出现在画面里的内容"
+                                      placeholder={t('assets.batch.negativePlaceholder')}
                                     />
                                   </label>
                                 )}
                                 {(batchSelectedModel?.qualityLevels ?? []).length > 0 && (
                                   <label className="asset-batch-field">
-                                    <span>质量</span>
+                                    <span>{t('assets.batch.quality')}</span>
                                     <select value={batchQuality} onChange={(e) => setBatchQuality(e.target.value)}>
-                                      <option value="">默认（模型）</option>
+                                      <option value="">{t('assets.batch.modelDefault')}</option>
                                       {(batchSelectedModel?.qualityLevels ?? []).map((q) => (
                                         <option key={q} value={q}>{q}</option>
                                       ))}
@@ -3107,19 +3280,19 @@ export default function AssetPanel({
                                 )}
                                 {batchSelectedModel?.supportsSeed && (
                                   <label className="asset-batch-field">
-                                    <span>种子</span>
+                                    <span>{t('assets.batch.seed')}</span>
                                     <input
                                       type="number"
                                       min={0}
                                       value={batchSeedText}
                                       onChange={(e) => setBatchSeedText(e.target.value)}
-                                      placeholder="留空 = 随机"
+                                      placeholder={t('assets.batch.seedPlaceholder')}
                                     />
                                   </label>
                                 )}
                                 {batchSelectedModel?.supportsStyleStrength && (
                                   <label className="asset-batch-field">
-                                    <span>风格强度</span>
+                                    <span>{t('assets.batch.styleStrength')}</span>
                                     <input
                                       type="number"
                                       step="0.05"
@@ -3131,7 +3304,7 @@ export default function AssetPanel({
                                 )}
                                 {batchSelectedModel?.supportsReferenceWeight && (
                                   <label className="asset-batch-field">
-                                    <span>参考图权重</span>
+                                    <span>{t('assets.batch.referenceWeight')}</span>
                                     <input
                                       type="number"
                                       step="0.05"
@@ -3143,12 +3316,12 @@ export default function AssetPanel({
                                 )}
                                 {(batchSelectedModel?.outputFormats ?? []).length > 0 && (
                                   <label className="asset-batch-field">
-                                    <span>输出格式</span>
+                                    <span>{t('assets.batch.outputFormat')}</span>
                                     <select
                                       value={batchOutputFormat}
                                       onChange={(e) => setBatchOutputFormat(e.target.value)}
                                     >
-                                      <option value="">默认（模型）</option>
+                                      <option value="">{t('assets.batch.modelDefault')}</option>
                                       {(batchSelectedModel?.outputFormats ?? []).map((f) => (
                                         <option key={f} value={f}>{f}</option>
                                       ))}
@@ -3160,9 +3333,9 @@ export default function AssetPanel({
                           </div>
 
                               {batchFocusKind === 'prop' && batchFocusReferences.length > 0 && (
-                                <div className="asset-batch-auto-refs" aria-label="自动引用（道具 → 角色）">
+                                <div className="asset-batch-auto-refs" aria-label={t('assets.batch.autoRefs')}>
                                   <div className="asset-batch-auto-refs-head">
-                                    自动引用（道具 → 角色）{batchAutoReferences.length > 0 ? ` · ${batchAutoReferences.length} 张` : ''}
+                                    {t('assets.batch.autoRefs')}{batchAutoReferences.length > 0 ? t('assets.batch.autoRefsCount', { count: batchAutoReferences.length }) : ''}
                                   </div>
                                   {batchAutoReferences.map((r) => (
                                     <div className="asset-batch-auto-ref" key={r.relationBizId}>
@@ -3175,14 +3348,14 @@ export default function AssetPanel({
                                         <b>{r.target.name}</b>
                                         <span className="muted">{referenceUsageLabel(r.relationType)}</span>
                                         <span className="muted">
-                                          {zhId(r.image.versionBizId)} · {viewKindLabel(r.image.viewKind, 'character')}
+                                          {idText(r.image.versionBizId)} · {viewKindText(r.image.viewKind, 'character')}
                                         </span>
                                       </span>
                                     </div>
                                   ))}
                                   {batchAutoReferencesMissing.map((r) => (
                                     <p className="asset-batch-auto-missing" key={r.relationBizId}>
-                                        自动缺少「{r.target.name}」的可用已采用图，提交会失败。
+                                        {t('assets.batch.autoRefMissing', { name: r.target.name })}
                                     </p>
                                   ))}
                                 </div>
@@ -3193,7 +3366,7 @@ export default function AssetPanel({
                           <div className="asset-batch-side-col">
                           <div className="asset-batch-refs">
                             <div className="asset-batch-refs-head">
-                              <span>参考图（最多 {batchSelectedModel?.maxReferenceImages ?? 4} 张）</span>
+                              <span>{t('assets.batch.refs', { count: batchSelectedModel?.maxReferenceImages ?? 4 })}</span>
                               <div className="row-actions">
                                 <Button
                                   size="sm"
@@ -3201,7 +3374,7 @@ export default function AssetPanel({
                                   disabled={!batchFocusAsset}
                                   onClick={() => openBatchLibrary()}
                                 >
-                                  素材库
+                                  {t('assets.batch.library')}
                                 </Button>
                                 {batchRefs[batchFocusKey] && batchRefs[batchFocusKey]!.length > 0 && (
                                   <Button
@@ -3209,14 +3382,14 @@ export default function AssetPanel({
                                     variant="ghost"
                                     onClick={() => setBatchRefs((prev) => ({ ...prev, [batchFocusKey]: [] }))}
                                   >
-                                    清空参考
+                                    {t('assets.batch.clearRefs')}
                                   </Button>
                                 )}
                               </div>
                               </div>
-                                {batchFocusVersions.length === 0 && batchFocusLibraryRefs.length === 0 ? (
+                              {batchFocusVersions.length === 0 && batchFocusLibraryRefs.length === 0 ? (
                                   batchFocusReferences.length === 0
-                                    ? <p className="muted">这个资产还没有可用图片；可先到资产页导入图片。</p>
+                                    ? <p className="muted">{t('assets.batch.noImages')}</p>
                                     : null
                               ) : (
                               <div className="asset-batch-ref-list">
@@ -3254,7 +3427,7 @@ export default function AssetPanel({
                                       <span className="asset-batch-ref-meta">
                                         <span>{v.fileName}</span>
                                         <span className="muted">
-                                          {viewKindLabel(v.viewKind, batchFocusKind)} · {String(v.reviewStatus)}
+                                          {viewKindText(v.viewKind, batchFocusKind)} · {String(v.reviewStatus)}
                                         </span>
                                       </span>
                                     </div>
@@ -3273,7 +3446,7 @@ export default function AssetPanel({
                                     <BatchReferenceThumb relPath={r.relPath} fileName={r.fileName} />
                                     <span className="asset-batch-ref-meta">
                                       <span>{r.fileName}</span>
-                                      <span className="muted">素材库</span>
+                                      <span className="muted">{t('assets.batch.library')}</span>
                                     </span>
                                   </div>
                                 ))}
@@ -3296,7 +3469,7 @@ export default function AssetPanel({
         {/* ---------------- 中栏：图片工作区 ---------------- */}
         <section
           className={`asset-panel asset-middle${dropActive ? ' drop-over' : ''}`}
-          aria-label="图片工作区"
+          aria-label={t('assets.aria.imageWorkspace')}
           onDragOver={(e) => {
             e.preventDefault()
             if (selected) setDropActive(true)
@@ -3309,41 +3482,41 @@ export default function AssetPanel({
         >
           {dropActive && (
             <div className="asset-drop-hint" role="status">
-              松开即可导入图片到当前资产（可多张一起拖入）
+              {t('assets.dropHint')}
             </div>
           )}
           {!selected && (
             <div className="asset-empty asset-empty-center">
               {listState === 'error' ? (
                 <>
-                  <strong>资产数据暂时无法读取。</strong>
+                  <strong>{t('assets.errors.dataUnavailable')}</strong>
                   {listError && <span className="muted">{listError}</span>}
-                  <button className="ghost" onClick={() => void loadAssets()}>重试</button>
+                  <button className="ghost" onClick={() => void loadAssets()}>{t('common.retry')}</button>
                 </>
               ) : (
                 <>
                   <strong>
                     {listState === 'loading'
-                      ? '正在加载资产…'
+                      ? t('assets.empty.loadingAssets')
                       : assets.length === 0
-                        ? '当前项目还没有视觉资产。'
-                        : '从左侧选择一个资产'}
+                        ? t('assets.empty.noAssetsTitle')
+                        : t('assets.empty.pickFromLeft')}
                   </strong>
-                  <span className="muted">中栏用来管理该资产的候选、已采用与当前默认图片。</span>
+                  <span className="muted">{t('assets.empty.middleHint')}</span>
                 </>
               )}
             </div>
           )}
 
           {selected && (detailState === 'loading' || detailState === 'idle') && (
-            <div className="asset-empty asset-empty-center">正在加载资产图片…</div>
+            <div className="asset-empty asset-empty-center">{t('assets.empty.loadingAssetImages')}</div>
           )}
 
           {selected && detailState === 'error' && (
             <div className="asset-empty asset-empty-center">
-              <strong>资产数据暂时无法读取。</strong>
+              <strong>{t('assets.errors.dataUnavailable')}</strong>
               {detailError && <span className="muted">{detailError}</span>}
-              <button className="ghost" onClick={() => void loadDetail(selected)}>重试</button>
+              <button className="ghost" onClick={() => void loadDetail(selected)}>{t('common.retry')}</button>
             </div>
           )}
 
@@ -3358,9 +3531,9 @@ export default function AssetPanel({
                         className="primary"
                         onClick={openGen}
                         disabled={working}
-                        title="带着资产上下文进入图片生成；目标视图跟随当前视图"
+                        title={t('assets.actions.genWithContextTitle')}
                       >
-                        生成图片
+                        {t('assets.actions.generateImage')}
                       </button>
                       <button
                         className="ghost"
@@ -3372,9 +3545,9 @@ export default function AssetPanel({
                           setNotice(null)
                         }}
                         disabled={working}
-                        title="导入图片到当前资产（进入候选）"
+                        title={t('assets.actions.importTitle')}
                       >
-                        导入图片
+                        {t('assets.actions.importImages')}
                       </button>
                       {compareMode && (
                         <button
@@ -3382,10 +3555,12 @@ export default function AssetPanel({
                           disabled={!canStartCompare(comparePick)}
                           onClick={() => startCompare(comparePick)}
                           title={canStartCompare(comparePick)
-                            ? '并排查看这两张图片'
-                            : `还需要选择 ${COMPARE_LIMIT - comparePick.length} 张`}
+                            ? t('assets.compare.viewSelectedTitle')
+                            : t('assets.compare.needMore', { count: COMPARE_LIMIT - comparePick.length })}
                         >
-                          开始对比{canStartCompare(comparePick) ? `（${COMPARE_LIMIT}）` : ''}
+                          {canStartCompare(comparePick)
+                            ? t('assets.compare.startWithCount', { count: COMPARE_LIMIT })
+                            : t('assets.compare.start')}
                         </button>
                       )}
                       <button
@@ -3393,23 +3568,31 @@ export default function AssetPanel({
                         onClick={() => { if (compareMode) exitCompareMode(); else enterCompareMode() }}
                         disabled={working || (!compareMode && previewItems.length < COMPARE_LIMIT)}
                         title={compareMode
-                          ? '退出图片对比选择'
+                          ? t('assets.compare.exitTitle')
                           : previewItems.length < COMPARE_LIMIT
-                            ? `至少需要 ${COMPARE_LIMIT} 张可预览图片才能对比`
-                            : '选择两张图片并排对比（已保存版本与待保存结果都能选）'}
+                            ? t('assets.compare.needTwoTitle', { count: COMPARE_LIMIT })
+                            : t('assets.compare.enterTitle')}
                       >
-                          {compareMode ? '退出对比' : '对比图片'}
+                          {compareMode ? t('assets.compare.exit') : t('assets.compare.enter')}
                         </button>
                       </div>
                   </div>
                   <span className="asset-meta">
-                    <span>{TYPE_LABEL[activeDetail.assetType]}</span>
-                    <span>图片 {imageVersions.length} 张</span>
-                    <span>视图：{activeViewLabel}</span>
+                    <span>{typeLabel(activeDetail.assetType)}</span>
+                    <span>{t('assets.meta.imagesCount', { count: imageVersions.length })}</span>
+                    <span>{t('assets.meta.viewLabel', { view: activeViewLabel })}</span>
                     <span>
                       {defaultImage
-              ? `${viewFilter === 'all' ? '当前默认' : '本视图默认'} ${versionLabel(defaultImage.versionNo)}（${zhId(defaultImage.bizId)}）`
-                        : viewFilter === 'all' ? '未设置当前默认图片' : '本视图未设默认图片'}
+              ? (viewFilter === 'all'
+                ? t('assets.meta.currentDefaultAll', {
+                  version: versionText(defaultImage.versionNo),
+                  id: idText(defaultImage.bizId),
+                })
+                : t('assets.meta.currentDefaultView', {
+                  version: versionText(defaultImage.versionNo),
+                  id: idText(defaultImage.bizId),
+                }))
+                        : viewFilter === 'all' ? t('assets.meta.noCurrentDefault') : t('assets.meta.noViewDefault')}
                     </span>
                   </span>
                 </div>
@@ -3420,7 +3603,7 @@ export default function AssetPanel({
                       onClick={() => setDialog({ kind: 'batch', ids: selectedCandidates })}
                       disabled={working}
                     >
-                      批量采用（{selectedCandidates.length}）
+                      {t('assets.actions.batchAdopt', { count: selectedCandidates.length })}
                     </button>
                   </div>
                 )}
@@ -3431,19 +3614,21 @@ export default function AssetPanel({
                 任务只把文件落盘，这里就地展示并「保存为候选」；空时不显示整块。
               */}
               {pendingResults.length > 0 && (
-                <section className="asset-pending" aria-label="生成结果（待保存）">
+                <section className="asset-pending" aria-label={t('assets.pending.title')}>
                   <div className="asset-pending-head">
-                    <strong>生成结果（待保存）</strong>
+                    <strong>{t('assets.pending.title')}</strong>
                     <span className="muted">
-                      {pendingResults.length} 张已下载、还没保存成候选版本（保存后进入下方版本列表，不自动采用）
+                      {t('assets.pending.description', { count: pendingResults.length })}
                     </span>
                     <button
                       className="primary asset-mini"
                       disabled={working}
                       onClick={() => void saveAllPendingResults()}
-                      title="逐张保存为候选（幂等；不自动采用、不自动设默认）"
+                      title={t('assets.pending.saveAllTitle')}
                     >
-                      {busy === 'savePendingAll' ? '保存中…' : `全部保存（${pendingResults.length}）`}
+                      {busy === 'savePendingAll'
+                        ? t('assets.pending.saving')
+                        : t('assets.pending.saveAll', { count: pendingResults.length })}
                     </button>
                   </div>
                   <div className="asset-pending-list">
@@ -3463,36 +3648,38 @@ export default function AssetPanel({
                             type="button"
                             className="asset-img-preview"
                             onClick={() => { if (compareMode) toggleCompare(previewKey); else openPreview(previewKey) }}
-                            title={compareMode ? '选择这张图片进行对比' : '查看大图（未保存；保存后才能采用）'}
+                            title={compareMode
+                              ? t('assets.image.chooseForCompare')
+                              : t('assets.image.viewLargeUnsaved')}
                           >
                             {relPath && thumbs[relPath]
                               ? <img src={thumbs[relPath]} alt={fileName} />
                               : relPath && thumbFailed[relPath]
-                                ? <span className="asset-thumb-fail">图片文件无法读取</span>
-                                : <span className="asset-thumb-ph">加载中…</span>}
+                                ? <span className="asset-thumb-fail">{t('assets.image.unreadableLong')}</span>
+                                : <span className="asset-thumb-ph">{t('assets.image.loading')}</span>}
                           </button>
                           {compareMode && (
                             <label
                               className="asset-img-check"
-                              title={`加入对比（最多 ${COMPARE_LIMIT} 张）`}
+                              title={t('assets.compare.addTitle', { count: COMPARE_LIMIT })}
                             >
                               <input
                                 type="checkbox"
                                 checked={pickedForCompare}
                                 onChange={() => toggleCompare(previewKey)}
-                                aria-label={`选择 ${fileName} 进行对比`}
+                                aria-label={t('assets.compare.pickAria', { name: fileName })}
                               />
                             </label>
                           )}
                           <div className="asset-img-body">
                             <div className="asset-img-row">
-                <span className="asset-img-ver" title={p.jobBizId}>{zhId(p.jobBizId)}</span>
-                              <span className="chip c-pending">未保存</span>
+                <span className="asset-img-ver" title={p.jobBizId}>{idText(p.jobBizId)}</span>
+                              <span className="chip c-pending">{t('assets.image.unsaved')}</span>
                               <span
                                 className="chip"
-                                title="保存后归入这个用途/视图（取自任务快照；后端保存时以同一份快照兜底）"
+                                title={t('assets.pending.viewTitle')}
                               >
-                                {viewKindTagLabel(p.viewKind, assetKindOf(activeDetail.assetType))}
+                                {viewKindTagText(p.viewKind, assetKindOf(activeDetail.assetType))}
                               </span>
                             </div>
                             <div className="asset-img-row">
@@ -3502,17 +3689,19 @@ export default function AssetPanel({
                             </div>
                             <div className="asset-img-row">
                               <span className="muted">{fmtTime(p.createdAt)}</span>
-                              <span className="muted">{FILE_STATUS_LABEL[p.fileStatus]}</span>
+                              <span className="muted">{fileStatusLabel(p.fileStatus)}</span>
                             </div>
                           </div>
                           <div className="asset-img-row">
                             <button
                               className="primary asset-mini"
                               disabled={working}
-                              title="建一个候选版本（不自动采用、不自动设为默认）"
+                              title={t('assets.pending.saveOneTitle')}
                               onClick={() => void savePendingResult(p)}
                             >
-                              {busy === `savePending:${p.resultBizId}` ? '保存中…' : '保存为候选'}
+                              {busy === `savePending:${p.resultBizId}`
+                                ? t('assets.pending.saving')
+                                : t('assets.pending.saveOne')}
                             </button>
                           </div>
                         </article>
@@ -3524,18 +3713,18 @@ export default function AssetPanel({
 
               {/* 问题 7：对比选择条 —— 至少 2 张、最多 2 张；不进入删除 / 采用菜单 */}
               {compareMode && (
-                  <section className="asset-compare-bar" aria-label="图片对比选择">
-                    <strong>图片对比</strong>
-                    <span className="muted">已选 {comparePick.length} / {COMPARE_LIMIT} 张</span>
+                  <section className="asset-compare-bar" aria-label={t('assets.compare.barAria')}>
+                    <strong>{t('assets.compare.barTitle')}</strong>
+                    <span className="muted">{t('assets.compare.selectedCount', { count: comparePick.length, limit: COMPARE_LIMIT })}</span>
                     <span className="muted">
-                      点击图片或勾选框选择；至少 {COMPARE_LIMIT} 张、最多 {COMPARE_LIMIT} 张
+                      {t('assets.compare.barHint', { count: COMPARE_LIMIT })}
                     </span>
                   </section>
               )}
 
               {/* R-032：中栏按用途/视图分组 —— 视图切换 + 每个视图的候选 / 采用 / 默认 */}
               <div className="asset-view-bar">
-                <div className="asset-view-tabs" role="tablist" aria-label="图片用途/视图">
+                <div className="asset-view-tabs" role="tablist" aria-label={t('assets.aria.views')}>
                   <button
                     type="button"
                     role="tab"
@@ -3546,7 +3735,7 @@ export default function AssetPanel({
                       setImportViewKind(defaultViewKind(assetKindOf(activeDetail.assetType)))
                     }}
                   >
-                    全部
+                    {t('assets.viewKinds.all')}
                     <span className="asset-view-count">{imageVersions.length}</span>
                   </button>
                   {/*
@@ -3566,16 +3755,23 @@ export default function AssetPanel({
                         role="tab"
                         aria-selected={viewFilter === kind}
                         className={`asset-view-tab${viewFilter === kind ? ' on' : ''}`}
-                        title={`视图 = ${kind} · 候选 ${candidates} · 采用 ${adopted}${hasDefault ? ' · 已设默认' : ''}`}
+                        title={t('assets.views.title', {
+                          kind,
+                          candidates,
+                          adopted,
+                          defaultNote: hasDefault ? t('assets.views.titleDefault') : '',
+                        })}
                         onClick={() => {
                           setViewFilter(kind)
                           setImportViewKind(kind)
                         }}
                       >
-                        {view.label}
+                        {viewKindText(kind, assetKindOf(activeDetail.assetType))}
                         <span className="asset-view-count">
-                          {rows.length > 0 ? `${rows.length} 张` : '暂无'}
-                          {hasDefault ? ' · 默认' : ''}
+                          {rows.length > 0
+                            ? t('assets.views.count', { count: rows.length })
+                            : t('assets.views.none')}
+                          {hasDefault ? t('assets.views.default') : ''}
                         </span>
                       </button>
                     )
@@ -3589,15 +3785,15 @@ export default function AssetPanel({
                         role="tab"
                         aria-selected={viewFilter === kind}
                         className={`asset-view-tab${viewFilter === kind ? ' on' : ''}`}
-                        title={`视图 = ${kind}（不在当前资产类型的注册表里，原样显示）`}
+                        title={t('assets.views.extraTitle', { kind })}
                         onClick={() => {
                           setViewFilter(kind)
                           setImportViewKind(kind)
                         }}
                       >
-                        {viewKindTagLabel(kind, assetKindOf(activeDetail.assetType))}
-                        <em className="asset-view-empty">未登记</em>
-                        <span className="asset-view-count">{rows.length} 张</span>
+                        {viewKindTagText(kind, assetKindOf(activeDetail.assetType))}
+                        <em className="asset-view-empty">{t('assets.views.unregistered')}</em>
+                        <span className="asset-view-count">{t('assets.views.count', { count: rows.length })}</span>
                       </button>
                     )
                   })}
@@ -3607,15 +3803,15 @@ export default function AssetPanel({
                       role="tab"
                       aria-selected={viewFilter === UNLABELED_VIEW}
                       className={`asset-view-tab${viewFilter === UNLABELED_VIEW ? ' on' : ''}`}
-                  title="旧数据没有指定用途：只显示视图为空的图片（迁移 57 能还原的会自动还原）"
+                  title={t('assets.views.unlabeledTitle')}
                       onClick={() => {
                         setViewFilter(UNLABELED_VIEW)
                         setImportViewKind(defaultViewKind(assetKindOf(activeDetail.assetType)))
                       }}
                     >
-                      未标注
-                      <em className="asset-view-empty">旧数据</em>
-                      <span className="asset-view-count">{unlabeledCount} 张</span>
+                      {t('assets.viewKinds.unlabeled')}
+                      <em className="asset-view-empty">{t('assets.views.legacyTag')}</em>
+                      <span className="asset-view-count">{t('assets.views.count', { count: unlabeledCount })}</span>
                     </button>
                   )}
                 </div>
@@ -3623,10 +3819,10 @@ export default function AssetPanel({
 
               {imageVersions.length === 0 && (
                 <div className="asset-empty asset-empty-center">
-                  <strong>该资产还没有图片。</strong>
+                  <strong>{t('assets.empty.noImagesTitle')}</strong>
                   <div className="row-actions">
-                    <button className="primary" onClick={openGen}>生成图片</button>
-                    <button className="ghost" onClick={() => void onImport()} disabled={working}>导入图片</button>
+                    <button className="primary" onClick={openGen}>{t('assets.actions.generateImage')}</button>
+                    <button className="ghost" onClick={() => void onImport()} disabled={working}>{t('assets.actions.importImages')}</button>
                   </div>
                 </div>
               )}
@@ -3634,10 +3830,10 @@ export default function AssetPanel({
               {imageVersions.length > 0 && (
                 <>
                   {shownVersions.length === 0 && (
-                    <p className="asset-inline-note">这个视图还没有图片。</p>
+                    <p className="asset-inline-note">{t('assets.views.emptyViewNote')}</p>
                   )}
                   {candidateCount === 0 && shownVersions.length > 0 && (
-                    <p className="asset-inline-note">当前没有待审核图片。</p>
+                    <p className="asset-inline-note">{t('assets.views.noPendingReview')}</p>
                   )}
                   <div
                     className="asset-img-grid"
@@ -3660,18 +3856,20 @@ export default function AssetPanel({
                           <button
                             className="asset-img-preview"
                             onClick={() => { if (compareMode) toggleCompare(previewKey); else openPreview(previewKey) }}
-                            title={compareMode ? '选择这张图片进行对比' : '查看大图'}
+                            title={compareMode ? t('assets.image.chooseForCompare') : t('assets.image.view')}
                           >
                             {thumb
                               ? <img src={thumb} alt={v.fileName} />
                               : failed
-                                ? <span className="asset-thumb-fail">图片文件无法读取</span>
-                                : <span className="asset-thumb-ph">加载中…</span>}
+                                ? <span className="asset-thumb-fail">{t('assets.image.unreadableLong')}</span>
+                                : <span className="asset-thumb-ph">{t('assets.image.loading')}</span>}
                           </button>
                           {isCandidate && !compareMode && (
                             <label
                               className="asset-img-check"
-                              title={failed ? '文件无法读取：批量采用会自动跳过' : '选中后可批量采用'}
+                              title={failed
+                                ? t('assets.image.unreadableSkipTitle')
+                                : t('assets.image.selectForBatchTitle')}
                             >
                               <input
                                 type="checkbox"
@@ -3683,28 +3881,28 @@ export default function AssetPanel({
                           {compareMode && (
                             <label
                               className="asset-img-check"
-                              title={`加入对比（最多 ${COMPARE_LIMIT} 张）`}
+                              title={t('assets.compare.addTitle', { count: COMPARE_LIMIT })}
                             >
                               <input
                                 type="checkbox"
                                 checked={pickedForCompare}
                                 onChange={() => toggleCompare(previewKey)}
-                                aria-label={`选择 ${v.fileName} 进行对比`}
+                                aria-label={t('assets.compare.pickAria', { name: v.fileName })}
                               />
                             </label>
                           )}
                           <div className="asset-img-body">
                             <div className="asset-img-row">
                               <span className="asset-img-ver" title={v.bizId}>
-                                {v.versionNo > 0 ? versionLabel(v.versionNo) : v.bizId}
+                                {v.versionNo > 0 ? versionText(v.versionNo) : v.bizId}
                               </span>
-                              <span className={statusChipClass(status)}>{status}</span>
+                              <span className={statusChipClass(status)}>{imageStatusLabel(status)}</span>
                               {v.fileStatus !== 'ok' && (
                                 <span
                                   className="chip c-missing"
-                                  title={v.fileStatusReason ?? MEDIA_FILE_STATUS_LABEL[v.fileStatus]}
+                                  title={v.fileStatusReason ?? mediaFileStatusLabel(v.fileStatus)}
                                 >
-                                  {MEDIA_FILE_STATUS_LABEL[v.fileStatus]}
+                                  {mediaFileStatusLabel(v.fileStatus)}
                                 </span>
                               )}
                             </div>
@@ -3716,85 +3914,85 @@ export default function AssetPanel({
                               </div>
                             )}
                               <div className="asset-img-row asset-img-view-row">
-                                <span className="chip" title="用途/视图（R-032）">
-                                  {viewKindTagLabel(v.viewKind, assetKindOf(activeDetail.assetType))}
+                                <span className="chip" title={t('assets.image.viewPurposeTitle')}>
+                                  {viewKindTagText(v.viewKind, assetKindOf(activeDetail.assetType))}
                                 </span>
-                                {v.isDefault && <span className="chip c-ok">本视图默认</span>}
+                                {v.isDefault && <span className="chip c-ok">{t('assets.image.thisViewDefault')}</span>}
                                 <div className="asset-img-actions">
                                   <button
                                     type="button"
                                     className="ghost asset-mini"
                                     disabled={busy !== null || !isCandidate || failed}
                                     title={failed
-                                      ? '图片文件无法读取，不能采用；请恢复文件或重新导入'
-                                      : isCandidate ? '' : '只有候选图片可以确认采用'}
+                                      ? t('assets.image.adoptDisabledUnreadable')
+                                      : isCandidate ? '' : t('assets.image.adoptOnlyCandidate')}
                                     onClick={() => { setMenuFor(null); void runAdopt([v.bizId]) }}
-                                  >
-                                    确认采用
+                                    >
+                                    {t('assets.image.adopt')}
                                   </button>
                                   <button
                                     type="button"
                                     className="ghost asset-mini"
                                     disabled={busy !== null || v.isDefault || v.reviewStatus !== 'adopted'}
                                     title={v.isDefault
-                                      ? '已经是当前默认图片'
-                                      : v.reviewStatus === 'adopted' ? '' : '候选图片不能直接设为默认'}
+                                      ? t('assets.image.alreadyDefault')
+                                      : v.reviewStatus === 'adopted' ? '' : t('assets.image.candidateCannotDefault')}
                                     onClick={() => {
                                       setMenuFor(null)
                                       if (defaultImage) setDialog({ kind: 'default', version: v })
                                       else void doSetDefault(v)
                                     }}
-                                  >
-                                    设为当前默认
+                                    >
+                                    {t('assets.image.setDefault')}
                                   </button>
                                   <button
                                     type="button"
                                     className="ghost asset-mini"
                                     disabled={busy !== null || !v.isDefault}
-                                    title="只取消默认位，采用状态与文件不变"
+                                    title={t('assets.image.clearDefaultTitle')}
                                     onClick={() => { setMenuFor(null); void doClearDefault(v) }}
-                                  >
-                                    {busy === `clear-default:${v.bizId}` ? '取消中…' : '取消默认'}
+                                    >
+                                    {busy === `clear-default:${v.bizId}` ? t('assets.image.clearing') : t('assets.image.clearDefault')}
                                   </button>
                                   <button
                                     type="button"
                                     className="ghost asset-mini danger"
                                     disabled={busy !== null || v.isDefault}
-                                    title={v.isDefault ? '删除前必须先指定其他默认图片' : ''}
+                                    title={v.isDefault ? t('assets.image.deleteDefaultFirstTitle') : ''}
                                     onClick={() => {
                                       setMenuFor(null)
                                       setDeleteRefusal(null)
                                       setDialog({ kind: 'delete', version: v })
                                     }}
-                                  >
-                                    删除图片
+                                    >
+                                    {t('assets.image.delete')}
                                   </button>
                                 </div>
                               </div>
                             <div className="asset-img-row">
-                              <span className="muted">{ASSET_SOURCE_LABEL[v.source]}</span>
+                              <span className="muted">{assetSourceLabel(v.source)}</span>
                               <span className="muted">{fmtTime(v.createdAt)}</span>
                             </div>
                             {editInfo && (
                               <button
                                 type="button"
                                 className="chip c-ok asset-edit-chip"
-                                title="查看这次局部优化的基础版本、区域与要求"
+                                title={t('assets.image.editInfoTitle')}
                                 onClick={() => setDialog({ kind: 'editInfo', row: editInfo })}
                               >
-                                来自局部优化
+                                {t('assets.image.fromEdit')}
                               </button>
                             )}
                           </div>
                           {failed && (
                             <button className="ghost asset-img-retry" onClick={() => retryThumb(v.relPath)}>
-                              重新加载
+                              {t('assets.image.reload')}
                             </button>
                           )}
-                          <Tooltip content="图片操作">
+                          <Tooltip content={t('assets.image.actionsTooltip')}>
                             <button
                               className="asset-more"
-                              aria-label="更多操作"
+                              aria-label={t('assets.image.moreAria')}
                               aria-haspopup="menu"
                               aria-expanded={menuFor === v.bizId}
                               onClick={() => setMenuFor((m) => (m === v.bizId ? null : v.bizId))}
@@ -3805,19 +4003,19 @@ export default function AssetPanel({
                           {menuFor === v.bizId && (
                             <div className="asset-card-menu" role="menu">
                               <button role="menuitem" onClick={() => { setMenuFor(null); openPreview(previewKey) }}>
-                                查看大图
+                                {t('assets.image.view')}
                               </button>
                                 <button role="menuitem" onClick={() => { setMenuFor(null); setDialog({ kind: 'info', version: v }) }}>
-                                  查看版本信息
+                                  {t('assets.image.viewVersionInfo')}
                                 </button>
                               {v.fileStatus !== 'ok' && (
                                 <button
                                   role="menuitem"
                                   disabled={busy !== null}
-                                  title={v.fileStatusReason ?? '文件缺失或异常，可重新定位'}
+                                  title={v.fileStatusReason ?? t('assets.image.relinkTitle')}
                                   onClick={() => { setMenuFor(null); void relinkVersion(v) }}
                                 >
-                                  重新定位文件…
+                                  {t('assets.image.relink')}
                                 </button>
                               )}
                               {v.mediaType === 'image' && !failed && (
@@ -3825,7 +4023,7 @@ export default function AssetPanel({
                                   role="menuitem"
                                   onClick={() => { setMenuFor(null); setDialog({ kind: 'edit', version: v }) }}
                                 >
-                                  局部优化
+                                  {t('assets.image.localRefine')}
                                 </button>
                               )}
                               </div>
@@ -3835,7 +4033,7 @@ export default function AssetPanel({
                     })}
                   </div>
                   <p className="asset-inline-note">
-                    勾选候选图片可批量采用；采用不代表设为默认，默认图片需单独指定。
+                    {t('assets.image.footerNote')}
                   </p>
                 </>
               )}
@@ -3852,14 +4050,14 @@ export default function AssetPanel({
             <section
               className="asset-panel asset-right asset-detail-drawer"
               style={{ width: rightWidth }}
-              aria-label="资产详情"
+              aria-label={t('assets.aria.detail')}
             >
               <header className="asset-right-head">
                 <div className="asset-right-title">
-                  <h2>{activeDetail?.name ?? '资产详情'}</h2>
+                  <h2>{activeDetail?.name ?? t('assets.detail.titleFallback')}</h2>
                   {activeDetail && (
                     <span className="asset-meta">
-                {TYPE_LABEL[activeDetail.assetType]} · {zhId(activeDetail.assetBizId)}
+                {typeLabel(activeDetail.assetType)} · {idText(activeDetail.assetBizId)}
                     </span>
                   )}
                 </div>
@@ -3869,16 +4067,16 @@ export default function AssetPanel({
                     variant="ghost"
                     onClick={beginEdit}
                     disabled={!activeDetail || working}
-                    title="编辑名称 / 描述 / 外貌 / 服装 / 画面提示词等资料字段"
+                    title={t('assets.actions.editProfileTitle')}
                   >
-                    编辑资料
+                    {t('assets.actions.editProfile')}
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
                     className="danger"
                     disabled={!activeDetail || working}
-                    title="逻辑删除这个资产；有引用时不会删除"
+                    title={t('assets.actions.deleteTitle')}
                     onClick={() => {
                       if (!activeDetail) return
                       setDeleteRefs(null)
@@ -3887,12 +4085,12 @@ export default function AssetPanel({
                       setNotice(null)
                     }}
                   >
-                    删除
+                    {t('assets.actions.delete')}
                   </Button>
-                  <Tooltip content="折叠资产详情">
+                  <Tooltip content={t('assets.actions.collapseDetailTooltip')}>
                     <button
                       className="icon-plain"
-                      aria-label="折叠详情面板"
+                      aria-label={t('assets.actions.collapseDetailAria')}
                       onClick={() => setRightOpen(false)}
                     >
                       <Icon name="chevron-right" size={16} />
@@ -3902,12 +4100,14 @@ export default function AssetPanel({
               </header>
 
               {selected && activeDetail && (
-                <div className="asset-detail-tabs" role="tablist" aria-label="资产详情分区">
+                <div className="asset-detail-tabs" role="tablist" aria-label={t('assets.aria.detailTabs')}>
                   {([
-                    ['overview', '概览'],
-                    ['profile', '资料'],
-                    ['prompts', `提示词 ${activeDetail.prompts.length}`],
-                    ['relations', `关系 ${related.length + references.length + referencedBy.length + variantCount}`],
+                    ['overview', t('assets.tabs.overview')],
+                    ['profile', t('assets.tabs.profile')],
+                    ['prompts', t('assets.tabs.prompts', { count: activeDetail.prompts.length })],
+                    ['relations', t('assets.tabs.relations', {
+                      count: related.length + references.length + referencedBy.length + variantCount,
+                    })],
                   ] as const).map(([key, label]) => (
                     <button
                       key={key}
@@ -3922,13 +4122,13 @@ export default function AssetPanel({
                 </div>
               )}
 
-              {!selected && <p className="asset-empty">从左侧选一个资产</p>}
-              {selected && (detailState === 'loading' || detailState === 'idle') && <p className="asset-empty">加载中…</p>}
+              {!selected && <p className="asset-empty">{t('assets.detail.pickAsset')}</p>}
+              {selected && (detailState === 'loading' || detailState === 'idle') && <p className="asset-empty">{t('assets.detail.loading')}</p>}
               {selected && detailState === 'error' && (
                 <div className="asset-empty asset-empty-block">
-                  <strong>资产数据暂时无法读取。</strong>
+                  <strong>{t('assets.errors.dataUnavailable')}</strong>
                   {detailError && <span className="muted">{detailError}</span>}
-                  <button className="ghost" onClick={() => void loadDetail(selected)}>重试</button>
+                  <button className="ghost" onClick={() => void loadDetail(selected)}>{t('common.retry')}</button>
                 </div>
               )}
 
@@ -3937,59 +4137,62 @@ export default function AssetPanel({
                   {detailTab === 'overview' && (
                     <>
                   <dl className="asset-kv asset-detail-fields">
-                    <dt>名称</dt>
+                    <dt>{t('assets.detail.fields.name')}</dt>
                     <dd>{activeDetail.name}</dd>
 
-                    <dt>编号</dt>
-                  <dd className="mono">{zhId(activeDetail.assetBizId)}</dd>
+                    <dt>{t('assets.detail.fields.id')}</dt>
+                  <dd className="mono">{idText(activeDetail.assetBizId)}</dd>
 
-                    <dt>类型</dt>
-                    <dd>{TYPE_LABEL[activeDetail.assetType]}</dd>
+                    <dt>{t('assets.detail.fields.type')}</dt>
+                    <dd>{typeLabel(activeDetail.assetType)}</dd>
 
-                    <dt>文字描述</dt>
+                    <dt>{t('assets.detail.fields.description')}</dt>
                     <dd>
-                      {String(activeDetail.fields[DESCR_FIELD[selected.assetType]] ?? '') || '（未填写）'}
+                      {String(activeDetail.fields[DESCR_FIELD[selected.assetType]] ?? '') || t('assets.detail.emptyValue')}
                     </dd>
 
-                    <dt>来源资料</dt>
+                    <dt>{t('assets.detail.fields.source')}</dt>
                     <dd>
-                  <span>资料管理 · {TYPE_LABEL[activeDetail.assetType]} {zhId(activeDetail.assetBizId)}</span>
+                  <span>{t('assets.detail.sourceRecord', {
+                    type: typeLabel(activeDetail.assetType),
+                    id: idText(activeDetail.assetBizId),
+                  })}</span>
                       {onOpenDocs && (
                         <button
                           className="ghost asset-mini"
-                          title="打开资料管理里对应的这条资料（定位到记录）"
+                          title={t('assets.detail.openSourceTitle')}
                           onClick={() => onOpenDocs({
                             category: selected.assetType,
                             bizId: selected.assetBizId,
                           })}
                         >
-                          打开来源资料
+                          {t('assets.detail.openSource')}
                         </button>
                       )}
                     </dd>
 
-                    <dt>当前默认图</dt>
+                    <dt>{t('assets.detail.fields.currentDefault')}</dt>
                     <dd>
                       {defaultImage ? (
                         <span className="asset-default-cell">
                           {thumbs[defaultImage.relPath]
                             ? <img src={thumbs[defaultImage.relPath]} alt={defaultImage.fileName} />
-                            : <span className="asset-thumb-ph">无预览</span>}
-                <span className="mono">{zhId(defaultImage.bizId)}</span>
+                            : <span className="asset-thumb-ph">{t('assets.image.noPreview')}</span>}
+                <span className="mono">{idText(defaultImage.bizId)}</span>
                         </span>
-                      ) : '未设置'}
+                      ) : t('assets.detail.notSet')}
                     </dd>
 
-                    <dt>已采用数</dt>
+                    <dt>{t('assets.detail.fields.adoptedCount')}</dt>
                     <dd>{adoptedCount}</dd>
 
-                    <dt>候选数</dt>
+                    <dt>{t('assets.detail.fields.candidateCount')}</dt>
                     <dd>{imageVersions.filter((v) => v.reviewStatus === 'candidate').length}</dd>
 
-                    <dt>创建时间</dt>
+                    <dt>{t('assets.detail.fields.createdAt')}</dt>
                     <dd>{fmtTime(activeDetail.createdAt)}</dd>
 
-                    <dt>最近更新</dt>
+                    <dt>{t('assets.detail.fields.updatedAt')}</dt>
                     <dd>{fmtTime(activeDetail.updatedAt)}</dd>
                   </dl>
 
@@ -3998,16 +4201,19 @@ export default function AssetPanel({
 
                   {detailTab === 'profile' && (
                     <>
-                  <h3 className="asset-subhead">资料字段</h3>
+                  <h3 className="asset-subhead">{t('assets.profile.heading')}</h3>
                   <dl className="asset-kv asset-profile">
                     {PROFILE_FIELDS[selected.assetType].map((f) => {
-                      const rawText = profileValueText(activeDetail.fields[f.key])
+                      const rawText = profileValueText(activeDetail.fields[f.key], t('assets.listSeparator'))
                       const def = editFieldOf(selected.assetType, f.key)
-                      const text = def?.optionLabels?.[rawText] ?? rawText
+                      const rawLabel = def?.optionLabels?.[rawText] ?? rawText
+                      const text = rawText
+                        ? editOptionLabel(f.key, rawText, rawLabel)
+                        : rawLabel
                       return (
                         <Fragment key={f.key}>
-                          <dt>{f.label}</dt>
-                          <dd className={text ? '' : 'asset-profile-empty'}>{text || '（未填写）'}</dd>
+                          <dt>{t(f.labelKey)}</dt>
+                          <dd className={text ? '' : 'asset-profile-empty'}>{text || t('assets.detail.emptyValue')}</dd>
                         </Fragment>
                       )
                     })}
@@ -4017,9 +4223,9 @@ export default function AssetPanel({
 
                   {detailTab === 'prompts' && (
                     <>
-                  <h3 className="asset-subhead">提示词（{activeDetail.prompts.length}）</h3>
+                  <h3 className="asset-subhead">{t('assets.prompts.heading', { count: activeDetail.prompts.length })}</h3>
                   {activeDetail.prompts.length === 0
-                    ? <p className="asset-empty">暂无提示词</p>
+                    ? <p className="asset-empty">{t('assets.prompts.empty')}</p>
                     : (
                       <div className="asset-prompt-list">
                         {activeDetail.prompts.map((p) => {
@@ -4030,12 +4236,15 @@ export default function AssetPanel({
                                 type="button"
                                 className="asset-prompt-head"
                                 aria-expanded={expanded}
-                                title={`${p.bizId}：${expanded ? '收起' : '展开全文'}`}
+                                title={t('assets.prompts.toggleTitle', {
+                                  id: p.bizId,
+                                  action: expanded ? t('assets.prompts.collapse') : t('assets.prompts.expandFull'),
+                                })}
                                 onClick={() => togglePrompt(p.bizId)}
                               >
-                                <span className="asset-prompt-type">{promptShortTypeLabel(p.promptType)}</span>
-                                <span className="asset-prompt-purpose">{promptPurposeLabel(p.purpose)}</span>
-                                <span className="asset-prompt-more">{expanded ? '收起' : '展开'}</span>
+                                <span className="asset-prompt-type">{promptTypeText(p.promptType)}</span>
+                                <span className="asset-prompt-purpose">{promptPurposeText(p.purpose)}</span>
+                                <span className="asset-prompt-more">{expanded ? t('assets.prompts.collapse') : t('assets.prompts.expand')}</span>
                               </button>
                               <div className={`asset-prompt-text${expanded ? ' expanded' : ''}`}>
                                 {expanded ? p.content : promptPreview(p.content)}
@@ -4044,11 +4253,11 @@ export default function AssetPanel({
                                 <button
                                   className="ghost asset-prompt-copy"
                                   onClick={() => void copyPrompt(p)}
-                                  title="复制这条提示词的全文"
+                                  title={t('assets.prompts.copyTitle')}
                                 >
-                                  复制
+                                  {t('assets.prompts.copy')}
                                 </button>
-                                {copiedPrompt === p.bizId && <span className="muted">已复制</span>}
+                                {copiedPrompt === p.bizId && <span className="muted">{t('assets.prompts.copied')}</span>}
                               </div>
                             </article>
                           )
@@ -4060,9 +4269,9 @@ export default function AssetPanel({
 
                   {detailTab === 'relations' && (
                     <>
-                  <h3 className="asset-subhead">关联镜头（{related.length}）</h3>
+                  <h3 className="asset-subhead">{t('assets.relations.heading', { count: related.length })}</h3>
                   {related.length === 0
-                    ? <p className="asset-empty">还没有镜头用到这个{TYPE_LABEL[activeDetail.assetType]}</p>
+                    ? <p className="asset-empty">{t('assets.relations.empty', { type: typeLabel(activeDetail.assetType) })}</p>
                     : (
                       <div className="asset-related">
                         {related.map((s) => (
@@ -4077,37 +4286,42 @@ export default function AssetPanel({
                   {/* 资产变体（asset_variant）：只读，不改数据与生成 */}
                   {variantCount > 0 && (
                     <>
-                      <h3 className="asset-subhead">资产变体（{variantCount}）</h3>
+                      <h3 className="asset-subhead">{t('assets.variants.heading', { count: variantCount })}</h3>
                       <p className="muted">
-                        只读展示：变体关系由资产补充包导入，当前页面不修改；生成时暂不自动带入直接本体参考图
+                        {t('assets.variants.note')}
                       </p>
                       {variantFrom && (
                         <article className="asset-ref-item">
                           <div className="asset-ref-head">
-                            <span className="chip">变体自</span>
+                            <span className="chip">{t('assets.variants.from')}</span>
                             <span className="asset-ref-role">{variantFrom.target.name}</span>
-                            <span className="muted mono asset-ref-id">{zhId(variantFrom.target.bizId)}</span>
+                            <span className="muted mono asset-ref-id">{idText(variantFrom.target.bizId)}</span>
                           </div>
                           {variantFrom.description && <p className="asset-ref-desc">{variantFrom.description}</p>}
                           {variantChain && variantChain.chain.length > 1 && (
                             <p className="muted">
-                              变体链：{variantChain.chain.map((n) => `${n.name}（${zhId(n.bizId)}）`).join(' → ')}
+                              {t('assets.variants.chain', {
+                                chain: variantChain.chain.map((n) => t('assets.variants.chainItem', {
+                                  name: n.name,
+                                  id: idText(n.bizId),
+                                })).join(' → '),
+                              })}
                             </p>
                           )}
-                          {variantChain?.cycle && <p className="muted">关系数据存在环，请检查导入来源</p>}
-                          {variantChain?.truncated && <p className="muted">链超过 3 个对象，仅显示前 3 个</p>}
+                          {variantChain?.cycle && <p className="muted">{t('assets.variants.cycle')}</p>}
+                          {variantChain?.truncated && <p className="muted">{t('assets.variants.truncated')}</p>}
                         </article>
                       )}
                       {variantChildren.length > 0 && (
                         <>
-                          <h4 className="asset-ref-editor-title">直接变体（{variantChildren.length}）</h4>
+                          <h4 className="asset-ref-editor-title">{t('assets.variants.children', { count: variantChildren.length })}</h4>
                           <div className="asset-ref-list">
                             {variantChildren.map((row) => (
                               <article className="asset-ref-item" key={row.relationBizId}>
                                 <div className="asset-ref-head">
-                                  <span className="chip">直接变体</span>
+                                  <span className="chip">{t('assets.variants.childChip')}</span>
                                   <span className="asset-ref-role">{row.source.name}</span>
-                                  <span className="muted mono asset-ref-id">{zhId(row.source.bizId)}</span>
+                                  <span className="muted mono asset-ref-id">{idText(row.source.bizId)}</span>
                                 </div>
                                 {row.description && <p className="asset-ref-desc">{row.description}</p>}
                               </article>
@@ -4121,12 +4335,12 @@ export default function AssetPanel({
                   {/* 道具 → 角色引用（asset_reference）：可见、可改、生成前可核对 */}
                   {activeDetail.assetType === 'prop' && (
                     <>
-                      <h3 className="asset-subhead">引用资产（{references.length}）</h3>
+                      <h3 className="asset-subhead">{t('assets.references.heading', { count: references.length })}</h3>
                       <p className="muted">
-                        道具画面里出现某角色的身份时，生成道具图会自动带上该角色的已采用参考图
+                        {t('assets.references.note')}
                       </p>
                       {references.length === 0
-                        ? <p className="asset-empty">未引用角色</p>
+                        ? <p className="asset-empty">{t('assets.references.empty')}</p>
                         : (
                           <div className="asset-ref-list">
                             {references.map((row) => (
@@ -4143,28 +4357,31 @@ export default function AssetPanel({
                                   </span>
                                   <span className="muted mono asset-ref-id">{row.relationBizId}</span>
                                 </div>
-                                <p className="asset-ref-desc">{row.description || '（未填写理由）'}</p>
+                                <p className="asset-ref-desc">{row.description || t('assets.references.reasonEmpty')}</p>
                                 <p className={row.image ? 'muted' : 'muted asset-ref-missing'}>
                                   {row.image
-                                    ? `自动参考：${row.image.versionBizId}（${viewKindLabel(row.image.viewKind, 'character')}）`
-                                    : '角色还没有可用已采用图 —— 生成这个道具会报错，先去角色资产采用一张图'}
+                                    ? t('assets.references.auto', {
+                                      id: row.image.versionBizId,
+                                      view: viewKindText(row.image.viewKind, 'character'),
+                                    })
+                                    : t('assets.references.missing')}
                                 </p>
                                 <div className="row-actions">
                                   <button
                                     className="ghost asset-mini"
                                     disabled={working || refBusy}
-                                    title="修改目标角色 / 面部或全身 / 理由"
+                                    title={t('assets.references.editTitle')}
                                     onClick={() => beginEditReference(row)}
                                   >
-                                    修改
+                                    {t('assets.references.edit')}
                                   </button>
                                   <button
                                     className="ghost asset-mini danger"
                                     disabled={working || refBusy}
-                                    title="删除这条引用（不动角色图片与历史任务）"
+                                    title={t('assets.references.deleteTitle')}
                                     onClick={() => void removeReference(row)}
                                   >
-                                    {refBusy ? '处理中…' : '删除'}
+                                    {refBusy ? t('assets.references.processing') : t('assets.references.delete')}
                                   </button>
                                 </div>
                               </article>
@@ -4176,31 +4393,33 @@ export default function AssetPanel({
                         ? (
                           <div className="asset-ref-editor">
                             <h4 className="asset-ref-editor-title">
-                              {refDraft.relationBizId ? '修改引用' : '新增引用'}
+                              {refDraft.relationBizId
+                                ? t('assets.references.editHeading')
+                                : t('assets.references.addHeading')}
                             </h4>
                             <label className="asset-field-row">
-                              <span>目标角色 <em className="asset-req">*</em></span>
+                              <span>{t('assets.references.editor.target')} <em className="asset-req">*</em></span>
                               <select
                                 value={refDraft.characterBizId}
                                 disabled={refBusy}
                                 onChange={(e) => setRefDraft((cur) =>
                                   cur ? { ...cur, characterBizId: e.target.value } : cur)}
                               >
-                                <option value="">选择角色…</option>
+                                <option value="">{t('assets.references.editor.selectCharacter')}</option>
                                 {characterOptions.map((c) => (
                                   <option key={c.assetBizId} value={c.assetBizId}>
-                                    {c.name}（{c.assetBizId}）
+                                    {t('assets.references.editor.characterOption', { name: c.name, id: c.assetBizId })}
                                   </option>
                                 ))}
                               </select>
                             </label>
                             {characterOptions.length === 0 && (
                               <p className="muted">
-                                还没有角色资产：先在左侧「角色」里新建角色，再来建引用。
+                                {t('assets.references.editor.noCharacters')}
                               </p>
                             )}
                             <label className="asset-field-row">
-                              <span>参考类型</span>
+                              <span>{t('assets.references.editor.usage')}</span>
                               <select
                                 value={refDraft.usage}
                                 disabled={refBusy}
@@ -4210,17 +4429,17 @@ export default function AssetPanel({
                                     : cur
                                 ))}
                               >
-                                <option value="face">面部特写</option>
-                                <option value="body">全身 / 三视图</option>
+                                <option value="face">{t('assets.referenceUsage.face')}</option>
+                                <option value="body">{t('assets.referenceUsage.body')}</option>
                               </select>
                             </label>
                             <label className="asset-field-row">
-                              <span>引用理由</span>
+                              <span>{t('assets.references.editor.reason')}</span>
                               <textarea
                                 rows={2}
                                 value={refDraft.description}
                                 disabled={refBusy}
-                                placeholder="例：相册里的合影包含周敏"
+                                placeholder={t('assets.references.editor.reasonPlaceholder')}
                                 onChange={(e) => setRefDraft((cur) =>
                                   cur ? { ...cur, description: e.target.value } : cur)}
                               />
@@ -4232,15 +4451,17 @@ export default function AssetPanel({
                                 onClick={() => void saveReference()}
                               >
                                 {refBusy
-                                  ? '保存中…'
-                                  : refDraft.relationBizId ? '保存修改' : '添加引用'}
+                                  ? t('assets.references.editor.saving')
+                                  : refDraft.relationBizId
+                                    ? t('assets.references.editor.save')
+                                    : t('assets.references.editor.add')}
                               </button>
                               <button
                                 className="ghost"
                                 disabled={refBusy}
                                 onClick={() => setRefDraft(null)}
                               >
-                                取消
+                                {t('common.cancel')}
                               </button>
                             </div>
                           </div>
@@ -4250,10 +4471,10 @@ export default function AssetPanel({
                             <button
                               className="ghost asset-mini"
                               disabled={working || refBusy}
-                              title="让这个道具的外观引用某个角色：生成道具图时自动带角色参考图"
+                              title={t('assets.references.addTitle')}
                               onClick={beginAddReference}
                             >
-                              新增引用
+                              {t('assets.references.add')}
                             </button>
                           </div>
                         )}
@@ -4263,9 +4484,9 @@ export default function AssetPanel({
                   {/* 角色：被哪些道具引用（只读；反向关系由 asset.detail.referencedBy 给出） */}
                   {activeDetail.assetType === 'character' && (
                     <>
-                      <h3 className="asset-subhead">被引用（{referencedBy.length}）</h3>
+                      <h3 className="asset-subhead">{t('assets.referencedBy.heading', { count: referencedBy.length })}</h3>
                       {referencedBy.length === 0
-                        ? <p className="asset-empty">还没有道具引用这个角色</p>
+                        ? <p className="asset-empty">{t('assets.referencedBy.empty')}</p>
                         : (
                           <div className="asset-ref-list">
                             {referencedBy.map((row) => (
@@ -4281,17 +4502,17 @@ export default function AssetPanel({
                                     {referenceUsageLabel(row.relationType)}
                                   </span>
                                 </div>
-                                <p className="asset-ref-desc">{row.description || '（未填写理由）'}</p>
+                                <p className="asset-ref-desc">{row.description || t('assets.references.reasonEmpty')}</p>
                                 <p className={row.image ? 'muted' : 'muted asset-ref-missing'}>
                                   {row.image
-                                    ? `会用这张参考：${row.image.versionBizId}`
-                                    : '这个角色还没有可用已采用图 —— 引用它的道具生成会报错'}
+                                    ? t('assets.referencedBy.auto', { id: row.image.versionBizId })
+                                    : t('assets.referencedBy.missing')}
                                 </p>
                               </article>
                             ))}
                           </div>
                         )}
-                        <p className="muted">只读：引用在道具详情里修改</p>
+                        <p className="muted">{t('assets.referencedBy.readonly')}</p>
                       </>
                     )}
                       </>
@@ -4300,13 +4521,13 @@ export default function AssetPanel({
                     {/* 6.5：音色参考只在角色详情出现；不是锚点，也不是独立音频环节 */}
                     {detailTab === 'profile' && activeDetail.assetType === 'character' && (
                     <>
-                      <h3 className="asset-subhead">角色音色</h3>
-                      <p className="muted">拆镜阶段的输入之一：默认按这里的设定，单镜可覆盖</p>
+                      <h3 className="asset-subhead">{t('assets.voice.heading')}</h3>
+                      <p className="muted">{t('assets.voice.note')}</p>
                       <label className="asset-field-row asset-voice-profile">
-                        <span>音色设定</span>
+                        <span>{t('assets.voice.profile')}</span>
                         <textarea
                           value={voiceDesc}
-                          placeholder="例：低沉沙哑的中年男声，语速偏慢，尾音下沉"
+                          placeholder={t('assets.voice.placeholder')}
                           onChange={(e) => setVoiceDesc(e.target.value)}
                         />
                       </label>
@@ -4314,24 +4535,30 @@ export default function AssetPanel({
                         <button
                           className="ghost asset-mini"
                           disabled={working}
-                          title={voiceProfile?.source === 'split' ? '拆镜产出，可人工修改' : '保存后作为拆镜输入'}
+                          title={voiceProfile?.source === 'split'
+                            ? t('assets.voice.fromSplitTitle')
+                            : t('assets.voice.saveTitle')}
                           onClick={() => void onVoiceProfileSave()}
                         >
-                          {busy === 'voice:profile' ? '保存中…' : '保存音色设定'}
+                          {busy === 'voice:profile' ? t('assets.voice.saving') : t('assets.voice.save')}
                         </button>
                       </div>
-                      <p className="muted">参考样本（可选）：{voice ? '已上传' : '未上传'}</p>
+                      <p className="muted">{t('assets.voice.sample', {
+                        state: voice ? t('assets.voice.uploaded') : t('assets.voice.notUploaded'),
+                      })}</p>
                       {voice ? (
                         <dl className="asset-kv">
-                          <dt>文件</dt>
+                          <dt>{t('assets.voice.file')}</dt>
                           <dd className="mono asset-break">{voice.originalName}</dd>
-                          <dt>落盘路径</dt>
+                          <dt>{t('assets.voice.path')}</dt>
                           <dd className="mono asset-break">{voice.file.relPath}</dd>
-                          <dt>时长</dt>
-                          <dd>{voice.duration === null ? '未知（不伪造）' : `${voice.duration} 秒`}</dd>
+                          <dt>{t('assets.voice.duration')}</dt>
+                          <dd>{voice.duration === null
+                            ? t('assets.voice.durationUnknown')
+                            : t('assets.voice.durationSeconds', { seconds: voice.duration })}</dd>
                         </dl>
                       ) : (
-                        <p className="asset-empty">未设置</p>
+                        <p className="asset-empty">{t('assets.voice.notSet')}</p>
                       )}
                       <div className="row-actions">
                         <button
@@ -4340,8 +4567,8 @@ export default function AssetPanel({
                           disabled={working}
                         >
                           {busy === 'voice:import'
-                            ? '选择中…'
-                            : voice ? '替换角色音色' : '上传角色音色'}
+                            ? t('assets.voice.choosing')
+                            : voice ? t('assets.voice.replace') : t('assets.voice.upload')}
                         </button>
                         {voice && (
                           <>
@@ -4350,14 +4577,14 @@ export default function AssetPanel({
                               onClick={() => void onVoicePlay()}
                               disabled={working}
                             >
-                              {busy === 'voice:play' ? '读取中…' : '播放试听'}
+                              {busy === 'voice:play' ? t('assets.voice.reading') : t('assets.voice.play')}
                             </button>
                             <button
                               className="ghost"
                               onClick={() => void onVoiceRemove()}
                               disabled={working}
                             >
-                              {busy === 'voice:remove' ? '移除中…' : '移除'}
+                              {busy === 'voice:remove' ? t('assets.voice.removing') : t('assets.voice.remove')}
                             </button>
                           </>
                         )}
@@ -4377,58 +4604,61 @@ export default function AssetPanel({
       {/* ---------------- 弹窗 ---------------- */}
       {batchDiscardConfirm && (
         <Dialog
-          title="放弃批量编辑？"
-          ariaLabel="放弃批量编辑？"
+          title={t('assets.batchDiscard.title')}
+          ariaLabel={t('assets.batchDiscard.title')}
           maskClosable
           onClose={() => setBatchDiscardConfirm(false)}
           footer={(
             <>
               <Button variant="ghost" onClick={() => setBatchDiscardConfirm(false)}>
-                继续编辑
+                {t('assets.batchDiscard.keepEditing')}
               </Button>
               <Button variant="danger" onClick={confirmDiscardBatch}>
-                放弃编辑
+                {t('assets.batchDiscard.discard')}
               </Button>
             </>
           )}
         >
-          <p>当前批量生成里还有未提交的提示词 / 视图 / 张数 / 参考图修改。</p>
-          <p className="muted">离开后这些修改不会提交。</p>
+          <p>{t('assets.batchDiscard.body')}</p>
+          <p className="muted">{t('assets.batchDiscard.bodyMuted')}</p>
         </Dialog>
       )}
 
       {batchLibOpen && (
         <Dialog
-          title="从素材库选择参考图"
-          ariaLabel="从素材库选择参考图"
+          title={t('assets.libraryDialog.title')}
+          ariaLabel={t('assets.libraryDialog.title')}
           size="complex"
           maskClosable
           onClose={() => setBatchLibOpen(false)}
           footer={(
-            <Button variant="ghost" onClick={() => setBatchLibOpen(false)}>关闭</Button>
+            <Button variant="ghost" onClick={() => setBatchLibOpen(false)}>{t('common.close')}</Button>
           )}
         >
           <div className="asset-batch-lib-filter">
             <input
               className="asset-batch-lib-search"
-              placeholder="搜索文件名 / 素材 ID"
+              placeholder={t('assets.libraryDialog.searchPlaceholder')}
               value={batchLibQuery}
               onChange={(e) => setBatchLibQuery(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') void loadBatchLibrary(batchLibQuery) }}
             />
             <Button variant="ghost" size="sm" onClick={() => void loadBatchLibrary(batchLibQuery)}>
-              搜索
+              {t('assets.libraryDialog.search')}
             </Button>
             <span className="muted">
-              已选 {batchRefs[batchLibKey]?.length ?? 0} / {batchSelectedModel?.maxReferenceImages ?? 4}
+              {t('assets.libraryDialog.selected', {
+                count: batchRefs[batchLibKey]?.length ?? 0,
+                max: batchSelectedModel?.maxReferenceImages ?? 4,
+              })}
             </span>
           </div>
-          {batchLibState === 'loading' && <p className="asset-empty">正在读取素材库…</p>}
+          {batchLibState === 'loading' && <p className="asset-empty">{t('assets.libraryDialog.loading')}</p>}
           {batchLibState === 'error' && (
-            <p className="asset-error" role="alert">素材库读取失败：{batchLibError}</p>
+            <p className="asset-error" role="alert">{t('assets.libraryDialog.loadFailed', { error: batchLibError })}</p>
           )}
           {batchLibState === 'ready' && batchLibRows.length === 0 && (
-            <p className="asset-empty">没有匹配的图片素材。</p>
+            <p className="asset-empty">{t('assets.libraryDialog.noMatch')}</p>
           )}
           {batchLibState === 'ready' && (
             <div className="asset-batch-lib-list">
@@ -4452,54 +4682,56 @@ export default function AssetPanel({
       )}
 
       {createOpen && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="新建资产">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assets.create.title')}>
           <div className="asset-dialog asset-create-dialog">
             <header className="asset-dialog-head">
-              <h2>新建资产</h2>
-              <Tooltip content="关闭">
-                <button className="icon-plain" aria-label="关闭" onClick={() => setCreateOpen(false)}>
+              <h2>{t('assets.create.title')}</h2>
+              <Tooltip content={t('common.close')}>
+                <button className="icon-plain" aria-label={t('common.close')} onClick={() => setCreateOpen(false)}>
                   <Icon name="close" size={16} />
                 </button>
               </Tooltip>
             </header>
             <div className="asset-dialog-body">
               <label className="asset-field-row">
-                <span>资产类型 <em className="asset-req">*</em></span>
+                <span>{t('assets.create.type')} <em className="asset-req">*</em></span>
                 <select value={createType} onChange={(e) => setCreateType(e.target.value as AssetKindTab)}>
-                  {CREATE_TABS.map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}
+                  {CREATE_TABS.map((tabItem) => (
+                    <option key={tabItem.type} value={tabItem.type}>{t(tabItem.labelKey)}</option>
+                  ))}
                 </select>
               </label>
               <label className="asset-field-row">
-                <span>资产名称 <em className="asset-req">*</em></span>
+                <span>{t('assets.create.name')} <em className="asset-req">*</em></span>
                 <input
                   value={createName}
                   onChange={(e) => setCreateName(e.target.value)}
-                  placeholder="同类型内不能重名"
+                  placeholder={t('assets.create.namePlaceholder')}
                 />
               </label>
               <label className="asset-field-row">
-                <span>资产编号</span>
-                <input value="系统生成（保存后分配）" readOnly disabled />
+                <span>{t('assets.create.id')}</span>
+                <input value={t('assets.create.idValue')} readOnly disabled />
               </label>
               <label className="asset-field-row">
-                <span>资产描述</span>
+                <span>{t('assets.create.description')}</span>
                 <textarea
                   rows={4}
                   value={createDesc}
                   onChange={(e) => setCreateDesc(e.target.value)}
-                  placeholder="可选"
+                  placeholder={t('assets.create.descriptionPlaceholder')}
                 />
               </label>
-              <p className="muted">创建后只建资产记录，不生成图片、不创建图片任务。</p>
+              <p className="muted">{t('assets.create.note')}</p>
             </div>
             <footer className="asset-dialog-foot">
-              <button className="ghost" onClick={() => setCreateOpen(false)} disabled={working}>取消</button>
+              <button className="ghost" onClick={() => setCreateOpen(false)} disabled={working}>{t('common.cancel')}</button>
               <button
                 className="primary"
                 onClick={() => void onCreateAsset()}
                 disabled={working || !createName.trim()}
               >
-                {busy === 'create' ? '创建中…' : '创建'}
+                {busy === 'create' ? t('assets.create.creating') : t('assets.create.create')}
               </button>
             </footer>
           </div>
@@ -4508,14 +4740,14 @@ export default function AssetPanel({
 
       {/* ---------------- B-22 导入图片：可选外部工具名（UI-07 §15.4） ---------------- */}
       {importOpen && selected && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="导入图片">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assets.importDialog.title')}>
           <div className="asset-dialog asset-create-dialog">
             <header className="asset-dialog-head">
-              <h2>导入图片</h2>
-              <Tooltip content="关闭">
+              <h2>{t('assets.importDialog.title')}</h2>
+              <Tooltip content={t('common.close')}>
                 <button
                   className="icon-plain"
-                  aria-label="关闭"
+                  aria-label={t('common.close')}
                   onClick={() => setImportOpen(false)}
                 >
                   <Icon name="close" size={16} />
@@ -4524,39 +4756,41 @@ export default function AssetPanel({
             </header>
             <div className="asset-dialog-body">
               <p className="muted">
-                导入到 {TYPE_LABEL[selected.assetType]} {activeDetail?.name ?? selected.assetBizId}
-                （进入候选，不自动采用、不自动设默认）。
+                {t('assets.importDialog.target', {
+                  type: typeLabel(selected.assetType),
+                  name: activeDetail?.name ?? selected.assetBizId,
+                })}
               </p>
               <label className="asset-field-row">
-                <span>图片用途/视图</span>
+                <span>{t('assets.importDialog.view')}</span>
                 <select
                   value={importViewKind}
                   onChange={(e) => setImportViewKind(e.target.value)}
                 >
                   {viewsFor(assetKindOf(selected.assetType)).map((v) => (
-                    <option key={v.kind} value={v.kind}>{v.label}</option>
+                    <option key={v.kind} value={v.kind}>{viewKindText(v.kind, assetKindOf(selected.assetType))}</option>
                   ))}
                 </select>
               </label>
               <label className="asset-field-row">
-                <span>外部工具名称（可选）</span>
+                <span>{t('assets.importDialog.tool')}</span>
                 <input
                   value={importTool}
                   onChange={(e) => setImportTool(e.target.value)}
-                      placeholder="如即梦 / 其他；只作来源记录"
+                      placeholder={t('assets.importDialog.toolPlaceholder')}
                   maxLength={60}
                 />
               </label>
-          <p className="muted">确认后弹出系统文件选择框；支持常见图片格式。</p>
+          <p className="muted">{t('assets.importDialog.note')}</p>
             </div>
             <footer className="asset-dialog-foot">
-              <button className="ghost" onClick={() => setImportOpen(false)} disabled={working}>取消</button>
+              <button className="ghost" onClick={() => setImportOpen(false)} disabled={working}>{t('common.cancel')}</button>
               <button
                 className="primary"
                 onClick={() => void onImport()}
                 disabled={working}
               >
-                {busy === 'import' ? '导入中…' : '选择文件并导入'}
+                {busy === 'import' ? t('assets.importDialog.importing') : t('assets.importDialog.chooseAndImport')}
               </button>
             </footer>
           </div>
@@ -4565,14 +4799,14 @@ export default function AssetPanel({
 
       {/* ---------------- B-12 编辑资料：名称 / 描述 / 外貌 / 服装 / 画面提示词 … ---------------- */}
       {dialog?.kind === 'editAsset' && selected && activeDetail && editForm && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="编辑资产资料">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assets.edit.ariaLabel')}>
           <div className="asset-dialog asset-edit-dialog">
             <header className="asset-dialog-head">
-              <h2>编辑资料 · {TYPE_LABEL[selected.assetType]}</h2>
-              <Tooltip content="关闭">
+              <h2>{t('assets.edit.title', { type: typeLabel(selected.assetType) })}</h2>
+              <Tooltip content={t('common.close')}>
                 <button
                   className="icon-plain"
-                  aria-label="关闭"
+                  aria-label={t('common.close')}
                   onClick={() => { setDialog(null); setEditForm(null) }}
                 >
                   <Icon name="close" size={16} />
@@ -4581,13 +4815,15 @@ export default function AssetPanel({
             </header>
             <div className="asset-dialog-body">
               <p className="muted">
-                这里编辑的是资料管理里的同一份数据（{activeDetail.assetBizId}）；
-                保存不会自动重新生成图片。列表字段（别名 / 固定元素）用「、」分隔。
+                {t('assets.edit.note', {
+                  id: activeDetail.assetBizId,
+                  separator: t('assets.listSeparator'),
+                })}
               </p>
               {EDIT_FIELDS[selected.assetType].map((f) => (
                 <label className="asset-field-row" key={f.key}>
                   <span>
-                    {f.label}
+                    {editFieldLabel(selected.assetType, f.key, f.label)}
                   {f.required && <em className="asset-req"> *</em>}
                 </span>
                   {f.options && f.options.length > 0
@@ -4596,9 +4832,11 @@ export default function AssetPanel({
                         value={editForm[f.key] ?? ''}
                         onChange={(e) => setEditForm((prev) => ({ ...(prev ?? {}), [f.key]: e.target.value }))}
                       >
-                        {!f.required && !f.defaultValue && <option value="">（未声明）</option>}
+                        {!f.required && !f.defaultValue && <option value="">{t('assets.edit.unset')}</option>}
                         {f.options.map((o) => (
-                          <option key={o} value={o}>{f.optionLabels?.[o] ?? o}</option>
+                          <option key={o} value={o}>
+                            {editOptionLabel(f.key, o, f.optionLabels?.[o] ?? o)}
+                          </option>
                         ))}
                       </select>
                     )
@@ -4621,7 +4859,7 @@ export default function AssetPanel({
               ))}
               {onOpenDocs && (
                 <p className="muted">
-                  需要导入 / 版本对比 / 关系编辑，请
+                  {t('assets.edit.docsHintBefore')}
                   {' '}
                   <button
                     className="link-button"
@@ -4630,9 +4868,9 @@ export default function AssetPanel({
                       onOpenDocs({ category: selected.assetType, bizId: selected.assetBizId })
                     }}
                   >
-                    打开来源资料
+                    {t('assets.detail.openSource')}
                   </button>
-                  。
+                  {t('assets.edit.docsHintAfter')}
                 </p>
               )}
             </div>
@@ -4642,10 +4880,10 @@ export default function AssetPanel({
                 onClick={() => { setDialog(null); setEditForm(null) }}
                 disabled={working}
               >
-                取消
+                {t('common.cancel')}
               </button>
               <button className="primary" onClick={() => void saveEdit()} disabled={working}>
-                {busy === 'edit' ? '保存中…' : '保存资料'}
+                {busy === 'edit' ? t('assets.edit.saving') : t('assets.edit.save')}
               </button>
             </footer>
           </div>
@@ -4667,66 +4905,69 @@ export default function AssetPanel({
       )}
 
       {dialog?.kind === 'info' && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="版本信息">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assets.versionInfo.title')}>
           <div className="asset-dialog asset-info-dialog">
             <header className="asset-dialog-head">
-              <h2>版本信息</h2>
-              <Tooltip content="关闭">
-                <button className="icon-plain" aria-label="关闭" onClick={() => setDialog(null)}>
+              <h2>{t('assets.versionInfo.title')}</h2>
+              <Tooltip content={t('common.close')}>
+                <button className="icon-plain" aria-label={t('common.close')} onClick={() => setDialog(null)}>
                   <Icon name="close" size={16} />
                 </button>
               </Tooltip>
             </header>
             <div className="asset-dialog-body">
               <dl className="asset-kv">
-                <dt>版本编号</dt><dd>{zhId(dialog.version.bizId)}</dd>
-                <dt>文件名</dt><dd>{dialog.version.fileName}</dd>
-                <dt>媒体文件</dt><dd className="mono">{dialog.version.mediaFileBizId}</dd>
-                <dt>落盘路径</dt><dd className="mono">{dialog.version.relPath}</dd>
-                <dt>类型</dt><dd>{dialog.version.mime}</dd>
-                <dt>大小</dt><dd>{fmtBytes(dialog.version.size)}</dd>
-                    <dt>文件指纹</dt><dd className="mono asset-break">{dialog.version.sha256}</dd>
-                <dt>来源</dt>
+                <dt>{t('assets.versionInfo.versionId')}</dt><dd>{idText(dialog.version.bizId)}</dd>
+                <dt>{t('assets.versionInfo.fileName')}</dt><dd>{dialog.version.fileName}</dd>
+                <dt>{t('assets.versionInfo.mediaFile')}</dt><dd className="mono">{dialog.version.mediaFileBizId}</dd>
+                <dt>{t('assets.versionInfo.path')}</dt><dd className="mono">{dialog.version.relPath}</dd>
+                <dt>{t('assets.versionInfo.type')}</dt><dd>{dialog.version.mime}</dd>
+                <dt>{t('assets.versionInfo.size')}</dt><dd>{fmtBytes(dialog.version.size)}</dd>
+                    <dt>{t('assets.versionInfo.fingerprint')}</dt><dd className="mono asset-break">{dialog.version.sha256}</dd>
+                <dt>{t('assets.versionInfo.source')}</dt>
                 <dd>
-                  {ASSET_SOURCE_LABEL[dialog.version.source]}
-                  {dialog.version.sourceTool ? ` · 外部工具：${dialog.version.sourceTool}` : ''}
+                  {assetSourceLabel(dialog.version.source)}
+                  {dialog.version.sourceTool ? t('assets.versionInfo.sourceTool', { tool: dialog.version.sourceTool }) : ''}
                 </dd>
-                <dt>状态</dt><dd>{imageStatusOf(dialog.version)}</dd>
-                <dt>创建时间</dt><dd>{fmtTime(dialog.version.createdAt)}</dd>
-                <dt>被引用</dt>
+                <dt>{t('assets.versionInfo.status')}</dt><dd>{imageStatusLabel(imageStatusOf(dialog.version))}</dd>
+                <dt>{t('assets.detail.fields.createdAt')}</dt><dd>{fmtTime(dialog.version.createdAt)}</dd>
+                <dt>{t('assets.versionInfo.references')}</dt>
                 <dd>
-                  镜头 {dialog.version.usage.shot} 次 · 任务 {dialog.version.usage.job} 次
+                  {t('assets.versionInfo.usage', {
+                    shots: dialog.version.usage.shot,
+                    jobs: dialog.version.usage.job,
+                  })}
                 </dd>
               </dl>
             </div>
             <footer className="asset-dialog-foot">
-              <button className="ghost" onClick={() => setDialog(null)}>关闭</button>
+              <button className="ghost" onClick={() => setDialog(null)}>{t('common.close')}</button>
             </footer>
           </div>
         </div>
       )}
 
       {dialog?.kind === 'default' && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="设置当前默认图片">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assets.defaultDialog.ariaLabel')}>
           <div className="asset-dialog asset-confirm-dialog">
             <header className="asset-dialog-head">
-              <h2>设为当前默认图片</h2>
+              <h2>{t('assets.defaultDialog.title')}</h2>
             </header>
             <div className="asset-dialog-body">
-              <p>更改后，后续新建任务默认使用新的图片版本。已经提交的任务不受影响。</p>
-                <p className="muted">新默认：<span>{zhId(dialog.version.bizId)}</span></p>
+              <p>{t('assets.defaultDialog.body')}</p>
+                <p className="muted">{t('assets.defaultDialog.new')}<span>{idText(dialog.version.bizId)}</span></p>
               {defaultImage && (
-                <p className="muted">当前默认：<span>{zhId(defaultImage.bizId)}</span>（旧图片保留）</p>
+                <p className="muted">{t('assets.defaultDialog.current')}<span>{idText(defaultImage.bizId)}</span>{t('assets.defaultDialog.currentSuffix')}</p>
               )}
             </div>
             <footer className="asset-dialog-foot">
-              <button className="ghost" onClick={() => setDialog(null)} disabled={working}>取消</button>
+              <button className="ghost" onClick={() => setDialog(null)} disabled={working}>{t('common.cancel')}</button>
               <button
                 className="primary"
                 onClick={() => void doSetDefault(dialog.version)}
                 disabled={working}
               >
-                {busy?.startsWith('default:') ? '设置中…' : '确认更换'}
+                {busy?.startsWith('default:') ? t('assets.defaultDialog.setting') : t('assets.defaultDialog.confirm')}
               </button>
             </footer>
           </div>
@@ -4734,20 +4975,21 @@ export default function AssetPanel({
       )}
 
       {dialog?.kind === 'delete' && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="删除图片">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assets.deleteDialog.ariaLabel')}>
           <div className="asset-dialog asset-confirm-dialog">
             <header className="asset-dialog-head">
-              <h2>删除图片</h2>
+              <h2>{t('assets.deleteDialog.title')}</h2>
             </header>
             <div className="asset-dialog-body">
               <p>
-                将删除 <span>{zhId(dialog.version.bizId)}</span>：
-                从资产图片列表移除（逻辑删除），版本记录与原始文件保留，历史任务使用的图片版本不受影响。
+                {t('assets.deleteDialog.before')}<span>{idText(dialog.version.bizId)}</span>{t('assets.deleteDialog.after')}
               </p>
               {(dialog.version.usage.shot > 0 || dialog.version.usage.job > 0) && (
                 <p className="asset-warn">
-                  该图片已被引用：镜头 {dialog.version.usage.shot} 次 · 任务 {dialog.version.usage.job} 次。
-                  本操作不做物理删除，也不会改写历史任务。
+                  {t('assets.deleteDialog.referenced', {
+                    shots: dialog.version.usage.shot,
+                    jobs: dialog.version.usage.job,
+                  })}
                 </p>
               )}
               {deleteRefusal?.versionBizId === dialog.version.bizId && (
@@ -4762,7 +5004,7 @@ export default function AssetPanel({
                 onClick={() => { setDialog(null); setDeleteRefusal(null) }}
                 disabled={working}
               >
-                取消
+                {t('common.cancel')}
               </button>
               {deleteRefusal?.versionBizId === dialog.version.bizId ? (
                 <button
@@ -4770,7 +5012,7 @@ export default function AssetPanel({
                   onClick={() => void doDelete(dialog.version, { force: true })}
                   disabled={working}
                 >
-                  {busy?.startsWith('delete:') ? '删除中…' : '仍然删除（逻辑删除）'}
+                  {busy?.startsWith('delete:') ? t('assets.deleteDialog.deleting') : t('assets.deleteDialog.force')}
                 </button>
               ) : (
                 <button
@@ -4778,7 +5020,7 @@ export default function AssetPanel({
                   onClick={() => void doDelete(dialog.version)}
                   disabled={working}
                 >
-                  {busy?.startsWith('delete:') ? '删除中…' : '删除'}
+                  {busy?.startsWith('delete:') ? t('assets.deleteDialog.deleting') : t('assets.deleteDialog.delete')}
                 </button>
               )}
             </footer>
@@ -4787,43 +5029,44 @@ export default function AssetPanel({
       )}
 
       {dialog?.kind === 'deleteAsset' && selected && activeDetail && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="删除资产">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assets.deleteAsset.ariaLabel')}>
           <div className="asset-dialog asset-confirm-dialog">
             <header className="asset-dialog-head">
-              <h2>删除资产</h2>
+              <h2>{t('assets.deleteAsset.title')}</h2>
             </header>
             <div className="asset-dialog-body">
               <p>
-                即将删除 {TYPE_LABEL[selected.assetType]}{' '}
-                <b>{activeDetail.name}</b>（<span>{zhId(activeDetail.assetBizId)}</span>）。
+                {t('assets.deleteAsset.before')}{typeLabel(selected.assetType)}{' '}
+                <b>{activeDetail.name}</b>{t('assets.deleteAsset.afterName')}<span>{idText(activeDetail.assetBizId)}</span>{t('assets.deleteAsset.end')}
               </p>
               <p>
-                删除为逻辑删除：资产从列表隐藏；图片文件、版本记录与历史任务全部保留，
-                不会静默删除关联图片或历史任务数据。
+                {t('assets.deleteAsset.body')}
               </p>
-              <p className="muted">删除前会检查镜头引用、媒体版本与历史任务；有引用时不会删除。</p>
+              <p className="muted">{t('assets.deleteAsset.checkNote')}</p>
               {deleteRefs && deleteRefs.reason === 'referenced' && (
                 <>
                   <p className="asset-warn">
-                    还不能删除：{deleteRefs.message}
+                    {t('assets.deleteAsset.cannotDelete', { message: deleteRefs.message })}
                   </p>
                   <ul className="asset-delete-refs">
                     {deleteRefs.refs.map((r) => (
                       <li key={r.kind}>
-                        {r.label}：<b>{r.count}</b>
+                        {deleteRefLabel(r.kind, r.label)}{t('assets.colon')}<b>{r.count}</b>
                       </li>
                     ))}
                   </ul>
-                  <p className="asset-warn">请先在分镜 / 任务里解除引用，再回来删除。</p>
+                  <p className="asset-warn">{t('assets.deleteAsset.releaseHint')}</p>
                 </>
               )}
             </div>
             <footer className="asset-dialog-foot">
               <button className="ghost" onClick={() => setDialog(null)} disabled={working}>
-                取消
+                {t('common.cancel')}
               </button>
               <button className="danger" onClick={() => void doDeleteAsset()} disabled={working}>
-                {busy === 'deleteAsset' ? '检查并删除中…' : deleteRefs ? '重新检查' : '确认删除'}
+                {busy === 'deleteAsset'
+                  ? t('assets.deleteAsset.checking')
+                  : deleteRefs ? t('assets.deleteAsset.recheck') : t('assets.deleteAsset.confirm')}
               </button>
             </footer>
           </div>
@@ -4831,28 +5074,28 @@ export default function AssetPanel({
       )}
 
             {dialog?.kind === 'batch' && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="批量采用">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assets.adoptDialog.ariaLabel')}>
           <div className="asset-dialog asset-confirm-dialog">
             <header className="asset-dialog-head">
-              <h2>批量采用</h2>
+              <h2>{t('assets.adoptDialog.title')}</h2>
             </header>
             <div className="asset-dialog-body">
-              <p>即将采用 {dialog.ids.length} 张图片，是否继续？</p>
-              <p className="muted">批量只改变采用状态，不自动设置默认图片。</p>
+              <p>{t('assets.adoptDialog.body', { count: dialog.ids.length })}</p>
+              <p className="muted">{t('assets.adoptDialog.note')}</p>
               {batchBlockedCount > 0 && (
                 <p className="asset-warn">
-                  其中 {batchBlockedCount} 张图片文件无法读取，将自动跳过；请先恢复文件或重新导入。
+                  {t('assets.adoptDialog.blocked', { count: batchBlockedCount })}
                 </p>
               )}
             </div>
             <footer className="asset-dialog-foot">
-              <button className="ghost" onClick={() => setDialog(null)} disabled={working}>取消</button>
+              <button className="ghost" onClick={() => setDialog(null)} disabled={working}>{t('common.cancel')}</button>
               <button
                 className="primary"
                 onClick={() => void runAdopt(dialog.ids)}
                 disabled={working}
               >
-                {busy === 'adopt' ? '采用中…' : '确认采用'}
+                {busy === 'adopt' ? t('assets.adoptDialog.adopting') : t('assets.adoptDialog.confirm')}
               </button>
             </footer>
           </div>
@@ -4860,34 +5103,34 @@ export default function AssetPanel({
       )}
       {dialog?.kind === 'editInfo' && (
         <Dialog
-          title="局部优化记录"
-          ariaLabel="局部优化记录"
+          title={t('assets.editInfo.title')}
+          ariaLabel={t('assets.editInfo.title')}
           maskClosable
           onClose={() => setDialog(null)}
-          footer={<Button variant="ghost" onClick={() => setDialog(null)}>关闭</Button>}
+          footer={<Button variant="ghost" onClick={() => setDialog(null)}>{t('common.close')}</Button>}
         >
           <dl className="asset-kv">
-            <dt>基础版本</dt><dd className="mono">{dialog.row.baseVersionBizId || '—'}</dd>
-            <dt>基础文件哈希</dt><dd className="mono asset-break">{dialog.row.baseFileSha256 || '—'}</dd>
-            <dt>修改区域</dt>
+            <dt>{t('assets.editInfo.baseVersion')}</dt><dd className="mono">{dialog.row.baseVersionBizId || '—'}</dd>
+            <dt>{t('assets.editInfo.baseFileHash')}</dt><dd className="mono asset-break">{dialog.row.baseFileSha256 || '—'}</dd>
+            <dt>{t('assets.editInfo.region')}</dt>
             <dd className="mono">
               x {dialog.row.region.x} · y {dialog.row.region.y} · w {dialog.row.region.w} · h {dialog.row.region.h}
             </dd>
-            <dt>修改要求</dt><dd className="asset-break">{dialog.row.requirement || '—'}</dd>
-            <dt>遮罩哈希</dt><dd className="mono asset-break">{dialog.row.maskHash || '—'}</dd>
-            <dt>模型</dt>
+            <dt>{t('assets.editInfo.requirement')}</dt><dd className="asset-break">{dialog.row.requirement || '—'}</dd>
+            <dt>{t('assets.editInfo.maskHash')}</dt><dd className="mono asset-break">{dialog.row.maskHash || '—'}</dd>
+            <dt>{t('assets.editInfo.model')}</dt>
             <dd className="mono">{dialog.row.providerId} / {dialog.row.modelId}{dialog.row.size ? ` · ${dialog.row.size}` : ''}</dd>
-            <dt>任务</dt>
-                  <dd>{zhId(dialog.row.jobBizId)} · {dialog.row.status}</dd>
-            <dt>结果</dt>
+            <dt>{t('assets.editInfo.job')}</dt>
+                  <dd>{idText(dialog.row.jobBizId)} · {dialog.row.status}</dd>
+            <dt>{t('assets.editInfo.result')}</dt>
             <dd className="mono">
               {dialog.row.result
                 ? `${dialog.row.result.resultBizId} · ${dialog.row.result.fileStatus}`
-                : '没有结果'}
+                : t('assets.editInfo.noResult')}
             </dd>
-            <dt>新候选</dt>
-            <dd className="mono">{dialog.row.result?.savedVersionBizId ?? '尚未保存为候选'}</dd>
-            {dialog.row.errorMessage && <><dt>失败原因</dt><dd className="asset-warn">{dialog.row.errorMessage}</dd></>}
+            <dt>{t('assets.editInfo.newCandidate')}</dt>
+            <dd className="mono">{dialog.row.result?.savedVersionBizId ?? t('assets.editInfo.notSaved')}</dd>
+            {dialog.row.errorMessage && <><dt>{t('assets.editInfo.failureReason')}</dt><dd className="asset-warn">{dialog.row.errorMessage}</dd></>}
           </dl>
         </Dialog>
       )}
@@ -4900,7 +5143,7 @@ export default function AssetPanel({
           baseVersion={dialog.version}
           onClose={() => setDialog(null)}
           onSaved={(versionBizId) => {
-            setNotice(`已生成新候选 ${versionBizId}（未自动采用；原图与历史版本保留）`)
+            setNotice(t('assets.notices.newCandidateFromEdit', { id: versionBizId }))
             if (selected) void loadDetail(selected)
           }}
         />
@@ -4912,12 +5155,12 @@ export default function AssetPanel({
             onClose={() => setGenCtx(null)}
             onSubmitted={({ count }) => {
               setGenCtx(null)
-              setNotice(`已提交 ${count} 个图片生成任务，完成后会出现在待保存结果中`)
+              setNotice(t('assets.notices.generationSubmitted', { count }))
             }}
             onSettled={(message) => {
               if (message) {
                 setNotice(null)
-                setError(`提交生成失败：${message}`)
+                setError(t('assets.notices.generationSubmitFailed', { message }))
               } else {
                 void refresh()
               }
@@ -4940,6 +5183,7 @@ function BatchReferenceThumb({
   relPath: string
   fileName: string
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const { root } = useProject()
   const thumb = useMediaThumb(relPath, 320)
   const original = useImageOriginal(root, relPath)
@@ -4953,20 +5197,20 @@ function BatchReferenceThumb({
       <button
         type="button"
         className="asset-batch-ref-thumb"
-        title={`查看原图：${fileName}`}
-        aria-label={`查看原图：${fileName}`}
+        title={t('assets.original.viewTitle', { name: fileName })}
+        aria-label={t('assets.original.viewTitle', { name: fileName })}
         onClick={openOriginal}
       >
         {thumb.src
           ? <img src={thumb.src} alt={fileName} />
           : thumb.failed
-            ? <span className="asset-thumb-fail">无图</span>
+            ? <span className="asset-thumb-fail">{t('assets.original.noImage')}</span>
             : <span className="asset-thumb-ph">…</span>}
       </button>
       {open && (
         <Dialog
           title={fileName}
-          ariaLabel={`查看原图：${fileName}`}
+          ariaLabel={t('assets.original.viewTitle', { name: fileName })}
           maskClosable
           onClose={() => setOpen(false)}
           size="complex"
@@ -4974,13 +5218,13 @@ function BatchReferenceThumb({
         >
           <div className="asset-batch-ref-original">
             {original.error ? (
-              <p className="asset-original-error" role="alert">原图加载失败：{original.error}</p>
+              <p className="asset-original-error" role="alert">{t('assets.original.loadFailed', { error: original.error })}</p>
             ) : null}
             {original.src
               ? <img src={original.src} alt={fileName} />
               : thumb.src
                 ? <img src={thumb.src} alt={fileName} />
-                : <span className="asset-thumb-ph">正在读取原图…</span>}
+                : <span className="asset-thumb-ph">{t('assets.original.loading')}</span>}
           </div>
           <div className="row-actions" style={{ padding: 10 }}>
             <Button
@@ -4988,7 +5232,11 @@ function BatchReferenceThumb({
               loading={original.loading}
               onClick={() => original.load()}
             >
-              {original.src ? '原图已加载' : original.error ? '重试查看原图' : '查看原图'}
+              {original.src
+                ? t('assets.original.loaded')
+                : original.error
+                  ? t('assets.original.retry')
+                  : t('assets.original.view')}
             </Button>
           </div>
         </Dialog>
@@ -5009,6 +5257,7 @@ function BatchLibraryRow({
   disabled: boolean
   onPick: () => void
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const thumb = useMediaThumb(row.relPath, 320)
   return (
     <button
@@ -5020,14 +5269,14 @@ function BatchLibraryRow({
       <span className="asset-batch-lib-thumb">
         {thumb.src
           ? <img src={thumb.src} alt={row.fileName} />
-          : <span className="asset-thumb-ph">无预览</span>}
+          : <span className="asset-thumb-ph">{t('assets.image.noPreview')}</span>}
       </span>
       <span className="asset-batch-lib-main">
         <span>{row.displayName || row.fileName}</span>
-                        <span className="muted">{zhId(row.bizId)}</span>
+                        <span className="muted">{idText(row.bizId)}</span>
       </span>
       <span className="muted">{row.mediaType} · {row.status}</span>
-      <span className="chip">{selected ? '已加入' : '加入'}</span>
+      <span className="chip">{selected ? t('assets.libraryDialog.added') : t('assets.libraryDialog.add')}</span>
     </button>
   )
 }
@@ -5086,6 +5335,7 @@ function useMediaThumb(
   onClose: () => void
   onCompare?: (item: AssetPreviewItem) => void
 }): React.JSX.Element | null {
+  const { t } = useTranslation()
   const item = items[index]
   const [zoom, setZoom] = useState<number | 'fit'>('fit')
   const stageRef = useRef<HTMLDivElement>(null)
@@ -5119,13 +5369,13 @@ function useMediaThumb(
     <Dialog
       title={(
         <span>
-          图片预览
-          <span className="asset-preview-index">第 {index + 1} / {items.length} 张</span>
-          {item.isDefault && <span className="chip chip-accent">当前默认</span>}
-          {item.kind === 'pending' && <span className="chip c-pending">未保存</span>}
+          {t('assets.preview.title')}
+          <span className="asset-preview-index">{t('assets.preview.index', { index: index + 1, total: items.length })}</span>
+          {item.isDefault && <span className="chip chip-accent">{t('assets.image.currentDefault')}</span>}
+          {item.kind === 'pending' && <span className="chip c-pending">{t('assets.image.unsaved')}</span>}
         </span>
       )}
-      ariaLabel={`图片大图预览：第 ${index + 1} 张，共 ${items.length} 张`}
+      ariaLabel={t('assets.preview.ariaLabel', { index: index + 1, total: items.length })}
       maskClosable
       onClose={onClose}
       style={{ width: 900, height: 700, maxHeight: '88vh' }}
@@ -5137,64 +5387,66 @@ function useMediaThumb(
             <Button
               variant="ghost"
               disabled={!hasMultiple}
-              title="上一张（←，首尾循环）"
+              title={t('assets.preview.prevTitle')}
               onClick={() => onIndexChange(stepPreviewIndex(index, items.length, -1))}
             >
-              上一张
+              {t('assets.preview.prev')}
             </Button>
             <Button
               variant="ghost"
               disabled={!hasMultiple}
-              title="下一张（→，首尾循环）"
+              title={t('assets.preview.nextTitle')}
               onClick={() => onIndexChange(stepPreviewIndex(index, items.length, 1))}
             >
-              下一张
+              {t('assets.preview.next')}
             </Button>
             {onCompare && (
               <Button
                 variant="ghost"
                 disabled={!hasMultiple}
-                title={hasMultiple ? '把当前图片加入对比选择（最多 2 张）' : '至少需要 2 张可预览图片才能对比'}
+                title={hasMultiple
+                  ? t('assets.preview.compareTitle')
+                  : t('assets.compare.needTwoTitle', { count: COMPARE_LIMIT })}
                 onClick={() => onCompare(item)}
               >
-                对比
+                {t('assets.preview.compare')}
               </Button>
             )}
           </div>
           <div className="row-actions">
-            <Button variant="ghost" onClick={() => setZoom('fit')}>适应窗口</Button>
+            <Button variant="ghost" onClick={() => setZoom('fit')}>{t('assets.preview.fit')}</Button>
             <Button
               variant="ghost"
               disabled={original.loading}
-              title="从主进程读取原始图片（不走列表缩略图；单张最大 30MB）"
+              title={t('assets.preview.originalTitle')}
               onClick={() => {
                 original.load()
                 setZoom(1)
               }}
             >
               {original.loading
-                ? '正在加载原图…'
+                ? t('assets.original.loading')
                 : original.error
-                  ? '重试查看原图'
+                  ? t('assets.original.retry')
                   : original.src
-                    ? '原图已加载'
-                    : '查看原图'}
+                    ? t('assets.original.loaded')
+                    : t('assets.original.view')}
             </Button>
-            <Button variant="ghost" onClick={() => setZoom((z) => (z === 'fit' ? 1 : Math.min(4, z * 1.25)))}>放大</Button>
-            <Button variant="ghost" onClick={() => setZoom((z) => (z === 'fit' ? 0.8 : Math.max(0.2, z / 1.25)))}>缩小</Button>
+            <Button variant="ghost" onClick={() => setZoom((z) => (z === 'fit' ? 1 : Math.min(4, z * 1.25)))}>{t('assets.preview.zoomIn')}</Button>
+            <Button variant="ghost" onClick={() => setZoom((z) => (z === 'fit' ? 0.8 : Math.max(0.2, z / 1.25)))}>{t('assets.preview.zoomOut')}</Button>
           </div>
           <div className="asset-preview-info">
             <div className="asset-preview-file" title={item.fileName}>{item.fileName}</div>
             <div className="asset-preview-meta">
-              <span className="chip">{item.versionText}</span>
-              <span>{item.sourceText}</span>
-              {original.src && <span className="chip chip-accent">原图</span>}
-                          {item.jobBizId && <span title={item.jobBizId}>{zhId(item.jobBizId)}</span>}
+              <span className="chip">{previewVersionText(item)}</span>
+              <span>{previewSourceText(item)}</span>
+              {original.src && <span className="chip chip-accent">{t('assets.preview.original')}</span>}
+                          {item.jobBizId && <span title={item.jobBizId}>{idText(item.jobBizId)}</span>}
               <span className="muted">{fmtTime(item.createdAt)}</span>
             </div>
             {item.kind === 'pending' && (
               <div className="asset-warn" role="note">
-                未保存，保存后才能采用；保存后才会进入版本列表。
+                {t('assets.preview.unsavedNote')}
               </div>
             )}
           </div>
@@ -5246,11 +5498,11 @@ function useMediaThumb(
             />
           )
           : failed
-            ? <span className="asset-thumb-fail">图片文件无法读取</span>
-            : <span className="asset-thumb-ph">加载中…</span>}
+            ? <span className="asset-thumb-fail">{t('assets.image.unreadableLong')}</span>
+            : <span className="asset-thumb-ph">{t('assets.image.loading')}</span>}
         {original.error && (
           <div className="asset-original-error" role="alert">
-            原图加载失败：{original.error}
+            {t('assets.original.loadFailed', { error: original.error })}
           </div>
         )}
       </div>
@@ -5260,6 +5512,7 @@ function useMediaThumb(
 
   /** 对比里的一侧：复用 media.thumb 取大图；只展示，不提供采用 / 默认操作 */
   function ComparePane({ item }: { item: AssetPreviewItem }): React.JSX.Element {
+    const { t } = useTranslation()
     const { root } = useProject()
     const { src, failed } = useMediaThumb(item.relPath, 1400)
     const original = useImageOriginal(root, item.relPath ?? '')
@@ -5370,21 +5623,23 @@ function useMediaThumb(
       })
     }
 
-    const zoomLabel = zoom === 'fit' ? '适应' : `${Math.round(zoom * 100)}%`
+    const zoomLabel = zoom === 'fit' ? t('assets.compare.zoomFit') : `${Math.round(zoom * 100)}%`
     const promptEmpty = promptState.status === 'ready'
       ? ''
       : promptState.status === 'loading'
-        ? '正在读取提示词…'
+        ? t('assets.compare.promptLoading')
         : promptState.status === 'error'
-          ? '提示词读取失败'
-          : item.sourceText === '导入' ? '导入图片，没有生成提示词' : '未记录生成提示词'
+          ? t('assets.compare.promptFailed')
+          : item.sourceText === '导入'
+            ? t('assets.compare.promptImported')
+            : t('assets.compare.promptMissing')
 
     return (
       <figure className="asset-compare-cell">
         <div
           className={`asset-compare-stage${zoom === 'fit' ? '' : ' zoomed'}`}
           ref={stageRef}
-          title="滚轮缩放；放大后可按住左键拖动平移"
+          title={t('assets.compare.stageTitle')}
           onPointerDown={(e) => {
             if (zoom === 'fit' || e.button !== 0) return
             const stage = stageRef.current
@@ -5423,16 +5678,16 @@ function useMediaThumb(
               />
             )
             : failed
-              ? <span className="asset-thumb-fail">图片文件无法读取</span>
-              : <span className="asset-thumb-ph">加载中…</span>}
+              ? <span className="asset-thumb-fail">{t('assets.image.unreadableLong')}</span>
+              : <span className="asset-thumb-ph">{t('assets.image.loading')}</span>}
         </div>
-        {original.error && <div className="asset-original-error" role="alert">原图加载失败：{original.error}</div>}
+        {original.error && <div className="asset-original-error" role="alert">{t('assets.original.loadFailed', { error: original.error })}</div>}
       <figcaption className="asset-compare-meta">
         <span className="asset-compare-name" title={item.fileName}>{item.fileName}</span>
-        <span className="chip">{item.versionText}</span>
-        <span>{item.sourceText}</span>
-        {item.isDefault && <span className="chip chip-accent">当前默认</span>}
-        {item.kind === 'pending' && <span className="chip c-pending">未保存</span>}
+        <span className="chip">{previewVersionText(item)}</span>
+        <span>{previewSourceText(item)}</span>
+        {item.isDefault && <span className="chip chip-accent">{t('assets.image.currentDefault')}</span>}
+        {item.kind === 'pending' && <span className="chip c-pending">{t('assets.image.unsaved')}</span>}
         <span className="muted">{fmtTime(item.createdAt)}</span>
         <Button
           size="sm"
@@ -5441,44 +5696,48 @@ function useMediaThumb(
           disabled={!item.relPath}
           onClick={() => original.load()}
         >
-            {original.src ? '原图' : original.loading ? '加载中…' : '查看原图'}
+            {original.src
+              ? t('assets.compare.originalLoaded')
+              : original.loading
+                ? t('assets.image.loading')
+                : t('assets.original.view')}
           </Button>
         </figcaption>
         <div className="asset-compare-zoom">
-          <span className="muted asset-compare-zoom-hint">滚轮缩放 · 放大后拖动平移</span>
+          <span className="muted asset-compare-zoom-hint">{t('assets.compare.zoomHint')}</span>
           <div className="row-actions">
             <Button
               size="sm"
               variant="ghost"
               disabled={zoom === 'fit'}
-              title="恢复为完整显示，不裁剪"
+              title={t('assets.compare.fitTitle')}
               onClick={() => setZoom('fit')}
             >
-              适应窗口
+              {t('assets.preview.fit')}
             </Button>
             <Button
               size="sm"
               variant="ghost"
               disabled={zoom !== 'fit' && zoom <= 0.2}
-              title="缩小（也可以滚轮向下）"
+              title={t('assets.compare.zoomOutTitle')}
               onClick={() => zoomBy(1 / 1.25)}
             >
-              缩小
+              {t('assets.preview.zoomOut')}
             </Button>
             <span className="asset-compare-zoom-value" aria-live="polite">{zoomLabel}</span>
             <Button
               size="sm"
               variant="ghost"
               disabled={zoom !== 'fit' && zoom >= 4}
-              title="放大（也可以滚轮向上）"
+              title={t('assets.compare.zoomInTitle')}
               onClick={() => zoomBy(1.25)}
             >
-              放大
+              {t('assets.preview.zoomIn')}
             </Button>
           </div>
         </div>
         <div className="asset-compare-prompt">
-          <span className="asset-compare-prompt-label">生成提示词（实际发送）</span>
+          <span className="asset-compare-prompt-label">{t('assets.compare.promptLabel')}</span>
           {promptState.status === 'ready'
             ? <pre className="asset-compare-prompt-text">{promptState.text}</pre>
             : <span className="asset-compare-prompt-empty muted">{promptEmpty}</span>}
@@ -5498,10 +5757,11 @@ function useMediaThumb(
   items: AssetPreviewItem[]
   onClose: () => void
 }): React.JSX.Element {
+  const { t } = useTranslation()
   return (
     <Dialog
-      title="图片对比"
-      ariaLabel="图片对比"
+      title={t('assets.compare.dialogTitle')}
+      ariaLabel={t('assets.compare.dialogTitle')}
       maskClosable
       onClose={onClose}
       style={{ width: 'min(1180px, 94vw)', maxWidth: '94vw', height: '82vh', maxHeight: '88vh' }}
@@ -5509,8 +5769,8 @@ function useMediaThumb(
       footerStyle={{ padding: '8px 16px' }}
       footer={(
         <div className="asset-compare-foot">
-          <span className="muted">左右并排对比；待保存结果只能查看，不能采用或设为默认。</span>
-          <Button variant="ghost" onClick={onClose}>退出对比</Button>
+          <span className="muted">{t('assets.compare.dialogNote')}</span>
+          <Button variant="ghost" onClick={onClose}>{t('assets.compare.exit')}</Button>
         </div>
       )}
     >

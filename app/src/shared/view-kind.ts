@@ -72,9 +72,32 @@ const ALL_OPTIONS: readonly ViewKindOption[] = [
 
 const LABEL_BY_KIND = new Map<string, string>(ALL_OPTIONS.map((v) => [v.kind, v.label]))
 
+/** 英文展示名：与中文注册表一一对应（只影响提示词 / 展示，不改变 view_kind 取值）。 */
+const EN_VIEW_LABELS: Readonly<Record<string, string>> = {
+  portrait: 'Character portrait',
+  turnaround: 'Turnaround',
+  closeup: 'Face close-up',
+  empty: 'Empty scene',
+  angle_1: 'Camera 1',
+  angle_2: 'Camera 2',
+  angle_3: 'Camera 3',
+  angle_4: 'Camera 4',
+  angle_5: 'Camera 5',
+  angle_6: 'Camera 6',
+  angle_7: 'Camera 7',
+  angle_8: 'Camera 8',
+  angle_9: 'Camera 9',
+  hero: 'Product close-up',
+  detail: 'Detail close-up',
+}
+
 /** `view_kind` → 中文名；空串给该类资产的默认视图名；未知值原样返回（不伪造） */
-export function viewKindLabel(viewKind: string, assetType: AnchorKind): string {
+export function viewKindLabel(viewKind: string, assetType: AnchorKind, language: string = 'zh-CN'): string {
   const raw = String(viewKind ?? '').trim()
+  if (language === 'en-US') {
+    const key = raw || defaultViewKind(assetType)
+    return EN_VIEW_LABELS[key] ?? key
+  }
   if (!raw) return LABEL_BY_KIND.get(defaultViewKind(assetType)) ?? defaultViewKind(assetType)
   return LABEL_BY_KIND.get(raw) ?? raw
 }
@@ -134,7 +157,8 @@ export function filterByViewKind<T extends { viewKind?: string | null }>(
  * 默认视图名只在「默认（定妆照）」这类选择项里用 `viewKindLabel('')`；
  * 展示一条实际版本属于哪个视图时用这个，避免旧数据（`view_kind=''`）被误读成定妆照。
  */
-export function viewKindTagLabel(viewKind: string, assetType: AnchorKind): string {
+export function viewKindTagLabel(viewKind: string, assetType: AnchorKind, language: string = 'zh-CN'): string {
   const raw = String(viewKind ?? '').trim()
-  return raw ? viewKindLabel(raw, assetType) : '未标注'
+  if (!raw) return language === 'en-US' ? 'Unlabeled' : '未标注'
+  return viewKindLabel(raw, assetType, language)
 }

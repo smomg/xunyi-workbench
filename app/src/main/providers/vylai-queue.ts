@@ -47,6 +47,7 @@ import {
   type ValidationResult,
 } from './types.ts'
 import { DEFAULT_TIMEOUT_MS, type AuthType } from './config.ts'
+import mainI18n from '../i18n.ts'
 
 export const VYLAI_PROTOCOL = 'vylai-queue'
 
@@ -128,7 +129,10 @@ function templateSpecOf(modelId: string): VylaiTemplateSpec | null {
 
 /** 未知模板的统一拒绝文案（提交 / 能力清单共用口径） */
 function unknownTemplateMessage(modelId: string): string {
-  return `未知模板 ${modelId}：Vylai 只登记 ${Object.keys(KNOWN_TEMPLATES).join(' / ')} 的能力；未知模板，需先在设置验证能力`
+  return mainI18n.t('mainProviders.vylai.unknownTemplate', {
+    modelId,
+    templates: Object.keys(KNOWN_TEMPLATES).join(' / '),
+  })
 }
 
 function joinUrl(base: string, path: string): string {
@@ -190,11 +194,13 @@ function messageOfBody(parsed: unknown, text: string): string {
 /** 按 HTTP 状态映射统一错误（9.6）；400/422 归为 provider_error（任务书口径） */
 function vylaiHttpError(status: number, text: string): ProviderError {
   const providerMessage = providerMessageOf(text) || null
-  const suffix = providerMessage ? `：${providerMessage}` : ''
+  const suffix = providerMessage
+    ? mainI18n.t('mainProviders.format.colonDetail', { detail: providerMessage })
+    : ''
 
   if (status === 401 || status === 403) {
     return new ProviderError({
-      message: `Vylai 拒绝认证（HTTP ${status}，X-Auth-Token 无效或已过期）${suffix}`,
+      message: mainI18n.t('mainProviders.vylai.httpAuthRejected', { status, suffix }),
       errorCode: 'auth',
       errorType: 'auth',
       retryable: false,
@@ -204,7 +210,7 @@ function vylaiHttpError(status: number, text: string): ProviderError {
   }
   if (status === 429) {
     return new ProviderError({
-      message: `Vylai 限流（HTTP 429）${suffix}`,
+      message: mainI18n.t('mainProviders.vylai.httpRateLimited', { suffix }),
       errorCode: 'rate_limit',
       errorType: 'rate_limit',
       retryable: true,
@@ -214,7 +220,7 @@ function vylaiHttpError(status: number, text: string): ProviderError {
   }
   if (status >= 500) {
     return new ProviderError({
-      message: `Vylai 内部错误（HTTP ${status}）${suffix}`,
+      message: mainI18n.t('mainProviders.vylai.httpInternal', { status, suffix }),
       errorCode: 'provider_error',
       errorType: 'provider_error',
       retryable: true,
@@ -224,7 +230,7 @@ function vylaiHttpError(status: number, text: string): ProviderError {
   }
   if (status === 400 || status === 422) {
     return new ProviderError({
-      message: `Vylai 拒绝了请求（HTTP ${status}）${suffix}`,
+      message: mainI18n.t('mainProviders.vylai.httpRejected', { status, suffix }),
       errorCode: 'bad_request',
       errorType: 'provider_error',
       retryable: false,
@@ -233,7 +239,7 @@ function vylaiHttpError(status: number, text: string): ProviderError {
     })
   }
   return new ProviderError({
-    message: `Vylai 返回 HTTP ${status}${suffix}`,
+    message: mainI18n.t('mainProviders.vylai.httpStatus', { status, suffix }),
     errorCode: 'http_error',
     errorType: 'provider_error',
     retryable: false,
@@ -400,9 +406,9 @@ export class VylaiQueueAdapter implements ProviderAdapter {
 
   constructor(options: VylaiQueueAdapterOptions) {
     const baseUrl = String(options.baseUrl ?? '').trim()
-    if (!baseUrl) throw new Error('Vylai 服务商地址（baseUrl）不能为空')
+    if (!baseUrl) throw new Error(mainI18n.t('mainProviders.vylai.baseUrlEmpty'))
     this.providerId = String(options.providerId ?? '').trim()
-    if (!this.providerId) throw new Error('Vylai 适配器缺少 providerId')
+    if (!this.providerId) throw new Error(mainI18n.t('mainProviders.vylai.missingProviderId'))
     this.baseUrl = baseUrl
     this.modelIds = [...new Set(
       (options.models ?? []).map((m) => String(m ?? '').trim()).filter((m) => m.length > 0),
@@ -419,7 +425,7 @@ export class VylaiQueueAdapter implements ProviderAdapter {
     const models = this.modelIds.length > 0 ? this.modelIds.join(' / ') : VYLAI_T2I_TEMPLATE
     return {
       providerId: this.providerId,
-      name: `Vylai 图片队列（${models}）`,
+      name: mainI18n.t('mainProviders.vylai.nameWithModels', { models }),
       protocol: VYLAI_PROTOCOL,
       taskCapability: {
         asyncJob: true,
@@ -473,14 +479,17 @@ export class VylaiQueueAdapter implements ProviderAdapter {
       return {
         ok: false,
         code: 'unsupported',
-        message: `VylaiQueueAdapter 只接 provider=${this.providerId}，收到 ${req.providerId}`,
+        message: mainI18n.t('mainProviders.vylai.providerMismatch', {
+          providerId: this.providerId,
+          received: req.providerId,
+        }),
       }
     }
     if (req.kind !== 'image') {
       return {
         ok: false,
         code: 'unsupported',
-        message: `Vylai 图片队列只接图片任务，接不了 ${req.kind}`,
+        message: mainI18n.t('mainProviders.vylai.kindMismatch', { kind: req.kind }),
       }
     }
     // E-10：未知模板的能力未知，不允许「看起来能跑」就提交 —— 明确拒绝
@@ -494,14 +503,23 @@ export class VylaiQueueAdapter implements ProviderAdapter {
       return {
         ok: false,
         code: 'unsupported',
-        message: `服务商 ${this.providerId} 没有登记模型 ${req.modelId}（已登记：${caps.map((c) => c.modelId).join('/') || '无'}）`,
+        message: mainI18n.t('mainProviders.vylai.modelNotRegistered', {
+          providerId: this.providerId,
+          modelId: req.modelId,
+          registered: caps.map((c) => c.modelId).join('/')
+            || mainI18n.t('mainProviders.fallback.none'),
+        }),
       }
     }
 
     const r = req.request
     const prompt = typeof r.prompt === 'string' ? r.prompt.trim() : ''
     if (!prompt) {
-      return { ok: false, code: 'missingPrompt', message: 'Vylai 图片队列需要非空 prompt' }
+      return {
+        ok: false,
+        code: 'missingPrompt',
+        message: mainI18n.t('mainProviders.vylai.promptRequired'),
+      }
     }
 
     // 协议一次只出一张
@@ -512,7 +530,10 @@ export class VylaiQueueAdapter implements ProviderAdapter {
         return {
           ok: false,
           code: 'badCount',
-          message: `Vylai 模板 ${req.modelId} 一次只能出 1 张（收到 n=${String(n)}）`,
+          message: mainI18n.t('mainProviders.vylai.badCount', {
+            modelId: req.modelId,
+            n: String(n),
+          }),
         }
       }
     }
@@ -525,7 +546,10 @@ export class VylaiQueueAdapter implements ProviderAdapter {
         return {
           ok: false,
           code: 'unsupported',
-          message: `分辨率 ${String(resolution)} 不合法（Vylai 只支持 ${VYLAI_RESOLUTIONS.join(' / ')}）`,
+          message: mainI18n.t('mainProviders.vylai.badResolution', {
+            resolution: String(resolution),
+            supported: VYLAI_RESOLUTIONS.join(' / '),
+          }),
         }
       }
     }
@@ -536,7 +560,10 @@ export class VylaiQueueAdapter implements ProviderAdapter {
         return {
           ok: false,
           code: 'unsupported',
-          message: `画幅 ${String(aspect)} 不合法（Vylai 只支持 ${VYLAI_ASPECT_RATIOS.join(' / ')}）`,
+          message: mainI18n.t('mainProviders.vylai.badAspect', {
+            aspect: String(aspect),
+            supported: VYLAI_ASPECT_RATIOS.join(' / '),
+          }),
         }
       }
     }
@@ -548,14 +575,14 @@ export class VylaiQueueAdapter implements ProviderAdapter {
       return {
         ok: false,
         code: 'unsupported',
-        message: 'Vylai 队列协议不支持局部优化（inpaint / 遮罩）；请改用文生图或图生图模板',
+        message: mainI18n.t('mainProviders.vylai.inpaintUnsupported'),
       }
     }
     if (r.image || r.initImage || r.sourceImage) {
       return {
         ok: false,
         code: 'unsupported',
-        message: 'Vylai 图生图请把参考图放进 referenceImages（data URL 或 http(s) URL）',
+        message: mainI18n.t('mainProviders.vylai.referenceImagesRequired'),
       }
     }
 
@@ -566,7 +593,9 @@ export class VylaiQueueAdapter implements ProviderAdapter {
       return {
         ok: false,
         code: 'badReference',
-        message: `参考图 ${badIndex + 1} 不是 data URL 或 http(s) URL；Vylai 只接受这两种`,
+        message: mainI18n.t('mainProviders.vylai.badReferenceUrl', {
+          index: badIndex + 1,
+        }),
       }
     }
 
@@ -575,14 +604,19 @@ export class VylaiQueueAdapter implements ProviderAdapter {
         return {
           ok: false,
           code: 'missingReference',
-          message: `图生图模板 ${req.modelId} 需要至少 1 张参考图（referenceImages）`,
+          message: mainI18n.t('mainProviders.vylai.missingReference', {
+            modelId: req.modelId,
+          }),
         }
       }
     } else if (refUrls.length > 0) {
       return {
         ok: false,
         code: 'unsupported',
-        message: `文生图模板 ${req.modelId} 不接受参考图；要带参考图请改用 ${VYLAI_I2I_TEMPLATE}`,
+        message: mainI18n.t('mainProviders.vylai.t2iNoReference', {
+          modelId: req.modelId,
+          template: VYLAI_I2I_TEMPLATE,
+        }),
       }
     }
 
@@ -634,8 +668,8 @@ export class VylaiQueueAdapter implements ProviderAdapter {
         accepted: 'unknown',
         providerJobId: null,
         note: timeout
-          ? `提交超时（${this.timeoutMs}ms），无法确认 Vylai 是否受理`
-          : `网络异常，无法确认 Vylai 是否受理：${errorMessageOf(e)}`,
+          ? mainI18n.t('mainProviders.vylai.submitTimeout', { ms: this.timeoutMs })
+          : mainI18n.t('mainProviders.vylai.submitNetwork', { error: errorMessageOf(e) }),
       }
     }
 
@@ -649,15 +683,23 @@ export class VylaiQueueAdapter implements ProviderAdapter {
       return {
         accepted: 'unknown',
         providerJobId: null,
-        note: `Vylai 返回 2xx 但不是 JSON，无法确认是否受理：${text.slice(0, 200)}`,
+        note: mainI18n.t('mainProviders.vylai.submitInvalidJson', {
+          text: text.slice(0, 200),
+        }),
       }
     }
 
     const code = Number(asRecord(parsed)?.code)
     if (!Number.isFinite(code) || code !== 200) {
       const detail = messageOfBody(parsed, text)
+      const codeText = Number.isFinite(code)
+        ? code
+        : mainI18n.t('mainProviders.fallback.unknown')
+      const suffix = detail
+        ? mainI18n.t('mainProviders.format.colonDetail', { detail })
+        : ''
       throw new ProviderError({
-        message: `Vylai 拒绝创建任务（code=${Number.isFinite(code) ? code : '未知'}）${detail ? `：${detail}` : ''}`,
+        message: mainI18n.t('mainProviders.vylai.rejectCreate', { code: codeText, suffix }),
         errorCode: 'provider_error',
         errorType: 'provider_error',
         retryable: false,
@@ -671,7 +713,7 @@ export class VylaiQueueAdapter implements ProviderAdapter {
     const promptId = typeof data.prompt_id === 'string' ? data.prompt_id.trim() : ''
     if (!promptId) {
       throw new ProviderError({
-        message: 'Vylai 返回 code=200，但 data 里没有 prompt_id',
+        message: mainI18n.t('mainProviders.vylai.missingPromptId'),
         errorCode: 'empty_result',
         errorType: 'provider_error',
         httpStatus: res.status,
@@ -681,7 +723,10 @@ export class VylaiQueueAdapter implements ProviderAdapter {
     return {
       accepted: 'accepted',
       providerJobId: promptId,
-      note: `Vylai 已受理（task_id=${taskId || '未返回'}，prompt_id=${promptId}）`,
+      note: mainI18n.t('mainProviders.vylai.accepted', {
+        taskId: taskId || mainI18n.t('mainProviders.fallback.notReturned'),
+        promptId,
+      }),
       raw: { task_id: taskId, prompt_id: promptId },
     }
   }
@@ -690,7 +735,7 @@ export class VylaiQueueAdapter implements ProviderAdapter {
     const id = String(providerJobId ?? '').trim()
     if (!id) {
       throw new ProviderError({
-        message: 'Vylai 查询需要 prompt_id',
+        message: mainI18n.t('mainProviders.vylai.queryNeedsId'),
         errorCode: 'bad_request',
         errorType: 'provider_error',
         retryable: false,
@@ -708,8 +753,8 @@ export class VylaiQueueAdapter implements ProviderAdapter {
         ? data.display_error_message.trim()
         : ''
       const message = displayError || (canceled
-        ? `Vylai 任务 ${id} 已取消`
-        : `Vylai 任务 ${id} 失败（服务商未给原因）`)
+        ? mainI18n.t('mainProviders.vylai.taskCanceled', { id })
+        : mainI18n.t('mainProviders.vylai.taskFailedNoReason', { id }))
       return {
         state,
         providerJobId: id,
@@ -729,7 +774,9 @@ export class VylaiQueueAdapter implements ProviderAdapter {
         state,
         providerJobId: id,
         error: new ProviderError({
-          message: `Vylai 返回未知状态：${statusRaw || '(空)'}`,
+          message: mainI18n.t('mainProviders.vylai.unknownState', {
+            status: statusRaw || mainI18n.t('mainProviders.fallback.empty'),
+          }),
           errorCode: 'unknown_state',
           errorType: 'unknown_state',
           retryable: false,
@@ -750,7 +797,7 @@ export class VylaiQueueAdapter implements ProviderAdapter {
     const id = String(providerJobId ?? '').trim()
     if (!id) {
       throw new ProviderError({
-        message: 'Vylai 取结果需要 prompt_id',
+        message: mainI18n.t('mainProviders.vylai.fetchNeedsId'),
         errorCode: 'bad_request',
         errorType: 'provider_error',
         retryable: false,
@@ -764,8 +811,10 @@ export class VylaiQueueAdapter implements ProviderAdapter {
     if (!url) {
       throw new ProviderError({
         message: statusRaw === 'completed'
-          ? 'Vylai 任务已完成，但没有 data.result_oss_url'
-          : `Vylai 任务尚未完成（status=${statusRaw || '未知'}），取不到结果`,
+          ? mainI18n.t('mainProviders.vylai.completedNoUrl')
+          : mainI18n.t('mainProviders.vylai.notReady', {
+            status: statusRaw || mainI18n.t('mainProviders.fallback.unknown'),
+          }),
         errorCode: statusRaw === 'completed' ? 'empty_result' : 'result_not_ready',
         errorType: statusRaw === 'completed' ? 'generation_failed' : 'provider_error',
         retryable: false,
@@ -786,7 +835,7 @@ export class VylaiQueueAdapter implements ProviderAdapter {
   async cancelJob(_providerJobId: string): Promise<CancelResult> {
     return {
       cancelled: false,
-      note: 'Vylai 队列协议只按 task_id 取消，当前只保存了 prompt_id；请到服务商后台取消',
+      note: mainI18n.t('mainProviders.vylai.cancelUnsupported'),
     }
   }
 
@@ -799,14 +848,18 @@ export class VylaiQueueAdapter implements ProviderAdapter {
     } catch (e) {
       return {
         ok: false,
-        message: `凭据读取失败：${errorMessageOf(e)}`,
+        message: mainI18n.t('mainProviders.common.credentialReadFailed', {
+          error: errorMessageOf(e),
+        }),
         latencyMs: Date.now() - started,
       }
     }
     if (!key && this.authType !== 'none') {
       return {
         ok: false,
-        message: `未配置 API Key（凭据键 ${this.credentialRef}）`,
+        message: mainI18n.t('mainProviders.vylai.testMissingApiKey', {
+          ref: this.credentialRef,
+        }),
         latencyMs: 0,
       }
     }
@@ -825,8 +878,8 @@ export class VylaiQueueAdapter implements ProviderAdapter {
       return {
         ok: false,
         message: isTimeoutError(e)
-          ? `连接超时（${limit}ms）`
-          : `连接失败：${errorMessageOf(e)}`,
+          ? mainI18n.t('mainProviders.common.connectionTimeout', { ms: limit })
+          : mainI18n.t('mainProviders.common.connectionFailed', { error: errorMessageOf(e) }),
         latencyMs: Date.now() - started,
       }
     }
@@ -835,15 +888,18 @@ export class VylaiQueueAdapter implements ProviderAdapter {
     if (res.status === 401 || res.status === 403) {
       return {
         ok: false,
-        message: `认证失败（HTTP ${res.status}）：X-Auth-Token 无效或已过期`,
+        message: mainI18n.t('mainProviders.vylai.authFailed', { status: res.status }),
         latencyMs,
       }
     }
     if (!res.ok) {
       const detail = providerMessageOf(text)
+      const suffix = detail
+        ? mainI18n.t('mainProviders.format.colonDetail', { detail })
+        : ''
       return {
         ok: false,
-        message: `HTTP ${res.status}${detail ? `：${detail}` : ''}`,
+        message: mainI18n.t('mainProviders.common.http', { status: res.status, suffix }),
         latencyMs,
       }
     }
@@ -852,7 +908,11 @@ export class VylaiQueueAdapter implements ProviderAdapter {
     try {
       parsed = JSON.parse(text) as unknown
     } catch {
-      return { ok: false, message: 'Vylai 返回的不是合法 JSON', latencyMs }
+      return {
+        ok: false,
+        message: mainI18n.t('mainProviders.vylai.notJson'),
+        latencyMs,
+      }
     }
     const root = asRecord(parsed) ?? {}
     const code = Number(root.code)
@@ -860,17 +920,34 @@ export class VylaiQueueAdapter implements ProviderAdapter {
     const looksLikeWorkflows = Array.isArray(root.models)
       || Array.isArray(asRecord(root.data)?.models)
     if (looksLikeWorkflows) {
-      return { ok: true, message: `HTTP ${res.status}（模板列表可读）`, latencyMs }
-    }
-    if (!Number.isFinite(code) || code !== 200) {
-      const detail = messageOfBody(parsed, text)
       return {
-        ok: false,
-        message: `Vylai 返回 code=${Number.isFinite(code) ? code : '未知'}（应 200）${detail ? `：${detail}` : ''}`,
+        ok: true,
+        message: mainI18n.t('mainProviders.vylai.workflowsReadable', { status: res.status }),
         latencyMs,
       }
     }
-    return { ok: true, message: `HTTP ${res.status}（code=200）`, latencyMs }
+    if (!Number.isFinite(code) || code !== 200) {
+      const detail = messageOfBody(parsed, text)
+      const codeText = Number.isFinite(code)
+        ? code
+        : mainI18n.t('mainProviders.fallback.unknown')
+      const suffix = detail
+        ? mainI18n.t('mainProviders.format.colonDetail', { detail })
+        : ''
+      return {
+        ok: false,
+        message: mainI18n.t('mainProviders.vylai.unexpectedCode', {
+          code: codeText,
+          suffix,
+        }),
+        latencyMs,
+      }
+    }
+    return {
+      ok: true,
+      message: mainI18n.t('mainProviders.vylai.code200', { status: res.status }),
+      latencyMs,
+    }
   }
 
   /** GET /openapi/workflows → models[].templates[]，只返回 kind=image 的模板 */
@@ -887,7 +964,11 @@ export class VylaiQueueAdapter implements ProviderAdapter {
     // 实测可能没有 code 包装，只有 { models: [...] }，此时以结构为准
     if (!hasModelsShape && (!Number.isFinite(code) || code !== 200)) {
       throw new ProviderError({
-        message: `Vylai 拉取模板列表失败（code=${Number.isFinite(code) ? code : '未知'}）`,
+        message: mainI18n.t('mainProviders.vylai.listModelsFailed', {
+          code: Number.isFinite(code)
+            ? code
+            : mainI18n.t('mainProviders.fallback.unknown'),
+        }),
         errorCode: 'model_list_failed',
         errorType: 'provider_error',
         retryable: false,
@@ -938,7 +1019,9 @@ export class VylaiQueueAdapter implements ProviderAdapter {
     const key = await this.getApiKey()
     if (!key && this.authType !== 'none') {
       throw new ProviderError({
-        message: `缺少 API Key（凭据键 ${this.credentialRef}）`,
+        message: mainI18n.t('mainProviders.common.missingApiKeyWithRef', {
+          ref: this.credentialRef,
+        }),
         errorCode: 'missing_api_key',
         errorType: 'auth',
         retryable: false,
@@ -967,8 +1050,8 @@ export class VylaiQueueAdapter implements ProviderAdapter {
     } catch (e) {
       throw new ProviderError({
         message: isTimeoutError(e)
-          ? `Vylai 请求超时（${this.timeoutMs}ms）`
-          : `Vylai 请求失败：${errorMessageOf(e)}`,
+          ? mainI18n.t('mainProviders.vylai.requestTimeout', { ms: this.timeoutMs })
+          : mainI18n.t('mainProviders.vylai.requestFailed', { error: errorMessageOf(e) }),
         errorCode: isTimeoutError(e) ? 'timeout' : 'network',
         errorType: isTimeoutError(e) ? 'timeout' : 'network',
         retryable: true,
@@ -979,7 +1062,9 @@ export class VylaiQueueAdapter implements ProviderAdapter {
       return JSON.parse(text) as unknown
     } catch {
       throw new ProviderError({
-        message: `Vylai 返回 2xx 但不是 JSON：${text.slice(0, 200)}`,
+        message: mainI18n.t('mainProviders.vylai.badJson', {
+          text: text.slice(0, 200),
+        }),
         errorCode: 'bad_response',
         errorType: 'provider_error',
         retryable: false,
@@ -1000,7 +1085,9 @@ export class VylaiQueueAdapter implements ProviderAdapter {
       const parsed = parseImageDataUrl(raw)
       if (!parsed) {
         throw new ProviderError({
-          message: `参考图 ${i + 1} 的 data URL 解不出图片字节`,
+          message: mainI18n.t('mainProviders.vylai.referenceDecodeFailed', {
+            index: i + 1,
+          }),
           errorCode: 'badReference',
           errorType: 'unsupported',
           retryable: false,
@@ -1014,7 +1101,11 @@ export class VylaiQueueAdapter implements ProviderAdapter {
       const signedCode = Number(asRecord(signed)?.code)
       if (!Number.isFinite(signedCode) || signedCode !== 200) {
         throw new ProviderError({
-          message: `Vylai 预签名失败（code=${Number.isFinite(signedCode) ? signedCode : '未知'}）`,
+          message: mainI18n.t('mainProviders.vylai.presignFailed', {
+            code: Number.isFinite(signedCode)
+              ? signedCode
+              : mainI18n.t('mainProviders.fallback.unknown'),
+          }),
           errorCode: 'upload_failed',
           errorType: 'provider_error',
           retryable: false,
@@ -1025,7 +1116,7 @@ export class VylaiQueueAdapter implements ProviderAdapter {
       const path = typeof signedData.path === 'string' ? signedData.path.trim() : ''
       if (!uploadUrl || !path) {
         throw new ProviderError({
-          message: 'Vylai 预签名响应缺少 data.upload_url / data.path',
+          message: mainI18n.t('mainProviders.vylai.presignMissingFields'),
           errorCode: 'upload_failed',
           errorType: 'provider_error',
           retryable: false,
@@ -1044,8 +1135,8 @@ export class VylaiQueueAdapter implements ProviderAdapter {
       } catch (e) {
         throw new ProviderError({
           message: isTimeoutError(e)
-            ? `参考图上传超时（${this.timeoutMs}ms）`
-            : `参考图上传失败：${errorMessageOf(e)}`,
+            ? mainI18n.t('mainProviders.vylai.uploadTimeout', { ms: this.timeoutMs })
+            : mainI18n.t('mainProviders.vylai.uploadFailed', { error: errorMessageOf(e) }),
           errorCode: 'upload_failed',
           errorType: isTimeoutError(e) ? 'timeout' : 'network',
           retryable: true,
@@ -1054,8 +1145,14 @@ export class VylaiQueueAdapter implements ProviderAdapter {
       if (!put.ok) {
         const putText = await put.text().catch(() => '')
         const detail = providerMessageOf(putText)
+        const suffix = detail
+          ? mainI18n.t('mainProviders.format.colonDetail', { detail })
+          : ''
         throw new ProviderError({
-          message: `参考图上传被拒绝（HTTP ${put.status}）${detail ? `：${detail}` : ''}`,
+          message: mainI18n.t('mainProviders.vylai.uploadRejected', {
+            status: put.status,
+            suffix,
+          }),
           errorCode: 'upload_failed',
           errorType: put.status >= 500 ? 'provider_error' : 'bad_request',
           retryable: put.status >= 500 || put.status === 429,

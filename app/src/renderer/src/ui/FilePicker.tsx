@@ -7,6 +7,7 @@
 
 import TextInput from './TextInput'
 import Button from './Button'
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export interface FilePickerProps {
@@ -29,15 +30,16 @@ export default function FilePicker({
   value,
   onChange,
   onBrowse,
-  placeholder = '请选择文件或目录',
+  placeholder,
   disabled = false,
   onClear,
   label,
   id,
   className,
-  browseLabel = '浏览…',
+  browseLabel,
   ariaLabel,
 }: FilePickerProps): React.JSX.Element {
+  const { t } = useTranslation()
   return (
     <div className={['ui-file-picker', className].filter(Boolean).join(' ')}>
       {label !== undefined && <label className="ui-form-label" htmlFor={id}>{label}</label>}
@@ -45,16 +47,16 @@ export default function FilePicker({
         <TextInput
           id={id}
           value={value}
-          placeholder={placeholder}
+          placeholder={placeholder ?? t('ui.filePicker.placeholder')}
           disabled={disabled}
           aria-label={ariaLabel ?? label}
           onChange={(e) => onChange?.(e.target.value)}
         />
         {onClear !== undefined && value !== '' && (
-          <Button variant="ghost" size="sm" onClick={onClear} disabled={disabled}>清除</Button>
+          <Button variant="ghost" size="sm" onClick={onClear} disabled={disabled}>{t('ui.filePicker.clear')}</Button>
         )}
         {onBrowse !== undefined && (
-          <Button variant="secondary" size="sm" onClick={onBrowse} disabled={disabled}>{browseLabel}</Button>
+          <Button variant="secondary" size="sm" onClick={onBrowse} disabled={disabled}>{browseLabel ?? t('ui.filePicker.browse')}</Button>
         )}
       </div>
     </div>

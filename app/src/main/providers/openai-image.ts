@@ -41,11 +41,10 @@ import {
   type OpenAIImageConfig,
 } from './config.ts'
 import {
-  CONTENT_REJECTED_MESSAGE,
-  INSUFFICIENT_BALANCE_MESSAGE,
   looksLikeContentRejected,
   looksLikeInsufficientBalance,
 } from './error-classify.ts'
+import mainI18n from '../i18n.ts'
 
 /** OpenAI 官方图片尺寸；配置里的 imageSize 会并入这个清单 */
 export const KNOWN_IMAGE_SIZES = ['1024x1024', '1024x1792', '1792x1024'] as const
@@ -172,13 +171,15 @@ function providerMessageOf(text: string): string {
 /** 按 HTTP 状态映射统一错误（9.6） */
 function httpError(status: number, text: string): ProviderError {
   const providerMessage = providerMessageOf(text) || null
-  const suffix = providerMessage ? `：${providerMessage}` : ''
+  const suffix = providerMessage
+    ? mainI18n.t('mainProviders.format.colonDetail', { detail: providerMessage })
+    : ''
 
   // 余额不足（表 3 INSUFFICIENT_BALANCE）：402 或响应体提到余额 / 配额。
   // 文案固定（任务书原文），服务商原文只放 providerMessage，不拼进用户提示。
   if (looksLikeInsufficientBalance(status, text)) {
     return new ProviderError({
-      message: INSUFFICIENT_BALANCE_MESSAGE,
+      message: mainI18n.t('mainProviders.openaiImage.insufficientBalance'),
       errorCode: 'insufficient_balance',
       errorType: 'insufficient_balance',
       retryable: false,
@@ -190,7 +191,7 @@ function httpError(status: number, text: string): ProviderError {
   // 内容审核拒绝（表 3 CONTENT_REJECTED）：必须有明确 signal 才算
   if (looksLikeContentRejected(status, text)) {
     return new ProviderError({
-      message: `${CONTENT_REJECTED_MESSAGE}（HTTP ${status}）${suffix}`,
+      message: mainI18n.t('mainProviders.openaiImage.contentRejected', { status, suffix }),
       errorCode: 'content_rejected',
       errorType: 'content_rejected',
       retryable: false,
@@ -201,7 +202,7 @@ function httpError(status: number, text: string): ProviderError {
 
   if (status === 401 || status === 403) {
     return new ProviderError({
-      message: `服务商拒绝认证（HTTP ${status}）${suffix}`,
+      message: mainI18n.t('mainProviders.openaiImage.authRejected', { status, suffix }),
       errorCode: 'auth',
       errorType: 'auth',
       retryable: false,
@@ -211,7 +212,7 @@ function httpError(status: number, text: string): ProviderError {
   }
   if (status === 429) {
     return new ProviderError({
-      message: `服务商限流（HTTP 429）${suffix}`,
+      message: mainI18n.t('mainProviders.openaiImage.rateLimited', { suffix }),
       errorCode: 'rate_limit',
       errorType: 'rate_limit',
       retryable: true,
@@ -221,7 +222,7 @@ function httpError(status: number, text: string): ProviderError {
   }
   if (status >= 500) {
     return new ProviderError({
-      message: `服务商内部错误（HTTP ${status}）${suffix}`,
+      message: mainI18n.t('mainProviders.openaiImage.internalError', { status, suffix }),
       errorCode: 'provider_error',
       errorType: 'provider_error',
       retryable: true,
@@ -231,7 +232,7 @@ function httpError(status: number, text: string): ProviderError {
   }
   if (status === 400 || status === 422) {
     return new ProviderError({
-      message: `请求被服务商拒绝（HTTP ${status}）${suffix}`,
+      message: mainI18n.t('mainProviders.openaiImage.badRequest', { status, suffix }),
       errorCode: 'bad_request',
       errorType: 'bad_request',
       retryable: false,
@@ -240,7 +241,7 @@ function httpError(status: number, text: string): ProviderError {
     })
   }
   return new ProviderError({
-    message: `服务商返回 HTTP ${status}${suffix}`,
+    message: mainI18n.t('mainProviders.openaiImage.providerHttp', { status, suffix }),
     errorCode: 'http_error',
     errorType: 'provider_error',
     retryable: false,
@@ -303,7 +304,7 @@ function stripDataUrlBase64(raw: string): string {
 function referenceImageDataUrls(root: string | undefined, refs: unknown): string[] {
   if (!Array.isArray(refs) || refs.length === 0) return []
   if (!root) throw new ProviderError({
-    message: '参考图需要工程根目录才能读取本地文件',
+    message: mainI18n.t('mainProviders.openaiImage.referenceRootRequired'),
     errorCode: 'missing_project_root',
     errorType: 'unsupported',
     retryable: false,
@@ -321,7 +322,9 @@ function referenceImageDataUrls(root: string | undefined, refs: unknown): string
     if (direct) return direct
     const rel = String(ref.relPath ?? '').replace(/\\/g, '/').trim()
     if (!rel) throw new ProviderError({
-      message: `第 ${index + 1} 张参考图缺少 relPath`,
+      message: mainI18n.t('mainProviders.openaiImage.referenceMissingPath', {
+        index: index + 1,
+      }),
       errorCode: 'missing_reference_path',
       errorType: 'unsupported',
       retryable: false,
@@ -332,7 +335,7 @@ function referenceImageDataUrls(root: string | undefined, refs: unknown): string
       bytes = readFileSync(abs)
     } catch {
       throw new ProviderError({
-        message: `参考图读不到：${rel}`,
+        message: mainI18n.t('mainProviders.openaiImage.referenceUnreadable', { path: rel }),
         errorCode: 'reference_unreadable',
         errorType: 'unsupported',
         retryable: false,
@@ -386,7 +389,7 @@ export class OpenAIImageAdapter implements ProviderAdapter {
   getProviderInfo(): ProviderInfo {
     return {
       providerId: this.providerId,
-      name: `OpenAI 兼容图片（${this.config.model}）`,
+      name: mainI18n.t('mainProviders.openaiImage.nameWithModel', { model: this.config.model }),
       protocol: 'openai-images',
       taskCapability: {
         asyncJob: false,
@@ -435,28 +438,38 @@ export class OpenAIImageAdapter implements ProviderAdapter {
       return {
         ok: false,
         code: 'unsupported',
-        message: `OpenAIImageAdapter 只接 provider=${this.providerId}，收到 ${req.providerId}`,
+        message: mainI18n.t('mainProviders.openaiImage.providerMismatch', {
+          providerId: this.providerId,
+          received: req.providerId,
+        }),
       }
     }
     if (req.kind !== 'image') {
       return {
         ok: false,
         code: 'unsupported',
-        message: `这是文生图适配器，接不了 ${req.kind} 任务`,
+        message: mainI18n.t('mainProviders.openaiImage.kindMismatch', { kind: req.kind }),
       }
     }
     if (req.modelId !== this.config.model) {
       return {
         ok: false,
         code: 'unsupported',
-        message: `只配置了模型 ${this.config.model}，收到 ${req.modelId}`,
+        message: mainI18n.t('mainProviders.openaiImage.modelMismatch', {
+          configured: this.config.model,
+          received: req.modelId,
+        }),
       }
     }
 
     const r = req.request
     const prompt = typeof r.prompt === 'string' ? r.prompt.trim() : ''
     if (!prompt) {
-      return { ok: false, code: 'missingPrompt', message: '文生图需要非空 prompt' }
+      return {
+        ok: false,
+        code: 'missingPrompt',
+        message: mainI18n.t('mainProviders.openaiImage.promptRequired'),
+      }
     }
 
     // 显式 size 优先；只有没给 size 时才用 aspectRatio 找同比例的尺寸
@@ -467,14 +480,21 @@ export class OpenAIImageAdapter implements ProviderAdapter {
         return {
           ok: false,
           code: 'unsupported',
-          message: `尺寸格式不对：${s}（应为「宽x高」，如 ${DEFAULT_IMAGE_SIZE}）`,
+          message: mainI18n.t('mainProviders.openaiImage.sizeFormat', {
+            size: s,
+            example: DEFAULT_IMAGE_SIZE,
+          }),
         }
       }
       if (!this.declaredSizes.includes(s)) {
         return {
           ok: false,
           code: 'unsupported',
-          message: `模型 ${this.config.model} 不支持尺寸 ${s}（支持 ${this.declaredSizes.join('/')}）；可在设置里改「尺寸」`,
+          message: mainI18n.t('mainProviders.openaiImage.sizeUnsupported', {
+            model: this.config.model,
+            size: s,
+            supported: this.declaredSizes.join('/'),
+          }),
         }
       }
     }
@@ -487,15 +507,19 @@ export class OpenAIImageAdapter implements ProviderAdapter {
         return {
           ok: false,
           code: 'unsupported',
-          message: `比例格式不对：${rawAspect}（应为「宽:高」，如 16:9）`,
+          message: mainI18n.t('mainProviders.openaiImage.ratioFormat', { ratio: rawAspect }),
         }
       }
       if (!this.sizeForAspectRatio(rawAspect)) {
         return {
           ok: false,
           code: 'unsupported',
-          message: `模型 ${this.config.model} 不支持比例 ${rawAspect}（支持 ${this.declaredRatios.join('/') || '无'}）；`
-            + '可在设置里为这个比例补一个同比例的「尺寸」',
+          message: mainI18n.t('mainProviders.openaiImage.ratioUnsupported', {
+            model: this.config.model,
+            ratio: rawAspect,
+            supported: this.declaredRatios.join('/')
+              || mainI18n.t('mainProviders.fallback.none'),
+          }),
         }
       }
     }
@@ -509,21 +533,31 @@ export class OpenAIImageAdapter implements ProviderAdapter {
         return {
           ok: false,
           code: 'unsupported',
-          message: `服务商 ${this.providerId} 未声明 supportsInpaint，不能做局部优化（/images/edits）`,
+          message: mainI18n.t('mainProviders.openaiImage.inpaintNotDeclared', {
+            providerId: this.providerId,
+          }),
         }
       }
       if (typeof r.imageBase64 !== 'string' || !r.imageBase64.trim()) {
-        return { ok: false, code: 'missingImage', message: '局部优化需要原图（imageBase64）' }
+        return {
+          ok: false,
+          code: 'missingImage',
+          message: mainI18n.t('mainProviders.openaiImage.inpaintNeedsImage'),
+        }
       }
       if (typeof r.maskPngBase64 !== 'string' || !r.maskPngBase64.trim()) {
-        return { ok: false, code: 'missingMask', message: '局部优化需要遮罩（maskPngBase64）' }
+        return {
+          ok: false,
+          code: 'missingMask',
+          message: mainI18n.t('mainProviders.openaiImage.inpaintNeedsMask'),
+        }
       }
       const refs = r.referenceImages
       if (refs !== undefined && refs !== null && (!Array.isArray(refs) || refs.length > 0)) {
         return {
           ok: false,
           code: 'unsupported',
-          message: '局部优化不支持额外参考图（/images/edits 只吃 image + mask）',
+          message: mainI18n.t('mainProviders.openaiImage.inpaintNoReferences'),
         }
       }
       return { ok: true }
@@ -535,10 +569,11 @@ export class OpenAIImageAdapter implements ProviderAdapter {
       // 张数由任务层拆分（一张一个 n=1 任务）；适配器不再把一个任务拆成多次请求，
       // 否则「任务层拆 N 次 + 适配器再拆 N 次」会双重拆分。
       if (!Number.isInteger(count) || count !== 1) {
+        // zh-CN 默认文案：一次任务只接受 n=1（收到 n={{n}}）：张数请在任务层拆成多条任务
         return {
           ok: false,
           code: 'badCount',
-          message: `一次任务只接受 n=1（收到 n=${String(n)}）：张数请在任务层拆成多条任务`,
+          message: mainI18n.t('mainProviders.openaiImage.badCount', { n: String(n) }),
         }
       }
     }
@@ -551,21 +586,29 @@ export class OpenAIImageAdapter implements ProviderAdapter {
         return {
           ok: false,
           code: 'unsupported',
-          message: '当前模型只支持文生图（textToImage），不支持参考图 / 图生图',
+          message: mainI18n.t('mainProviders.openaiImage.referencesUnsupported'),
         }
       }
       if (!Array.isArray(refs)) {
-        return { ok: false, code: 'badReference', message: 'referenceImages 必须是数组' }
+        return {
+          ok: false,
+          code: 'badReference',
+          message: mainI18n.t('mainProviders.openaiImage.referencesMustBeArray'),
+        }
       }
       if (refs.length > 10) {
-        return { ok: false, code: 'tooManyReferences', message: `参考图最多 10 张，收到 ${refs.length} 张` }
+        return {
+          ok: false,
+          code: 'tooManyReferences',
+          message: mainI18n.t('mainProviders.openaiImage.referencesTooMany', { count: refs.length }),
+        }
       }
     }
     if ((r.image || r.initImage || r.sourceImage) && !this.supportsReferenceImages) {
       return {
         ok: false,
         code: 'unsupported',
-        message: '当前模型只支持文生图（textToImage），不支持图生图',
+        message: mainI18n.t('mainProviders.openaiImage.i2iUnsupported'),
       }
     }
 
@@ -624,8 +667,8 @@ export class OpenAIImageAdapter implements ProviderAdapter {
       return {
         kind: 'unknown',
         note: timeout
-          ? `提交超时（${this.timeoutMs}ms），无法确认服务商是否接受`
-          : `网络异常，无法确认服务商是否接受：${message}`,
+          ? mainI18n.t('mainProviders.openaiImage.timeoutNote', { ms: this.timeoutMs })
+          : mainI18n.t('mainProviders.openaiImage.networkNote', { error: message }),
       }
     }
 
@@ -638,7 +681,9 @@ export class OpenAIImageAdapter implements ProviderAdapter {
       // 2xx 但不是 JSON：可能出图了但响应坏了 —— 同样属于"结果未知"
       return {
         kind: 'unknown',
-        note: `服务商返回 2xx 但不是 JSON，无法确认结果：${text.slice(0, 200)}`,
+        note: mainI18n.t('mainProviders.openaiImage.invalidJsonNote', {
+          text: text.slice(0, 200),
+        }),
       }
     }
 
@@ -650,7 +695,7 @@ export class OpenAIImageAdapter implements ProviderAdapter {
 
     if (immediate.length === 0) {
       throw new ProviderError({
-        message: '服务商返回成功，但 data[] 里没有 url / b64_json',
+        message: mainI18n.t('mainProviders.openaiImage.emptyData'),
         errorCode: 'empty_result',
         errorType: 'generation_failed',
         retryable: false,
@@ -682,7 +727,9 @@ export class OpenAIImageAdapter implements ProviderAdapter {
     const key = await this.getApiKey()
     if (!key && this.config.authType !== 'none') {
       throw new ProviderError({
-        message: `缺少 API Key（凭据键 ${this.config.credentialRef ?? OPENAI_IMAGE_API_KEY_REF}）`,
+        message: mainI18n.t('mainProviders.common.missingApiKeyWithRef', {
+          ref: this.config.credentialRef ?? OPENAI_IMAGE_API_KEY_REF,
+        }),
         errorCode: 'missing_api_key',
         errorType: 'auth',
         retryable: false,
@@ -701,7 +748,12 @@ export class OpenAIImageAdapter implements ProviderAdapter {
     if (!explicitSize && aspect && !sizeFromAspect) {
       // validateRequest 已拦过一次；这里再兜底，绝不悄悄退回默认尺寸
       throw unsupported(
-        `模型 ${this.config.model} 不支持比例 ${aspect}（支持 ${this.declaredRatios.join('/') || '无'}）`,
+        mainI18n.t('mainProviders.openaiImage.ratioUnsupportedShort', {
+          model: this.config.model,
+          ratio: aspect,
+          supported: this.declaredRatios.join('/')
+            || mainI18n.t('mainProviders.fallback.none'),
+        }),
       )
     }
     const size = explicitSize
@@ -720,7 +772,9 @@ export class OpenAIImageAdapter implements ProviderAdapter {
       accepted: 'accepted',
       providerJobId: null,
       immediate: single.immediate,
-      note: `同步返回 ${single.immediate.length} 条结果`,
+      note: mainI18n.t('mainProviders.openaiImage.syncResult', {
+        count: single.immediate.length,
+      }),
       raw: single.raw,
     }
   }
@@ -740,7 +794,7 @@ export class OpenAIImageAdapter implements ProviderAdapter {
     const maskB64 = stripDataUrlBase64(String(r.maskPngBase64 ?? ''))
     if (!imageB64) {
       throw new ProviderError({
-        message: '局部优化缺少原图（imageBase64）',
+        message: mainI18n.t('mainProviders.openaiImage.inpaintMissingImage'),
         errorCode: 'missingImage',
         errorType: 'unsupported',
         retryable: false,
@@ -748,7 +802,7 @@ export class OpenAIImageAdapter implements ProviderAdapter {
     }
     if (!maskB64) {
       throw new ProviderError({
-        message: '局部优化缺少遮罩（maskPngBase64）',
+        message: mainI18n.t('mainProviders.openaiImage.inpaintMissingMask'),
         errorCode: 'missingMask',
         errorType: 'unsupported',
         retryable: false,
@@ -758,7 +812,7 @@ export class OpenAIImageAdapter implements ProviderAdapter {
     const maskBytes = new Uint8Array(Buffer.from(maskB64, 'base64'))
     if (imageBytes.length === 0 || maskBytes.length === 0) {
       throw new ProviderError({
-        message: '局部优化原图或遮罩解出来是空的',
+        message: mainI18n.t('mainProviders.openaiImage.inpaintEmptyBytes'),
         errorCode: 'badInput',
         errorType: 'unsupported',
         retryable: false,
@@ -800,8 +854,8 @@ export class OpenAIImageAdapter implements ProviderAdapter {
         accepted: 'unknown',
         providerJobId: null,
         note: timeout
-          ? `提交超时（${this.timeoutMs}ms），无法确认服务商是否接受`
-          : `网络异常，无法确认服务商是否接受：${message}`,
+          ? mainI18n.t('mainProviders.openaiImage.timeoutNote', { ms: this.timeoutMs })
+          : mainI18n.t('mainProviders.openaiImage.networkNote', { error: message }),
       }
     }
 
@@ -814,7 +868,9 @@ export class OpenAIImageAdapter implements ProviderAdapter {
       return {
         accepted: 'unknown',
         providerJobId: null,
-        note: `服务商返回 2xx 但不是 JSON，无法确认结果：${text.slice(0, 200)}`,
+        note: mainI18n.t('mainProviders.openaiImage.invalidJsonNote', {
+          text: text.slice(0, 200),
+        }),
       }
     }
 
@@ -826,7 +882,7 @@ export class OpenAIImageAdapter implements ProviderAdapter {
 
     if (immediate.length === 0) {
       throw new ProviderError({
-        message: '服务商返回成功，但 data[] 里没有 url / b64_json',
+        message: mainI18n.t('mainProviders.openaiImage.emptyData'),
         errorCode: 'empty_result',
         errorType: 'generation_failed',
         retryable: false,
@@ -838,21 +894,23 @@ export class OpenAIImageAdapter implements ProviderAdapter {
       accepted: 'accepted',
       providerJobId: null,
       immediate,
-      note: `局部优化同步返回 ${immediate.length} 条结果`,
+      note: mainI18n.t('mainProviders.openaiImage.inpaintSyncResult', {
+        count: immediate.length,
+      }),
       raw: parsed,
     }
   }
 
   async queryJob(_providerJobId: string): Promise<QueryResult> {
-    throw unsupported('OpenAI 兼容图片接口是同步返回，不支持查询远端任务')
+    throw unsupported(mainI18n.t('mainProviders.openaiImage.queryUnsupported'))
   }
 
   async cancelJob(_providerJobId: string): Promise<CancelResult> {
-    throw unsupported('OpenAI 兼容图片接口是同步返回，没有可取消的远端任务')
+    throw unsupported(mainI18n.t('mainProviders.openaiImage.cancelUnsupported'))
   }
 
   async fetchResult(_providerJobId: string): Promise<FetchResult[]> {
-    throw unsupported('OpenAI 兼容图片接口在提交响应里直接给结果，不需要单独取结果')
+    throw unsupported(mainI18n.t('mainProviders.openaiImage.fetchUnsupported'))
   }
 
   /**
@@ -879,7 +937,9 @@ export class OpenAIImageAdapter implements ProviderAdapter {
     } catch (e) {
       const message = (e as Error)?.message ?? String(e)
       throw new ProviderError({
-        message: isTimeoutError(e) ? `拉取模型列表超时（${timeoutMs}ms）` : `拉取模型列表失败：${message}`,
+        message: isTimeoutError(e)
+          ? mainI18n.t('mainProviders.openaiImage.listModelsTimeout', { ms: timeoutMs })
+          : mainI18n.t('mainProviders.openaiImage.listModelsFailed', { error: message }),
         errorCode: 'model_list_failed',
         errorType: 'provider_error',
         retryable: true,
@@ -888,8 +948,14 @@ export class OpenAIImageAdapter implements ProviderAdapter {
     if (!res.ok) {
       const text = await res.text().catch(() => '')
       const detail = providerMessageOf(text)
+      const suffix = detail
+        ? mainI18n.t('mainProviders.format.colonDetail', { detail })
+        : ''
       throw new ProviderError({
-        message: `服务商返回 HTTP ${res.status}${detail ? `：${detail}` : ''}`,
+        message: mainI18n.t('mainProviders.openaiImage.providerHttp', {
+          status: res.status,
+          suffix,
+        }),
         errorCode: 'model_list_failed',
         errorType: 'provider_error',
         httpStatus: res.status,
@@ -902,7 +968,7 @@ export class OpenAIImageAdapter implements ProviderAdapter {
       parsed = await res.json()
     } catch {
       throw new ProviderError({
-        message: '服务商返回的模型列表不是合法 JSON',
+        message: mainI18n.t('mainProviders.openaiImage.listModelsInvalidJson'),
         errorCode: 'model_list_failed',
         errorType: 'provider_error',
       })
@@ -948,16 +1014,24 @@ export class OpenAIImageAdapter implements ProviderAdapter {
       }
       const text = await res.text()
       const detail = providerMessageOf(text)
+      const suffix = detail
+        ? mainI18n.t('mainProviders.format.colonDetail', { detail })
+        : ''
       return {
         ok: false,
-        message: `HTTP ${res.status}${detail ? `：${detail}` : ''}`,
+        message: mainI18n.t('mainProviders.common.http', {
+          status: res.status,
+          suffix,
+        }),
         latencyMs,
       }
     } catch (e) {
       const message = (e as Error)?.message ?? String(e)
       return {
         ok: false,
-        message: isTimeoutError(e) ? `连接超时（${this.timeoutMs}ms）` : `连接失败：${message}`,
+        message: isTimeoutError(e)
+          ? mainI18n.t('mainProviders.common.connectionTimeout', { ms: this.timeoutMs })
+          : mainI18n.t('mainProviders.common.connectionFailed', { error: message }),
         latencyMs: Date.now() - started,
       }
     }

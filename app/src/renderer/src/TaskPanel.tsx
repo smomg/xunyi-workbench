@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { JobRow, JobStatus, JobSummary } from '@shared/ipc-contract'
-import { isTerminalJobStatus, JOB_STATUS_LABEL } from '@shared/status'
+import { isTerminalJobStatus } from '@shared/status'
 import { useProject } from './project-context'
 import './task-panel.css'
 
@@ -17,17 +18,26 @@ import './task-panel.css'
 
 type FilterKey = 'all' | 'pending' | 'active' | 'unknown' | 'failed' | 'succeeded'
 
-const FILTERS: { key: FilterKey; label: string }[] = [
-  { key: 'all', label: '全部' },
-  { key: 'pending', label: '待提交' },
-  { key: 'active', label: '进行中' },
-  { key: 'unknown', label: '状态未知' },
-  { key: 'failed', label: '失败' },
-  { key: 'succeeded', label: '成功' },
+const FILTERS: { key: FilterKey; labelKey: string }[] = [
+  { key: 'all', labelKey: 'taskPanel.filters.all' },
+  { key: 'pending', labelKey: 'taskPanel.filters.pending' },
+  { key: 'active', labelKey: 'taskPanel.filters.active' },
+  { key: 'unknown', labelKey: 'taskPanel.filters.unknown' },
+  { key: 'failed', labelKey: 'taskPanel.filters.failed' },
+  { key: 'succeeded', labelKey: 'taskPanel.filters.succeeded' },
 ]
 
-/** 文案统一从 `shared/status.ts` 取（唯一出处） */
-const STATUS_LABEL = JOB_STATUS_LABEL
+/** 状态文案映射到当前语言（不改 `shared/status.ts` 的中文标签） */
+const STATUS_LABEL_KEYS: Record<JobStatus, string> = {
+  pending: 'taskPanel.status.pending',
+  submitting: 'taskPanel.status.submitting',
+  queued: 'taskPanel.status.queued',
+  generating: 'taskPanel.status.generating',
+  succeeded: 'taskPanel.status.succeeded',
+  failed: 'taskPanel.status.failed',
+  unknown: 'taskPanel.status.unknown',
+  cancelled: 'taskPanel.status.cancelled',
+}
 
 const STATUS_CLASS: Record<JobStatus, string> = {
   pending: 'c-pending',
@@ -81,6 +91,7 @@ export default function TaskPanel({
   /** true = 作为「任务中心」页面内容渲染（不渲染下拉按钮，列表常驻） */
   page?: boolean
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const { root } = useProject()
   const [open, setOpen] = useState(false)
   const [summary, setSummary] = useState<JobSummary | null>(null)
@@ -180,22 +191,26 @@ export default function TaskPanel({
         <button
           className={`task-btn${open ? ' on' : ''}`}
           onClick={toggleOpen}
-          title="全局任务面板（待提交 / 进行中 / 状态未知）"
+          title={t('taskPanel.buttonTitle')}
         >
-          任务
+          {t('taskPanel.title')}
           {activeCount > 0 && <span className="task-badge">{activeCount}</span>}
         </button>
       )}
 
       {(open || page) && (
-        <div className="task-panel" role={page ? undefined : 'dialog'} aria-label="全局任务面板">
+        <div className="task-panel" role={page ? undefined : 'dialog'} aria-label={t('taskPanel.aria')}>
           <div className="task-panel-head">
-            <b>{page ? '任务列表' : '任务'}</b>
-            <span className="muted">未完成 {activeCount}</span>
+            <b>{page ? t('taskPanel.pageTitle') : t('taskPanel.title')}</b>
+            <span className="muted">{t('taskPanel.summary.incomplete', { count: activeCount })}</span>
             <span className="muted">
-              待提交 {summary?.pending ?? 0} · 进行中 {summary ? summary.submitting + summary.queued + summary.generating : 0} · 状态未知 {summary?.unknown ?? 0}
+              {t('taskPanel.summary.line', {
+                pending: summary?.pending ?? 0,
+                running: summary ? summary.submitting + summary.queued + summary.generating : 0,
+                unknown: summary?.unknown ?? 0,
+              })}
             </span>
-            {!page && <button className="ghost task-close" onClick={toggleOpen}>关闭</button>}
+            {!page && <button className="ghost task-close" onClick={toggleOpen}>{t('common.close')}</button>}
           </div>
 
           <div className="task-filters">
@@ -205,7 +220,7 @@ export default function TaskPanel({
                 className={`task-filter${filter === f.key ? ' on' : ''}`}
                 onClick={() => setFilter(f.key)}
               >
-                {f.label}
+                {t(f.labelKey)}
               </button>
             ))}
           </div>
@@ -215,7 +230,7 @@ export default function TaskPanel({
           <div className="task-list">
             {visible.length === 0 && (
               <p className="empty">
-                {jobs.length === 0 ? '还没有任务：去「分镜工作台」生成图片 / 视频' : '当前筛选下没有任务'}
+                {jobs.length === 0 ? t('taskPanel.empty.noTasks') : t('taskPanel.empty.noMatch')}
               </p>
             )}
             {visible.map((job) => (
@@ -241,30 +256,30 @@ export default function TaskPanel({
                 title={`${job.bizId} · ${job.providerId}/${job.modelId}`}
               >
                 <span className="task-shot">{shotNoOf(job)}</span>
-                <span className="task-kind">{job.kind === 'image' ? '图片' : '视频'}</span>
+                <span className="task-kind">{job.kind === 'image' ? t('taskPanel.kinds.image') : t('taskPanel.kinds.video')}</span>
                 <span className={`chip task-status ${STATUS_CLASS[job.status]}`}>
-                  {STATUS_LABEL[job.status]}
+                  {t(STATUS_LABEL_KEYS[job.status])}
                 </span>
                 <span className="task-time">{formatTime(job.updatedAt)}</span>
                 <span className="task-actions" onClick={(e) => e.stopPropagation()}>
                   {!isTerminalJobStatus(job.status) && job.status !== 'failed' && (
                     <button className="ghost" disabled={busy !== null} onClick={() => void act(job, 'cancel')}>
-                      取消
+                      {t('taskPanel.actions.cancel')}
                     </button>
                   )}
                   {job.status === 'unknown' && (
                     <>
                       <button className="ghost" disabled={busy !== null} onClick={() => void act(job, 'resolveRetry')}>
-                        确认未接受
+                        {t('taskPanel.actions.confirmNotAccepted')}
                       </button>
                       <button className="ghost" disabled={busy !== null} onClick={() => void act(job, 'resolveCancel')}>
-                        放弃
+                        {t('taskPanel.actions.giveUp')}
                       </button>
                     </>
                   )}
                   {job.status === 'failed' && (
                     <button className="ghost" disabled={busy !== null} onClick={() => void act(job, 'retry')}>
-                      重试
+                      {t('taskPanel.actions.retry')}
                     </button>
                   )}
                 </span>
@@ -273,7 +288,7 @@ export default function TaskPanel({
           </div>
 
           <p className="muted task-hint">
-            每 3 秒刷新（页面可见时，关闭面板停止）；点一行跳到该镜头。
+            {t('taskPanel.hint')}
           </p>
         </div>
       )}

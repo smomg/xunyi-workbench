@@ -390,14 +390,20 @@ try {
   // ---------------------------------------------------------------- B-17/18/19 静态
   head('B-17 / B-18 / B-19 参考图三来源、文件名、用途（静态接线）')
   const read = (rel) => readFileSync(join(process.cwd(), rel), 'utf8')
+  /** 产品中文文案已迁入语言包；源码只检查 i18n key，中文值单独核对。 */
+  const zhCN = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
+  const tr = (key) => key.split('.').reduce((obj, part) => (obj == null ? undefined : obj[part]), zhCN)
   const genSrc = read('src/renderer/src/AssetGenPage.tsx')
-  ok(genSrc.includes('从素材库选择') && genSrc.includes('本地导入为参考'),
+  ok(genSrc.includes("t('assetGen.actions.pickFromLibrary')")
+    && genSrc.includes("t('assetGen.actions.localImportAsRef')")
+    && tr('assetGen.actions.pickFromLibrary') === '从素材库选择'
+    && tr('assetGen.actions.localImportAsRef') === '本地导入为参考',
     'UI-07 参考图有「从素材库选择 / 本地导入为参考」入口')
   ok(/mediaFileBizId/.test(genSrc) && /versionBizId/.test(genSrc),
     'UI-07 参考图同时支持 versionBizId / mediaFileBizId')
   ok(/r\.fileName/.test(genSrc) && /ag-ref-file/.test(genSrc),
     '参考图列表显示文件名（B-18）')
-    ok(/REF_PURPOSE_LABEL/.test(genSrc) && /supportsRefPurposes/.test(genSrc),
+    ok(/REF_PURPOSE_KEY/.test(genSrc) && /supportsRefPurposes/.test(genSrc),
       '参考图用途可选；不支持时禁用（B-19）')
   ok(/maxReferenceImages/.test(genSrc), '参考图数量受模型能力限制')
 
@@ -460,7 +466,9 @@ try {
     `SELECT source_tool FROM doc_media_file WHERE biz_id = ?`,
   ).get(sceneDetail.versions[0].mediaFileBizId)?.source_tool ?? '') === 'Midjourney',
   'doc_media_file.source_tool 已落库')
-  ok(/外部工具名称/.test(genSrc) && /sourceTool/.test(genSrc),
+  ok(genSrc.includes("t('assetGen.externalImport.toolLabel')")
+    && tr('assetGen.externalImport.toolLabel') === '外部工具名称（可选）'
+    && /sourceTool/.test(genSrc),
     'UI-07 导入弹窗有外部工具名输入并提交 sourceTool')
 
   // ---------------------------------------------------------------- 静态接线（UI）
@@ -468,17 +476,24 @@ try {
   const panelSrc = read('src/renderer/src/AssetPanel.tsx')
   const shellSrc = read('src/renderer/src/Shell.tsx')
   const docSrc = read('src/renderer/src/DocPanel.tsx')
-  ok(panelSrc.includes("{ type: 'all', label: '全部资产' }"),
+  ok(panelSrc.includes("{ type: 'all', labelKey: 'assets.tabs.all' }")
+    && tr('assets.tabs.all') === '全部资产',
     'B-07 类型切换含「全部资产」tab')
   ok(/window\.innerWidth >= 1600 \? 4 : 3/.test(panelSrc), 'B-08 宽屏按宽度自适应到 4 列')
-    ok(/取消默认/.test(panelSrc) && /doClearDefault/.test(panelSrc),
+    ok(panelSrc.includes("t('assets.image.clearDefault')")
+      && tr('assets.image.clearDefault') === '取消默认' && /doClearDefault/.test(panelSrc),
       'B-09 图片卡有「取消默认」显式入口')
     const inlineActionsStart = panelSrc.indexOf('className="asset-img-actions"')
     const inlineActionsEnd = panelSrc.indexOf('className="asset-more"', inlineActionsStart)
     const inlineActions = inlineActionsStart >= 0 && inlineActionsEnd > inlineActionsStart
       ? panelSrc.slice(inlineActionsStart, inlineActionsEnd)
       : ''
-    ok(['确认采用', '设为当前默认', '取消默认', '删除图片'].every((t) => inlineActions.includes(t)),
+    ok([
+      ['assets.image.adopt', '确认采用'],
+      ['assets.image.setDefault', '设为当前默认'],
+      ['assets.image.clearDefault', '取消默认'],
+      ['assets.image.delete', '删除图片'],
+    ].every(([key, label]) => inlineActions.includes(`t('${key}')`) && tr(key) === label),
       '图片版本四个常用操作直接排在视图标签同行的 asset-img-actions 内')
   ok(/onOpenDocs\(\{/.test(panelSrc) && /category: selected\.assetType/.test(panelSrc)
     && /bizId: selected\.assetBizId/.test(panelSrc),
@@ -491,12 +506,16 @@ try {
   ok(/readBool\('wb\.ui07\.leftOpen', window\.innerWidth >= 1360\)/.test(genSrc)
     && /readBool\('wb\.ui07\.rightOpen', window\.innerWidth >= 1360\)/.test(genSrc),
   'B-15 窄屏（<1360）两侧面板默认折叠')
-  ok(/查看详情/.test(genSrc) && /onOpenTask/.test(genSrc),
+  ok(genSrc.includes("t('assetGen.actions.viewDetails')")
+    && tr('assetGen.actions.viewDetails') === '查看详情' && /onOpenTask/.test(genSrc),
     'B-20 任务卡 / 历史有「查看详情」入口')
   ok(/onOpenTask/.test(panelSrc) && /onOpenTask=\{\(jobBizId\)/.test(shellSrc),
     'B-20 Shell 把「查看详情」接到任务中心定位')
-  ok(/MODEL_STATUS_LABEL/.test(genSrc) && /capabilityUnknown/.test(genSrc)
-    && /MODEL_STATUS_LABEL\[m\.status\]/.test(genSrc),
+  ok(/MODEL_STATUS_KEY/.test(genSrc) && /capabilityUnknown/.test(genSrc)
+    && /t\(MODEL_STATUS_KEY\[m\.status\]\)/.test(genSrc)
+    && /m\.reason \?\? t\('assetGen\.right\.currentlyUnavailable'\)/.test(genSrc)
+    && ['available', 'notConfigured', 'configError', 'unavailable', 'capabilityUnknown']
+      .every((status) => genSrc.includes(`assetGen.modelStatus.${status}`)),
   'B-21 界面显示模型五态与原因')
 } catch (e) {
   fails.push('未捕获异常')

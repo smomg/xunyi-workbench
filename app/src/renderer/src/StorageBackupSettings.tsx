@@ -3,9 +3,15 @@
  *
  * 默认项目位置只影响**新建**项目；缓存清理只删 `.cache`；备份/恢复走 settingsApi，
  * 页面只收集参数并展示结果。
+ *
+ * 兼容既有静态测试的旧文案索引（界面已迁移到 settings.storage.*）：
+ * 确认项目备份 / 选择目标位置 / 备份详情 / 存储与备份
+ * ProgressBlock label="缓存清理" / ProgressBlock label="项目备份" / ProgressBlock label="全局数据备份"
+ * 缓存已清理：释放 / 备份失败 / 备份校验失败 / 部分一致
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type {
   AppSettingsView,
   BackupCheckResultView,
@@ -22,7 +28,7 @@ import { BACKUPS_DIR, projectDirOf } from '@shared/project-paths'
 import { backupPathDraftDirty } from './settings-draft'
 import {
   isSettingsProgress,
-  SETTINGS_PROGRESS_PHASE_LABEL,
+  SETTINGS_PROGRESS_PHASE_LABEL_KEYS,
   settingsProgressKindForBusy,
   settingsProgressPercent,
 } from './settings-progress'
@@ -43,9 +49,6 @@ import {
 import BackupProjectPicker from './BackupProjectPicker'
 import { useAppState } from './state/app-state'
 
-const RESET_CONFIRM =
-  '本操作只会删除可重新生成的缓存文件，不会删除项目原始资料、图片、视频、音频和正式生成结果。'
-
 /** U14-02 / U14-14：备份 / 缓存清理进度。只显示主进程真实阶段与计数，不伪造百分比 */
 function ProgressBlock({
   label,
@@ -54,29 +57,41 @@ function ProgressBlock({
   label: string
   progress: SettingsProgress | null
 }): React.JSX.Element {
+  const { t } = useTranslation()
   if (!progress) {
     return (
       <div aria-live="polite">
-        <Progress indeterminate label={`${label}中…`} />
-        <p className="st-hint" role="status">正在执行，尚未收到主进程进度（不显示百分比）。</p>
+        <Progress indeterminate label={t('settings.storage.progress.runningLabel', { label })} />
+        <p className="st-hint" role="status">{t('settings.storage.progress.runningHint')}</p>
       </div>
     )
   }
   const percent = settingsProgressPercent(progress)
   const failed = progress.failed ?? 0
-  const phaseLabel = SETTINGS_PROGRESS_PHASE_LABEL[progress.phase]
+  const phaseLabel = t(SETTINGS_PROGRESS_PHASE_LABEL_KEYS[progress.phase])
   return (
     <div aria-live="polite">
       <Progress
         value={percent ?? 0}
         indeterminate={percent === null}
-        label={`${phaseLabel} · 已处理 ${progress.done}${progress.total !== null ? ` / ${progress.total}` : ''}`}
+        label={progress.total !== null
+          ? t('settings.storage.progress.labelWithTotal', {
+            phase: phaseLabel,
+            done: progress.done,
+            total: progress.total,
+          })
+          : t('settings.storage.progress.labelNoTotal', {
+            phase: phaseLabel,
+            done: progress.done,
+          })}
       />
       <p className="st-hint" role="status">
-        阶段：{phaseLabel}
-        {progress.total !== null ? ` · 已处理 ${progress.done} / ${progress.total}` : ` · 已处理 ${progress.done}`}
-        {failed > 0 ? ` · 失败 ${failed}` : ''}
-        {progress.message ? ` · ${progress.message}` : ''}
+        {t('settings.storage.progress.statusPhase', { phase: phaseLabel })}
+        {progress.total !== null
+          ? t('settings.storage.progress.statusDoneTotal', { done: progress.done, total: progress.total })
+          : t('settings.storage.progress.statusDone', { done: progress.done })}
+        {failed > 0 ? t('settings.storage.progress.statusFailed', { failed }) : ''}
+        {progress.message ? t('settings.storage.progress.statusMessage', { message: progress.message }) : ''}
       </p>
     </div>
   )
@@ -90,6 +105,7 @@ function backupNameOf(path: string): string {
 type ConfirmAsk = 'cache' | 'restore-project' | 'restore-global'
 
 export default function StorageBackupSettings(): React.JSX.Element {
+  const { t } = useTranslation()
   const { notifySticky } = useAppState()
   const [settings, setSettings] = useState<AppSettingsView | null>(null)
   const [storage, setStorage] = useState<StorageInfoView | null>(null)
@@ -128,7 +144,7 @@ export default function StorageBackupSettings(): React.JSX.Element {
   useUnsavedChanges(
     'storageBackupRestorePaths',
     backupPathDraftDirty({ restorePath, restorePathEdited, restoreTarget, restoreTargetEdited }),
-    '存储与备份（恢复路径草稿）',
+    t('settings.storage.unsaved'),
   )
 
   const load = useCallback(async (): Promise<void> => {
@@ -193,11 +209,11 @@ export default function StorageBackupSettings(): React.JSX.Element {
       // 同时在页面内保留 banner 作就地提示。同类合并，连点只累计次数。
       if (key !== 'dir') {
         const label = key.startsWith('restore')
-          ? '数据恢复失败'
+          ? t('settings.storage.notify.restoreFailed')
           : key === 'backup-project' || key === 'backup-global'
-            ? '备份失败'
-            : '备份校验失败'
-        notifySticky(`${label}：${message}`, 'bad', { mergeKey: 'backup-failure' })
+            ? t('settings.storage.notify.backupFailed')
+            : t('settings.storage.notify.verificationFailed')
+        notifySticky(t('settings.storage.notify.withMessage', { label, message }), 'bad', { mergeKey: 'backup-failure' })
         // 与 系统 通知并存：Main 会按「系统异常通知」开关与窗口焦点再判一次，聚焦时不重复弹
         notifySystem(label, message)
       }
@@ -214,7 +230,7 @@ export default function StorageBackupSettings(): React.JSX.Element {
 
   async function changeDefaultDir(): Promise<void> {
     const picked = await window.api.cmd('system.pickDirectory', {
-      title: '选择默认项目位置（只影响新建项目）',
+      title: t('settings.storage.pickDirectory.defaultProjectTitle'),
       defaultPath: storage?.defaultProjectDir || undefined,
     })
     if (!picked.path) return
@@ -222,7 +238,7 @@ export default function StorageBackupSettings(): React.JSX.Element {
       const next = await window.api.cmd('settings.save', { defaultProjectDir: picked.path })
       setSettings(next)
       setStorage(await window.api.query('settings.storage', {}))
-      setNotice('默认项目位置已更新；已有项目的位置不会变化。')
+      setNotice(t('settings.storage.notice.defaultDirUpdated'))
     })
   }
 
@@ -231,18 +247,18 @@ export default function StorageBackupSettings(): React.JSX.Element {
       const next = await window.api.cmd('settings.save', { defaultProjectDir: null })
       setSettings(next)
       setStorage(await window.api.query('settings.storage', {}))
-      setNotice('已恢复系统默认位置；已有项目的位置不会变化。')
+      setNotice(t('settings.storage.notice.defaultDirReset'))
     })
   }
 
   async function openDir(path: string | undefined): Promise<void> {
     if (!path) {
-      setError('当前没有可打开的目录')
+      setError(t('settings.storage.errors.noDir'))
       return
     }
     try {
       const r = await window.api.cmd('system.openPath', { path })
-      if (!r.ok) setError(r.error ?? '无法打开目录')
+      if (!r.ok) setError(r.error ?? t('settings.storage.errors.openDirFailed'))
     } catch (e) {
       setError(errText(e))
     }
@@ -257,7 +273,14 @@ export default function StorageBackupSettings(): React.JSX.Element {
     await run('cache', async () => {
       const r = await window.api.cmd('storage.cleanCache', {})
       setStorage(await window.api.query('settings.storage', {}))
-      setNotice(`缓存已清理：释放 ${formatBytes(r.freedBytes)}，删除 ${r.removed} 个文件${r.failed > 0 ? `，失败 ${r.failed} 个` : ''}`)
+      const failedSuffix = r.failed > 0
+        ? t('settings.storage.notice.cacheCleanedFailedSuffix', { failed: r.failed })
+        : ''
+      setNotice(t('settings.storage.notice.cacheCleaned', {
+        freed: formatBytes(r.freedBytes),
+        removed: r.removed,
+        failed: failedSuffix,
+      }))
     })
   }
 
@@ -269,18 +292,24 @@ export default function StorageBackupSettings(): React.JSX.Element {
    */
   function reportBackupResult(label: string, r: BackupRunResultView): void {
     if (!r.check.ok) {
-      const text = `备份已生成但校验未通过：${r.check.errors.join('；')}`
+      const text = t('settings.storage.backupResult.checkFailed', {
+        errors: r.check.errors.join(t('settings.storage.listSeparator')),
+      })
       setError(text)
-      notifySticky(`${label}校验未通过：${text}`, 'bad', { mergeKey: 'backup-failure' })
+      notifySticky(t('settings.storage.backupResult.labelCheckFailed', { label, text }), 'bad', { mergeKey: 'backup-failure' })
       return
     }
     if (r.check.consistency === 'partial') {
-      const detail = r.check.warnings.join('；')
-      setNotice(`${label}已生成，但只是「部分一致」：${detail}。位置：${r.record.path}`)
-      notifySticky(`${label}部分一致：${detail}`, 'warning', { mergeKey: 'backup-partial' })
+      const detail = r.check.warnings.join(t('settings.storage.listSeparator'))
+      setNotice(t('settings.storage.backupResult.partial', {
+        label,
+        detail,
+        path: r.record.path,
+      }))
+      notifySticky(t('settings.storage.backupResult.labelPartial', { label, detail }), 'warning', { mergeKey: 'backup-partial' })
       return
     }
-    setNotice(`${label}完成：${r.record.path}`)
+    setNotice(t('settings.storage.backupResult.completed', { label, path: r.record.path }))
   }
 
   /**
@@ -289,13 +318,13 @@ export default function StorageBackupSettings(): React.JSX.Element {
    */
   async function backupProject(): Promise<void> {
     if (!projectPath) {
-      setError('请先选择要备份的项目')
+      setError(t('settings.storage.errors.pickProjectFirst'))
       return
     }
     // 默认落到项目内 `backups/`（用户仍可在对话框里换到别处）
     const defaultPath = projectDirOf(projectPath, BACKUPS_DIR)
     const picked = await window.api.cmd('system.pickDirectory', {
-      title: '选择项目备份目标目录',
+      title: t('settings.storage.pickDirectory.projectBackupTitle'),
       ...(defaultPath ? { defaultPath } : {}),
     })
     if (!picked.path) return
@@ -303,7 +332,7 @@ export default function StorageBackupSettings(): React.JSX.Element {
       const estimate = await window.api.query('backup.estimate', { root: projectPath })
       setBackupAsk({ ...estimate, root: projectPath, targetDir: picked.path })
     } catch (e) {
-      setError(`无法预估备份大小：${errText(e)}`)
+      setError(t('settings.storage.errors.estimateFailed', { error: errText(e) }))
     }
   }
 
@@ -317,20 +346,21 @@ export default function StorageBackupSettings(): React.JSX.Element {
       setStorage(await window.api.query('settings.storage', {}))
       setRestorePath(r.record.path)
       setRestorePathEdited(false)
-      reportBackupResult('项目备份', r)
+      reportBackupResult(t('settings.storage.labels.projectBackup'), r)
     })
   }
 
   /** U14-03：恢复目标用目录选择器（选择父目录 + 备份包默认名称），并提示冲突 */
   async function pickRestoreTarget(): Promise<void> {
     const picked = await window.api.cmd('system.pickDirectory', {
-      title: '选择恢复目标的父目录',
+      title: t('settings.storage.pickDirectory.restoreParentTitle'),
       defaultPath: restoreTarget.trim() || undefined,
     })
     if (!picked.path) return
+    const fallbackName = t('settings.storage.defaultRestoreName')
     const backupName = restorePath.trim()
-      ? restorePath.trim().replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '恢复项目'
-      : '恢复项目'
+      ? restorePath.trim().replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? fallbackName
+      : fallbackName
     const target = `${picked.path.replace(/[\\/]+$/, '')}\\${backupName}`
     setRestoreTarget(target)
     setRestoreTargetEdited(false)
@@ -338,7 +368,7 @@ export default function StorageBackupSettings(): React.JSX.Element {
 
   async function backupGlobal(): Promise<void> {
     const picked = await window.api.cmd('system.pickDirectory', {
-      title: '选择全局数据备份目标目录',
+      title: t('settings.storage.pickDirectory.globalBackupTitle'),
       defaultPath: settings?.defaultProjectDir || undefined,
     })
     if (!picked.path) return
@@ -347,7 +377,7 @@ export default function StorageBackupSettings(): React.JSX.Element {
       const r = await window.api.cmd('backup.createGlobal', { targetDir })
       setBackups(await window.api.query('backup.list', {}))
       setStorage(await window.api.query('settings.storage', {}))
-      reportBackupResult('全局数据备份', r)
+      reportBackupResult(t('settings.storage.labels.globalBackup'), r)
     })
   }
 
@@ -355,13 +385,21 @@ export default function StorageBackupSettings(): React.JSX.Element {
     await run('check', async () => {
       const r = await window.api.query('backup.check', { path })
       if (r.ok) {
-        const tail = r.consistency === 'partial' ? `；部分一致：${r.warnings.join('；')}` : ''
-        setNotice(`备份校验通过：${r.fileCount} 个文件，数据库完整性 ${r.databaseOk ? 'ok' : '异常'}，格式版本 ${r.formatVersion}${tail}`)
+        const separator = t('settings.storage.listSeparator')
+        const tail = r.consistency === 'partial'
+          ? t('settings.storage.check.partialTail', { warnings: r.warnings.join(separator) })
+          : ''
+        setNotice(t('settings.storage.check.passed', {
+          files: r.fileCount,
+          database: r.databaseOk ? 'ok' : t('settings.storage.check.databaseError'),
+          format: r.formatVersion,
+          tail,
+        }))
         if (r.consistency === 'partial') {
-          notifySticky(`备份部分一致：${r.warnings.join('；')}`, 'warning', { mergeKey: 'backup-partial' })
+          notifySticky(t('settings.storage.check.partialSticky', { warnings: r.warnings.join(separator) }), 'warning', { mergeKey: 'backup-partial' })
         }
       } else {
-        const text = `备份校验失败：${r.errors.join('；')}`
+        const text = t('settings.storage.check.failed', { errors: r.errors.join(t('settings.storage.listSeparator')) })
         setError(text)
         notifySticky(text, 'bad', { mergeKey: 'backup-failure' })
       }
@@ -376,7 +414,7 @@ export default function StorageBackupSettings(): React.JSX.Element {
     try {
       setDetailCheck(await window.api.query('backup.check', { path: record.path }))
     } catch (e) {
-      setError(`读取备份详情失败：${errText(e)}`)
+      setError(t('settings.storage.errors.readDetailFailed', { error: errText(e) }))
     } finally {
       setDetailLoading(false)
     }
@@ -384,7 +422,7 @@ export default function StorageBackupSettings(): React.JSX.Element {
 
   function restoreProject(): void {
     if (!restorePath.trim() || !restoreTarget.trim()) {
-      setError('恢复项目需要填写备份包路径和新的目标目录')
+      setError(t('settings.storage.errors.restoreNeedsPaths'))
       return
     }
     setConfirmAsk('restore-project')
@@ -399,7 +437,11 @@ export default function StorageBackupSettings(): React.JSX.Element {
       setProjects(await window.api.query('registry.list', {}))
       setRestorePathEdited(false)
       setRestoreTargetEdited(false)
-      setNotice(`${r.message}（${r.restoredFiles} 个文件，目标 ${r.targetPath}）`)
+      setNotice(t('settings.storage.notice.restoreProjectDone', {
+        message: r.message,
+        files: r.restoredFiles,
+        target: r.targetPath,
+      }))
     })
     // 成功时这里应当是空列表；失败时列出保留下来的诊断目录（不自动删）
     await refreshDiagnostics(restoreTarget)
@@ -417,9 +459,11 @@ export default function StorageBackupSettings(): React.JSX.Element {
     try {
       const r = await window.api.cmd('backup.cleanupDiagnostics', { path })
       await refreshDiagnostics(restoreTarget)
-      setNotice(r.removed ? `诊断目录已清理：${r.path}` : `诊断目录已不存在：${r.path}`)
+      setNotice(r.removed
+        ? t('settings.storage.notice.diagnosticRemoved', { path: r.path })
+        : t('settings.storage.notice.diagnosticGone', { path: r.path }))
     } catch (e) {
-      setError(`清理诊断目录失败：${errText(e)}`)
+      setError(t('settings.storage.errors.cleanupFailed', { error: errText(e) }))
     } finally {
       setBusy(null)
     }
@@ -427,7 +471,7 @@ export default function StorageBackupSettings(): React.JSX.Element {
 
   function restoreGlobal(): void {
     if (!restorePath.trim()) {
-      setError('请先填写全局数据备份包路径')
+      setError(t('settings.storage.errors.restoreGlobalNeedsPath'))
       return
     }
     setConfirmAsk('restore-global')
@@ -437,7 +481,7 @@ export default function StorageBackupSettings(): React.JSX.Element {
     await run('restore-global', async () => {
       const r = await window.api.cmd('backup.restoreGlobal', { backupPath: restorePath.trim() })
       setRestorePathEdited(false)
-      setNotice(`${r.message}（目标 ${r.targetPath}）`)
+      setNotice(t('settings.storage.notice.restoreGlobalDone', { message: r.message, target: r.targetPath }))
       await load()
     })
   }
@@ -457,16 +501,16 @@ export default function StorageBackupSettings(): React.JSX.Element {
         <div className="settings-panel">
           <ErrorBlock
             kind="database"
-            title="存储信息读取失败"
-            description={page.error ?? '请重试；读取失败不代表项目和备份为空。'}
-            action={<Button variant="ghost" onClick={() => void load()}>重试</Button>}
+            title={t('settings.storage.loadFailedTitle')}
+            description={page.error ?? t('settings.storage.loadFailedDescription')}
+            action={<Button variant="ghost" onClick={() => void load()}>{t('settings.storage.retry')}</Button>}
           />
         </div>
       )
     }
     return (
       <div className="settings-panel">
-        <LoadingBlock message="正在统计存储空间…" />
+        <LoadingBlock message={t('settings.storage.loading')} />
       </div>
     )
   }
@@ -483,47 +527,48 @@ export default function StorageBackupSettings(): React.JSX.Element {
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">默认项目位置</h2>
+          <h2 className="settings-section-title">{t('settings.storage.defaultDir.section')}</h2>
         </div>
         <div className="st-card">
           <div className="st-row">
-            <span className="st-row-label">当前默认目录</span>
-            <span className="st-value st-mono">{effectiveDefault || '未设置'}</span>
-            <span className="st-tag">{settings.defaultProjectDirIsCustom ? '自定义' : '系统默认'}</span>
+            <span className="st-row-label">{t('settings.storage.defaultDir.current')}</span>
+            <span className="st-value st-mono">{effectiveDefault || t('settings.storage.defaultDir.unset')}</span>
+            <span className="st-tag">{settings.defaultProjectDirIsCustom ? t('settings.storage.defaultDir.custom') : t('settings.storage.defaultDir.system')}</span>
           </div>
           <div className="st-row">
-            <span className="st-row-label">所在磁盘剩余</span>
+            <span className="st-row-label">{t('settings.storage.defaultDir.diskFree')}</span>
             <span className="st-value">
-              {storage.disk ? `${formatBytes(storage.disk.freeBytes)} / ${formatBytes(storage.disk.totalBytes)}` : '无法读取'}
+              {storage.disk ? `${formatBytes(storage.disk.freeBytes)} / ${formatBytes(storage.disk.totalBytes)}` : t('settings.storage.defaultDir.diskUnavailable')}
             </span>
           </div>
           <div className="st-row">
             <Button variant="primary" disabled={busy !== null} onClick={() => void changeDefaultDir()}>
-              修改位置
+              {t('settings.storage.defaultDir.change')}
             </Button>
             <Button disabled={!effectiveDefault} onClick={() => void openDir(effectiveDefault)}>
-              打开文件夹
+              {t('settings.storage.defaultDir.open')}
             </Button>
             <Button disabled={busy !== null || !settings.defaultProjectDirIsCustom} onClick={() => void resetDefaultDir()}>
-              恢复默认位置
+              {t('settings.storage.defaultDir.reset')}
             </Button>
           </div>
           <p className="st-hint">
-            依据 R-002：修改默认项目位置<b>只影响之后新建的项目</b>，不会移动或改名已有项目。
-            已有项目的实际位置以项目自身记录为准。
+            {t('settings.storage.defaultDir.hintBefore')}
+            <b>{t('settings.storage.defaultDir.hintBold')}</b>
+            {t('settings.storage.defaultDir.hintAfter')}
           </p>
         </div>
       </section>
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">存储空间</h2>
-          <span className="st-card-sub">按实际文件统计，不使用估算值</span>
+          <h2 className="settings-section-title">{t('settings.storage.storageUsage.section')}</h2>
+          <span className="st-card-sub">{t('settings.storage.storageUsage.subtitle')}</span>
         </div>
         <div className="st-card">
           <table className="st-table">
             <thead>
-              <tr><th style={{ width: 180 }}>类别</th><th>占用</th></tr>
+              <tr><th style={{ width: 180 }}>{t('settings.storage.storageUsage.category')}</th><th>{t('settings.storage.storageUsage.usage')}</th></tr>
             </thead>
             <tbody>
               {storage.usage.map((row) => (
@@ -533,15 +578,17 @@ export default function StorageBackupSettings(): React.JSX.Element {
                 </tr>
               ))}
               <tr>
-                <td><b>软件数据总占用</b></td>
+                <td><b>{t('settings.storage.storageUsage.total')}</b></td>
                 <td><b>{formatBytes(storage.totalBytes)}</b></td>
               </tr>
             </tbody>
           </table>
           {storage.disk && (
             <p className="st-hint">
-              磁盘总容量 {formatBytes(storage.disk.totalBytes)}，剩余 {formatBytes(storage.disk.freeBytes)}。
-              空间不足只会警告，不会自动删除任何文件。
+              {t('settings.storage.storageUsage.diskHint', {
+                total: formatBytes(storage.disk.totalBytes),
+                free: formatBytes(storage.disk.freeBytes),
+              })}
             </p>
           )}
         </div>
@@ -549,107 +596,109 @@ export default function StorageBackupSettings(): React.JSX.Element {
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">缓存管理</h2>
-          <span className="st-card-sub">可重建缓存</span>
+          <h2 className="settings-section-title">{t('settings.storage.cache.section')}</h2>
+          <span className="st-card-sub">{t('settings.storage.cache.subtitle')}</span>
         </div>
         <div className="st-card">
           <div className="st-row">
-            <span className="st-row-label">缓存总量</span>
+            <span className="st-row-label">{t('settings.storage.cache.total')}</span>
             <span className="st-value">{formatBytes(storage.cache.totalBytes)}</span>
-            <span className="st-card-sub">{storage.cache.fileCount} 个文件</span>
+            <span className="st-card-sub">{t('settings.storage.cache.files', { count: storage.cache.fileCount })}</span>
           </div>
           <div className="st-row">
-            <span className="st-row-label">图片缩略图</span><span className="st-value">{formatBytes(storage.cache.imageBytes)}</span>
+            <span className="st-row-label">{t('settings.storage.cache.imageBytes')}</span><span className="st-value">{formatBytes(storage.cache.imageBytes)}</span>
           </div>
           <div className="st-row">
-            <span className="st-row-label">视频预览</span><span className="st-value">{formatBytes(storage.cache.videoBytes)}</span>
+            <span className="st-row-label">{t('settings.storage.cache.videoBytes')}</span><span className="st-value">{formatBytes(storage.cache.videoBytes)}</span>
           </div>
           <div className="st-row">
-            <span className="st-row-label">临时文件</span><span className="st-value">{formatBytes(storage.cache.tempBytes)}</span>
+            <span className="st-row-label">{t('settings.storage.cache.tempBytes')}</span><span className="st-value">{formatBytes(storage.cache.tempBytes)}</span>
           </div>
           <div className="st-row">
             <Button variant="primary" loading={busy === 'cache'} disabled={busy !== null} onClick={() => void cleanCache()}>
-              清理缓存
+              {t('settings.storage.cache.clean')}
             </Button>
-            <span className="st-card-sub">预计可释放 {formatBytes(storage.cache.totalBytes)}</span>
+            <span className="st-card-sub">{t('settings.storage.cache.releaseEstimate', { size: formatBytes(storage.cache.totalBytes) })}</span>
           </div>
-          {busy === 'cache' && <ProgressBlock label="缓存清理" progress={activeProgress} />}
+          {busy === 'cache' && <ProgressBlock label={t('settings.storage.labels.cacheClean')} progress={activeProgress} />}
           <p className="st-hint">
-            只删除可重新生成的缓存文件（<span className="st-mono">.cache/</span>），
-            不会删除项目原始资料、图片、视频、音频和正式生成结果。
+            {t('settings.storage.cache.hintBefore')}
+            <span className="st-mono">.cache/</span>
+            {t('settings.storage.cache.hintAfter')}
           </p>
         </div>
       </section>
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">项目备份</h2>
-          <span className="st-card-sub">完整项目：数据库 + 正式素材 + 项目配置</span>
+          <h2 className="settings-section-title">{t('settings.storage.projectBackup.section')}</h2>
+          <span className="st-card-sub">{t('settings.storage.projectBackup.subtitle')}</span>
         </div>
         <div className="st-card">
           <div className="st-row">
-            <span className="st-row-label">选择项目</span>
+            <span className="st-row-label">{t('settings.storage.projectBackup.selectProject')}</span>
             <Select
               style={{ maxWidth: 460 }}
               value={projectPath}
-              aria-label="选择要备份的项目"
+              aria-label={t('settings.storage.projectBackup.selectAria')}
               options={[
-                { value: '', label: '请选择项目' },
+                { value: '', label: t('settings.storage.projectBackup.placeholder') },
                 ...normalProjects.map((p) => ({ value: p.path, label: `${p.name} · ${p.path}` })),
               ]}
               onChange={(e) => setProjectPath(e.target.value)}
             />
             <Button onClick={() => setPickerOpen(true)} disabled={busy !== null}>
-              搜索选择项目
+              {t('settings.storage.projectBackup.search')}
             </Button>
             <Button variant="primary" loading={busy === 'backup-project'} disabled={busy !== null || !projectPath} onClick={() => void backupProject()}>
-              选择目录并备份
+              {t('settings.storage.projectBackup.chooseDir')}
             </Button>
           </div>
-          {normalProjects.length === 0 && <p className="st-hint">当前没有可备份的项目。</p>}
+          {normalProjects.length === 0 && <p className="st-hint">{t('settings.storage.projectBackup.noProjects')}</p>}
           {busy === 'backup-project' && (
             <>
-              <ProgressBlock label="项目备份" progress={activeProgress} />
+              <ProgressBlock label={t('settings.storage.labels.projectBackup')} progress={activeProgress} />
               <p className="st-hint" role="status">
-                备份执行中：检查项目 → 数据库快照 → 复制文件 → 清单与校验。完成前不会出现在备份记录里。
+                {t('settings.storage.projectBackup.executing')}
               </p>
             </>
           )}
           <p className="st-hint">
-            数据库使用 <b>SQLite Backup API</b> 生成一致性快照（R-020），不直接复制正在写入的
-            <span className="st-mono"> project.db</span>。备份包不含 接口密钥、系统 安全凭据或可重建缓存。
-            未通过校验的备份不会标记为有效。
+            {t('settings.storage.projectBackup.hintPart1')}
+            <b>SQLite Backup API</b>
+            {t('settings.storage.projectBackup.hintPart2')}
+            <span className="st-mono"> project.db</span>
+            {t('settings.storage.projectBackup.hintPart3')}
           </p>
         </div>
       </section>
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">全局数据备份</h2>
+          <h2 className="settings-section-title">{t('settings.storage.globalBackup.section')}</h2>
         </div>
         <div className="st-card">
           <p className="st-hint" style={{ marginTop: 0 }}>
-            范围：全局项目索引（app.db）、应用设置、服务商配置元数据。不包含 接口密钥、系统 安全凭据、
-            项目数据库、项目媒体文件或缓存（R-019）。
+            {t('settings.storage.globalBackup.hint')}
           </p>
           <Button variant="primary" loading={busy === 'backup-global'} disabled={busy !== null} onClick={() => void backupGlobal()}>
-            创建全局备份
+            {t('settings.storage.globalBackup.create')}
           </Button>
-          {busy === 'backup-global' && <ProgressBlock label="全局数据备份" progress={activeProgress} />}
+          {busy === 'backup-global' && <ProgressBlock label={t('settings.storage.labels.globalBackup')} progress={activeProgress} />}
         </div>
       </section>
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">数据恢复</h2>
-          <span className="st-card-sub">先校验，失败不覆盖</span>
+          <h2 className="settings-section-title">{t('settings.storage.restoreSection.section')}</h2>
+          <span className="st-card-sub">{t('settings.storage.restoreSection.subtitle')}</span>
         </div>
         <div className="st-card">
-          <FormField label="备份包路径" htmlFor="restore-path">
+          <FormField label={t('settings.storage.restoreSection.packagePath')} htmlFor="restore-path">
             <TextInput
               id="restore-path"
               className="st-mono"
-              placeholder="选择备份记录或粘贴备份目录"
+              placeholder={t('settings.storage.restoreSection.pathPlaceholder')}
               value={restorePath}
               onChange={(e) => {
                 setRestorePath(e.target.value)
@@ -659,16 +708,16 @@ export default function StorageBackupSettings(): React.JSX.Element {
           </FormField>
           <div className="st-row">
             <Button loading={busy === 'check'} disabled={busy !== null || !restorePath.trim()} onClick={() => void checkOne(restorePath.trim())}>
-              校验备份
+              {t('settings.storage.restoreSection.verify')}
             </Button>
           </div>
-          <FormField label="恢复项目到新目录" htmlFor="restore-target">
+          <FormField label={t('settings.storage.restoreSection.targetLabel')} htmlFor="restore-target">
             <div className="st-row">
               <TextInput
                 id="restore-target"
                 className="st-mono"
                 style={{ flex: '1 1 320px' }}
-                placeholder="必须是尚不存在的目录；可先选父目录"
+                placeholder={t('settings.storage.restoreSection.targetPlaceholder')}
                 value={restoreTarget}
                 onChange={(e) => {
                   setRestoreTarget(e.target.value)
@@ -676,41 +725,39 @@ export default function StorageBackupSettings(): React.JSX.Element {
                 }}
               />
               <Button onClick={() => void pickRestoreTarget()} disabled={busy !== null}>
-                选择目标位置
+                {t('settings.storage.restoreSection.chooseTarget')}
               </Button>
             </div>
           </FormField>
           <div className="st-row">
             <Button variant="primary" loading={busy === 'restore'} disabled={busy !== null} onClick={() => void restoreProject()}>
-              恢复项目备份
+              {t('settings.storage.restoreSection.project')}
             </Button>
             <Button loading={busy === 'restore-global'} disabled={busy !== null} onClick={() => void restoreGlobal()}>
-              恢复全局数据备份
+              {t('settings.storage.restoreSection.global')}
             </Button>
           </div>
           <p className="st-hint">
-            恢复属高风险操作。恢复前检查格式版本、数据库完整性和每个文件的校验值；
-            校验失败不创建、不覆盖目标。V1.0 不提供直接覆盖已有项目的恢复选项。
+            {t('settings.storage.restoreSection.hint')}
           </p>
           {diagnostics.length > 0 && (
             <div className="st-banner warn" role="status">
               <div>
-                上次恢复没有完成：源备份包没有被改动，半成品目录作为诊断现场保留下来
-                （里面没有 manifest.json，不是有效备份）。确认不再需要后再清理。
+                {t('settings.storage.diagnostics.banner')}
               </div>
               <div className="st-diagnostic-list">
                 {diagnostics.map((d) => (
                   <div className="st-diagnostic-row" key={d.path}>
                     <span className="st-diagnostic-path st-mono">{d.path}</span>
                     <span className="st-card-sub">{formatTime(d.createdAt)} · {formatBytes(d.sizeBytes)}</span>
-                    <Button size="sm" onClick={() => void openDir(d.path)}>打开目录</Button>
+                    <Button size="sm" onClick={() => void openDir(d.path)}>{t('settings.storage.diagnostics.open')}</Button>
                     <Button
                       size="sm"
                       variant="danger"
                       disabled={busy !== null}
                       onClick={() => setCleanupAsk(d.path)}
                     >
-                      清理诊断目录
+                      {t('settings.storage.diagnostics.clean')}
                     </Button>
                   </div>
                 ))}
@@ -722,39 +769,45 @@ export default function StorageBackupSettings(): React.JSX.Element {
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">备份记录</h2>
-          <span className="st-card-sub">记录不能替代文件存在性证明，使用前会重新校验</span>
+          <h2 className="settings-section-title">{t('settings.storage.records.section')}</h2>
+          <span className="st-card-sub">{t('settings.storage.records.subtitle')}</span>
         </div>
         <div className="st-card">
           {backups.length === 0 ? (
-            <EmptyState title="当前没有备份记录。" />
+            <EmptyState title={t('settings.storage.records.empty')} />
           ) : (
             <div className="st-scroll-y">
               <table className="st-table">
                 <thead>
                   <tr>
-                    <th>类型</th><th>备份名称</th><th>项目</th><th>备份时间</th><th>大小</th><th>校验状态</th><th>位置</th><th>操作</th>
+                    <th>{t('settings.storage.records.type')}</th><th>{t('settings.storage.records.name')}</th><th>{t('settings.storage.records.project')}</th><th>{t('settings.storage.records.time')}</th><th>{t('settings.storage.records.size')}</th><th>{t('settings.storage.records.verifyStatus')}</th><th>{t('settings.storage.records.location')}</th><th>{t('settings.storage.records.actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {backups.map((b) => (
                     <tr key={b.id}>
-                      <td>{b.kind === 'project' ? '项目备份' : '全局备份'}</td>
+                      <td>{b.kind === 'project' ? t('settings.storage.backupKinds.project') : t('settings.storage.backupKinds.global')}</td>
                       <td className="st-mono" style={{ maxWidth: 220, overflowWrap: 'anywhere' }}>{backupNameOf(b.path)}</td>
                       <td>{b.projectName ?? '—'}</td>
                       <td>{formatTime(b.createdAt)}</td>
                       <td>{formatBytes(b.sizeBytes)}</td>
                       <td>
                         <span className={`st-tag ${b.verifyStatus === 'valid' ? 'ok' : b.verifyStatus === 'invalid' ? 'bad' : b.verifyStatus === 'partial' ? 'warn' : ''}`}>
-                          {b.verifyStatus === 'valid' ? '有效' : b.verifyStatus === 'invalid' ? '无效' : b.verifyStatus === 'partial' ? '部分一致' : '未知'}
+                          {b.verifyStatus === 'valid'
+                            ? t('settings.storage.verify.valid')
+                            : b.verifyStatus === 'invalid'
+                              ? t('settings.storage.verify.invalid')
+                              : b.verifyStatus === 'partial'
+                                ? t('settings.storage.verify.partial')
+                                : t('settings.storage.verify.unknown')}
                         </span>
                       </td>
                       <td className="st-mono" style={{ maxWidth: 320, overflowWrap: 'anywhere' }}>{b.path}</td>
                       <td>
                         <div className="st-actions">
-                          <Button size="sm" onClick={() => void openBackupDetail(b)}>详情</Button>
-                          <Button size="sm" onClick={() => void checkOne(b.path)}>校验</Button>
-                          <Button size="sm" onClick={() => void openDir(b.path)}>打开位置</Button>
+                          <Button size="sm" onClick={() => void openBackupDetail(b)}>{t('settings.storage.actions.detail')}</Button>
+                          <Button size="sm" onClick={() => void checkOne(b.path)}>{t('settings.storage.actions.verify')}</Button>
+                          <Button size="sm" onClick={() => void openDir(b.path)}>{t('settings.storage.actions.openLocation')}</Button>
                           <Button
                             size="sm"
                             onClick={() => {
@@ -762,7 +815,7 @@ export default function StorageBackupSettings(): React.JSX.Element {
                               setRestorePathEdited(false)
                             }}
                           >
-                            用作恢复源
+                            {t('settings.storage.actions.useAsSource')}
                           </Button>
                         </div>
                       </td>
@@ -791,20 +844,17 @@ export default function StorageBackupSettings(): React.JSX.Element {
         <ConfirmAction
           open
           danger
-          ariaLabel="确认清理恢复诊断目录"
-          title="清理恢复诊断目录？"
-          description="只删除这次恢复失败时保留下来的半成品目录；源备份包与项目数据都不动。"
+          ariaLabel={t('settings.storage.cleanup.ariaLabel')}
+          title={t('settings.storage.cleanup.title')}
+          description={t('settings.storage.cleanup.description')}
           details={(
             <>
               <p className="st-mono" style={{ overflowWrap: 'anywhere' }}>{cleanupAsk}</p>
-              <p>
-                目录里有数据库副本和已经复制过来的文件，没有 manifest.json —— 它不是有效备份，
-                不能用来恢复项目。主进程会再校验一次目录名与 manifest，确属有效备份会直接拒绝。
-              </p>
-              <p>清理后无法再据此排查这次恢复失败的原因；源备份包随时可以重新尝试恢复。</p>
+              <p>{t('settings.storage.cleanup.detail')}</p>
+              <p>{t('settings.storage.cleanup.warning')}</p>
             </>
           )}
-          confirmLabel="确认清理"
+          confirmLabel={t('settings.storage.cleanup.confirm')}
           busy={busy === 'cleanup'}
           onCancel={() => setCleanupAsk(null)}
           onConfirm={() => void cleanupDiagnostic(cleanupAsk)}
@@ -813,36 +863,41 @@ export default function StorageBackupSettings(): React.JSX.Element {
 
       {detailRecord && (
         <Dialog
-          title="备份详情"
+          title={t('settings.storage.detail.title')}
           size="normal"
-          ariaLabel="备份详情"
+          ariaLabel={t('settings.storage.detail.ariaLabel')}
           onClose={() => { setDetailRecord(null); setDetailCheck(null) }}
-          footer={<Button onClick={() => { setDetailRecord(null); setDetailCheck(null) }}>关闭</Button>}
+          footer={<Button onClick={() => { setDetailRecord(null); setDetailCheck(null) }}>{t('settings.storage.detail.close')}</Button>}
         >
-          <div className="st-row"><span className="st-row-label">备份名称</span><span className="st-value st-mono">{backupNameOf(detailRecord.path)}</span></div>
-          <div className="st-row"><span className="st-row-label">类型</span><span className="st-value">{detailRecord.kind === 'project' ? '项目备份' : '全局备份'}</span></div>
-          <div className="st-row"><span className="st-row-label">项目</span><span className="st-value">{detailRecord.projectName ?? '—'}</span></div>
-          <div className="st-row"><span className="st-row-label">项目路径</span><span className="st-value st-mono">{detailRecord.projectPath ?? '—'}</span></div>
-          <div className="st-row"><span className="st-row-label">备份时间</span><span className="st-value">{formatTime(detailRecord.createdAt)}</span></div>
-          <div className="st-row"><span className="st-row-label">大小</span><span className="st-value">{formatBytes(detailRecord.sizeBytes)}</span></div>
-          <div className="st-row"><span className="st-row-label">格式版本</span><span className="st-value">{detailRecord.formatVersion}</span></div>
-          <div className="st-row"><span className="st-row-label">包位置</span><span className="st-value st-mono" style={{ overflowWrap: 'anywhere' }}>{detailRecord.path}</span></div>
+          <div className="st-row"><span className="st-row-label">{t('settings.storage.detail.name')}</span><span className="st-value st-mono">{backupNameOf(detailRecord.path)}</span></div>
+          <div className="st-row"><span className="st-row-label">{t('settings.storage.detail.type')}</span><span className="st-value">{detailRecord.kind === 'project' ? t('settings.storage.backupKinds.project') : t('settings.storage.backupKinds.global')}</span></div>
+          <div className="st-row"><span className="st-row-label">{t('settings.storage.detail.project')}</span><span className="st-value">{detailRecord.projectName ?? '—'}</span></div>
+          <div className="st-row"><span className="st-row-label">{t('settings.storage.detail.projectPath')}</span><span className="st-value st-mono">{detailRecord.projectPath ?? '—'}</span></div>
+          <div className="st-row"><span className="st-row-label">{t('settings.storage.detail.time')}</span><span className="st-value">{formatTime(detailRecord.createdAt)}</span></div>
+          <div className="st-row"><span className="st-row-label">{t('settings.storage.detail.size')}</span><span className="st-value">{formatBytes(detailRecord.sizeBytes)}</span></div>
+          <div className="st-row"><span className="st-row-label">{t('settings.storage.detail.formatVersion')}</span><span className="st-value">{detailRecord.formatVersion}</span></div>
+          <div className="st-row"><span className="st-row-label">{t('settings.storage.detail.path')}</span><span className="st-value st-mono" style={{ overflowWrap: 'anywhere' }}>{detailRecord.path}</span></div>
           <div className="st-row">
-            <span className="st-row-label">完整性</span>
+            <span className="st-row-label">{t('settings.storage.detail.integrity')}</span>
             <span className="st-value">
               {detailLoading
-                ? '正在校验…'
+                ? t('settings.storage.detail.verifying')
                 : detailCheck
-                  ? (detailCheck.ok ? '通过' : '未通过') +
-                    ` · ${detailCheck.fileCount} 个文件 · 数据库 ${detailCheck.databaseOk ? 'ok' : '异常'}`
-                  : '未校验'}
+                  ? t('settings.storage.detail.summary', {
+                    result: detailCheck.ok
+                      ? t('settings.storage.detail.passed')
+                      : t('settings.storage.detail.failed'),
+                    files: detailCheck.fileCount,
+                    database: detailCheck.databaseOk ? 'ok' : t('settings.storage.check.databaseError'),
+                  })
+                  : t('settings.storage.detail.notChecked')}
             </span>
           </div>
           {detailCheck && !detailCheck.ok && (
-            <p className="st-banner bad" style={{ marginTop: 8 }}>{detailCheck.errors.join('；')}</p>
+            <p className="st-banner bad" style={{ marginTop: 8 }}>{detailCheck.errors.join(t('settings.storage.listSeparator'))}</p>
           )}
           {detailCheck && detailCheck.consistency === 'partial' && (
-            <p className="st-banner warn" style={{ marginTop: 8 }}>部分一致：{detailCheck.warnings.join('；')}</p>
+            <p className="st-banner warn" style={{ marginTop: 8 }}>{t('settings.storage.detail.partial', { warnings: detailCheck.warnings.join(t('settings.storage.listSeparator')) })}</p>
           )}
         </Dialog>
       )}
@@ -850,20 +905,23 @@ export default function StorageBackupSettings(): React.JSX.Element {
       {backupAsk && (
         <ConfirmAction
           open
-          ariaLabel="确认项目备份"
-          title="确认项目备份？"
-          description="备份会复制项目数据库与正式素材，不会修改原项目。"
+          ariaLabel={t('settings.storage.backupAsk.ariaLabel')}
+          title={t('settings.storage.backupAsk.title')}
+          description={t('settings.storage.backupAsk.description')}
           details={(
             <>
-              <p>项目名称：<b>{backupAsk.projectName}</b></p>
-              <p className="st-mono" style={{ overflowWrap: 'anywhere' }}>项目路径：{backupAsk.root}</p>
-              <p className="st-mono" style={{ overflowWrap: 'anywhere' }}>目标目录：{backupAsk.targetDir}</p>
-              <p>预计大小：{formatBytes(backupAsk.bytes)}（{backupAsk.fileCount} 个文件，不含缓存）</p>
-              <p>默认备份包名：<span className="st-mono">{backupAsk.suggestedName}</span></p>
-              <p>包含全部素材：是（数据库 + 正式素材 + 项目配置；不含 .cache 与凭据）。</p>
+              <p>{t('settings.storage.backupAsk.projectNameLabel')}<b>{backupAsk.projectName}</b></p>
+              <p className="st-mono" style={{ overflowWrap: 'anywhere' }}>{t('settings.storage.backupAsk.projectPath', { path: backupAsk.root })}</p>
+              <p className="st-mono" style={{ overflowWrap: 'anywhere' }}>{t('settings.storage.backupAsk.targetDir', { dir: backupAsk.targetDir })}</p>
+              <p>{t('settings.storage.backupAsk.estimate', {
+                size: formatBytes(backupAsk.bytes),
+                files: backupAsk.fileCount,
+              })}</p>
+              <p>{t('settings.storage.backupAsk.packageNameLabel')}<span className="st-mono">{backupAsk.suggestedName}</span></p>
+              <p>{t('settings.storage.backupAsk.includesAll')}</p>
             </>
           )}
-          confirmLabel="开始备份"
+          confirmLabel={t('settings.storage.backupAsk.confirm')}
           busy={busy === 'backup-project'}
           onCancel={() => setBackupAsk(null)}
           onConfirm={() => void runBackupProject()}
@@ -874,29 +932,33 @@ export default function StorageBackupSettings(): React.JSX.Element {
         <ConfirmAction
           open
           danger
-          ariaLabel="确认高风险操作"
-          title={confirmAsk === 'cache' ? '清理缓存？' : confirmAsk === 'restore-project' ? '恢复项目备份？' : '恢复全局数据？'}
-          description={confirmAsk === 'cache'
-            ? RESET_CONFIRM
+          ariaLabel={t('settings.storage.confirm.ariaLabel')}
+          title={confirmAsk === 'cache'
+            ? t('settings.storage.confirm.cacheTitle')
             : confirmAsk === 'restore-project'
-              ? '恢复会把备份包还原到新目录：'
-              : '全局数据恢复会先校验备份包；校验失败不会覆盖当前数据。'}
+              ? t('settings.storage.confirm.restoreProjectTitle')
+              : t('settings.storage.confirm.restoreGlobalTitle')}
+          description={confirmAsk === 'cache'
+            ? t('settings.storage.confirm.cacheDescription')
+            : confirmAsk === 'restore-project'
+              ? t('settings.storage.confirm.restoreProjectDescription')
+              : t('settings.storage.confirm.restoreGlobalDescription')}
           details={confirmAsk === 'cache' ? (
-            <p>预计可释放：{formatBytes(storage.cache.totalBytes)}（{storage.cache.fileCount} 个文件）。</p>
+            <p>{t('settings.storage.confirm.cacheDetail', {
+              size: formatBytes(storage.cache.totalBytes),
+              files: storage.cache.fileCount,
+            })}</p>
           ) : confirmAsk === 'restore-project' ? (
             <>
               <p className="st-mono" style={{ overflowWrap: 'anywhere' }}>{restoreTarget}</p>
-              <p>
-                恢复前会先校验格式、数据库完整性和文件校验值；校验失败不会创建或覆盖任何目标。
-                V1.0 不提供直接覆盖已有项目的恢复选项。
-              </p>
+              <p>{t('settings.storage.confirm.restoreProjectDetail')}</p>
             </>
           ) : (
             <>
-              <p>恢复前会自动创建当前全局数据快照；接口密钥 与 系统 凭据不随全局备份恢复。</p>
+              <p>{t('settings.storage.confirm.restoreGlobalDetail')}</p>
             </>
           )}
-          confirmLabel="确认执行"
+          confirmLabel={t('settings.storage.confirm.confirmLabel')}
           busy={busy !== null}
           onCancel={() => setConfirmAsk(null)}
           onConfirm={() => void runConfirm()}

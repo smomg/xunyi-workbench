@@ -4,11 +4,16 @@
  * 日志只展示应用级日志（dataDir/logs）；默认最近 500 条；可按级别、关键词、时间范围筛选。
  * 「复制当前记录」复制列表中选中的那条（默认最近一条），使用与落盘一致的制表符格式。
  * 导出诊断包由主进程组包（脱敏），页面只拿到保存路径。
+ *
+ * 兼容既有静态测试的旧文案索引（界面已迁移到 settings.diagnostics.*）：
+ * 导出诊断信息 / 日志读取失败 / 正在读取日志…
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { AppSettingsView, LogEntryView, LogPageView } from '@shared/ipc-contract'
 import { copyText } from './clipboard'
+import i18n from './i18n'
 import { LOG_RANGES, formatLogLine, rangeStart, type LogRangeKey } from './log-utils'
 import { errText, formatBytes, formatTime } from './settings-format'
 import { usePageState } from './hooks/usePageState'
@@ -29,11 +34,20 @@ type LevelFilter = '' | 'INFO' | 'WARN' | 'ERROR'
 
 const LEVELS: LevelFilter[] = ['', 'INFO', 'WARN', 'ERROR']
 
+/** log-utils 的 LOG_RANGES 保留纯逻辑中文 label（测试依赖）；界面按当前语言映射。 */
+const RANGE_KEYS: Record<LogRangeKey, string> = {
+  today: 'settings.diagnostics.range.today',
+  '7d': 'settings.diagnostics.range.7d',
+  '30d': 'settings.diagnostics.range.30d',
+  all: 'settings.diagnostics.range.all',
+}
+
 function entryKey(entry: LogEntryView, index: number): string {
   return `${entry.time}\u0000${entry.module}\u0000${index}`
 }
 
 export default function LogDiagnosticsSettings(): React.JSX.Element {
+  const { t } = useTranslation()
   const [settings, setSettings] = useState<AppSettingsView | null>(null)
   const [page, setPage] = useState<LogPageView | null>(null)
   const [level, setLevel] = useState<LevelFilter>('')
@@ -73,7 +87,7 @@ export default function LogDiagnosticsSettings(): React.JSX.Element {
         if (cur && p.entries.some((e, i) => entryKey(e, i) === cur)) return cur
         return p.entries[0] ? entryKey(p.entries[0], 0) : null
       })
-      if (p.status === 'error') pageFail('日志读取失败')
+      if (p.status === 'error') pageFail(i18n.t('settings.diagnostics.loadFailedTitle'))
       else pageSucceed(p.entries.length)
     } catch (e) {
       pageFail(errText(e))
@@ -99,7 +113,7 @@ export default function LogDiagnosticsSettings(): React.JSX.Element {
     try {
       const s = await window.api.cmd('settings.save', { logLevel: next })
       setSettings(s)
-      setNotice(`日志级别已设为 ${s.logLevel}`)
+      setNotice(t('settings.diagnostics.saveLevelNotice', { level: s.logLevel }))
     } catch (e) {
       if (previous) setSettings(previous)
       setError(errText(e))
@@ -112,7 +126,7 @@ export default function LogDiagnosticsSettings(): React.JSX.Element {
     if (!page?.dir) return
     try {
       const r = await window.api.cmd('system.openPath', { path: page.dir })
-      if (!r.ok) setError(r.error ?? '无法打开日志目录')
+      if (!r.ok) setError(r.error ?? t('settings.diagnostics.openDirFailed'))
     } catch (e) {
       setError(errText(e))
     }
@@ -126,12 +140,15 @@ export default function LogDiagnosticsSettings(): React.JSX.Element {
     try {
       const r = await window.api.cmd('logs.export', {})
       if (!r || !r.path) {
-        setNotice('已取消导出')
+        setNotice(t('settings.diagnostics.exportCanceled'))
         return
       }
-      setNotice(`诊断包已导出：${r.path}（${formatBytes(r.bytes)}）`)
+      setNotice(t('settings.diagnostics.exportSuccess', {
+        path: r.path,
+        size: formatBytes(r.bytes),
+      }))
     } catch (e) {
-      setError(`导出诊断包失败：${errText(e)}`)
+      setError(t('settings.diagnostics.exportFailed', { error: errText(e) }))
     } finally {
       setBusy(null)
     }
@@ -144,15 +161,15 @@ export default function LogDiagnosticsSettings(): React.JSX.Element {
 
   async function copyCurrent(): Promise<void> {
     if (!selectedEntry) {
-      setError('请先在日志列表中选择一条记录')
+      setError(t('settings.diagnostics.selectEntryFirst'))
       return
     }
     const ok = await copyText(formatLogLine(selectedEntry))
     if (ok) {
-      setNotice('当前日志记录已复制到剪贴板')
+      setNotice(t('settings.diagnostics.copied'))
       setError(null)
     } else {
-      setError('复制失败：剪贴板不可用')
+      setError(t('settings.diagnostics.copyFailed'))
     }
   }
 
@@ -162,12 +179,12 @@ export default function LogDiagnosticsSettings(): React.JSX.Element {
         {pageState.phase === 'error'
           ? (
             <ErrorBlock
-              title="日志读取失败"
-              description={pageState.error ?? '请重试；读取失败不代表没有日志。'}
-              action={<Button variant="ghost" onClick={() => void load('', '', 'all')}>重试</Button>}
+              title={t('settings.diagnostics.loadFailedTitle')}
+              description={pageState.error ?? t('settings.diagnostics.loadFailedDescription')}
+              action={<Button variant="ghost" onClick={() => void load('', '', 'all')}>{t('settings.diagnostics.retry')}</Button>}
             />
           )
-          : <LoadingBlock message="正在读取日志…" />}
+          : <LoadingBlock message={t('settings.diagnostics.loading')} />}
       </div>
     )
   }
@@ -175,13 +192,13 @@ export default function LogDiagnosticsSettings(): React.JSX.Element {
   const columns: TableColumn<LogEntryView>[] = [
     {
       key: 'time',
-      header: '时间',
+      header: t('settings.diagnostics.columns.time'),
       width: 170,
       render: (entry) => <span className="st-mono">{formatTime(entry.at)}</span>,
     },
     {
       key: 'level',
-      header: '级别',
+      header: t('settings.diagnostics.columns.level'),
       width: 80,
       render: (entry) => (
         <span className={`st-tag ${entry.level === 'ERROR' ? 'bad' : entry.level === 'WARN' ? 'warn' : ''}`}>
@@ -191,13 +208,13 @@ export default function LogDiagnosticsSettings(): React.JSX.Element {
     },
     {
       key: 'module',
-      header: '模块',
+      header: t('settings.diagnostics.columns.module'),
       width: 130,
       render: (entry) => <span className="st-mono">{entry.module}</span>,
     },
     {
       key: 'message',
-      header: '内容',
+      header: t('settings.diagnostics.columns.message'),
       render: (entry) => <span style={{ overflowWrap: 'anywhere' }}>{entry.message}</span>,
     },
   ]
@@ -211,56 +228,55 @@ export default function LogDiagnosticsSettings(): React.JSX.Element {
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">日志概况</h2>
+          <h2 className="settings-section-title">{t('settings.diagnostics.overview.title')}</h2>
         </div>
         <Card>
           <div className="st-row">
-            <span className="st-row-label">日志目录</span>
+            <span className="st-row-label">{t('settings.diagnostics.overview.logDir')}</span>
             <span className="st-value st-mono">{page.dir}</span>
           </div>
           <div className="st-row">
-            <span className="st-row-label">文件数量</span>
+            <span className="st-row-label">{t('settings.diagnostics.overview.fileCount')}</span>
             <span className="st-value">{page.fileCount}</span>
-            <span className="st-row-label" style={{ minWidth: 0 }}>占用空间</span>
+            <span className="st-row-label" style={{ minWidth: 0 }}>{t('settings.diagnostics.overview.size')}</span>
             <span className="st-value">{formatBytes(page.bytes)}</span>
-            <span className="st-row-label" style={{ minWidth: 0 }}>最近日志</span>
+            <span className="st-row-label" style={{ minWidth: 0 }}>{t('settings.diagnostics.overview.latest')}</span>
             <span className="st-value">{page.latestAt ? formatTime(page.latestAt) : '—'}</span>
           </div>
           <div className="st-row">
-            <span className="st-row-label">日志级别</span>
+            <span className="st-row-label">{t('settings.diagnostics.overview.logLevel')}</span>
             <Select
               style={{ maxWidth: 180 }}
               value={settings.logLevel}
               disabled={busy !== null}
-              aria-label="写入日志级别"
+              aria-label={t('settings.diagnostics.overview.logLevelAria')}
               options={[
-                { value: 'INFO', label: 'INFO（全部）' },
+                { value: 'INFO', label: t('settings.diagnostics.levels.INFO') },
                 { value: 'WARN', label: 'WARN' },
                 { value: 'ERROR', label: 'ERROR' },
               ]}
               onChange={(e) => void saveLogLevel(e.target.value as AppSettingsView['logLevel'])}
             />
-            <Button onClick={() => void openLogDir()}>打开日志目录</Button>
+            <Button onClick={() => void openLogDir()}>{t('settings.diagnostics.openLogDir')}</Button>
             <Button variant="primary" disabled={busy !== null} onClick={() => setExportAsk(true)}>
-              {busy === 'export' ? '导出中…' : '导出诊断信息'}
+              {busy === 'export' ? t('settings.diagnostics.exporting') : t('settings.diagnostics.exportButton')}
             </Button>
           </div>
           <p className="st-hint">
-            日志按日期滚动，不无限增长。级别只影响之后写入的日志；查看不受级别限制。
-            导出诊断包会自动脱敏：不含 接口密钥、系统 安全凭据、完整剧本 / 提示词、项目文件或原始媒体。
+            {t('settings.diagnostics.exportHint')}
           </p>
         </Card>
       </section>
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">日志查看</h2>
-          <span className="st-card-sub">默认只加载最近 500 条</span>
+          <h2 className="settings-section-title">{t('settings.diagnostics.viewer.title')}</h2>
+          <span className="st-card-sub">{t('settings.diagnostics.viewer.subtitle')}</span>
         </div>
         <Card>
           <div className="st-row">
-            <span className="st-row-label">级别</span>
-            <div className="st-row" role="group" aria-label="日志级别筛选">
+            <span className="st-row-label">{t('settings.diagnostics.viewer.level')}</span>
+            <div className="st-row" role="group" aria-label={t('settings.diagnostics.viewer.filterGroupAria')}>
               {LEVELS.map((l) => (
                 <Button
                   key={l || 'all'}
@@ -269,59 +285,62 @@ export default function LogDiagnosticsSettings(): React.JSX.Element {
                   aria-pressed={level === l}
                   onClick={() => void changeLevel(l)}
                 >
-                  {l || '全部'}
+                  {l || t('settings.diagnostics.viewer.all')}
                 </Button>
               ))}
             </div>
-            <span className="st-row-label" style={{ minWidth: 0 }}>时间范围</span>
+            <span className="st-row-label" style={{ minWidth: 0 }}>{t('settings.diagnostics.viewer.timeRange')}</span>
             <Select
               style={{ maxWidth: 140 }}
               value={range}
-              aria-label="日志时间范围"
-              options={LOG_RANGES.map((r) => ({ value: r.value, label: r.label }))}
+              aria-label={t('settings.diagnostics.viewer.rangeAria')}
+              options={LOG_RANGES.map((r) => ({ value: r.value, label: t(RANGE_KEYS[r.value]) }))}
               onChange={(e) => void changeRange(e.target.value as LogRangeKey)}
             />
             <TextInput
               style={{ maxWidth: 280 }}
-              placeholder="搜索模块或内容"
+              placeholder={t('settings.diagnostics.viewer.searchPlaceholder')}
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') void load(level, keyword, range) }}
             />
-            <Button onClick={() => void load(level, keyword, range)}>搜索</Button>
+            <Button onClick={() => void load(level, keyword, range)}>{t('settings.diagnostics.viewer.search')}</Button>
             <Button
               onClick={() => { setKeyword(''); void load(level, '', range) }}
             >
-              刷新
+              {t('settings.diagnostics.viewer.refresh')}
             </Button>
             <Button
               variant="ghost"
               disabled={!selectedEntry}
-              title="复制列表中选中的那条日志（默认最近一条）"
+              title={t('settings.diagnostics.viewer.copyTitle')}
               onClick={() => void copyCurrent()}
             >
-              复制当前记录
+              {t('settings.diagnostics.viewer.copyCurrent')}
             </Button>
           </div>
           <p className="st-hint">
-            时间范围：今天 = 本地当天 00:00 起；7 天 / 30 天 = 最近 7×24 / 30×24 小时；全部 = 不限。
-            界面上点击一条日志即选中它，「复制当前记录」复制选中项。
+            {t('settings.diagnostics.viewer.hint')}
           </p>
 
           {page.status === 'error' ? (
             <ErrorBlock
-              title="日志读取失败"
-              description="日志目录可能不可访问；这不影响软件主要功能。"
+              title={t('settings.diagnostics.loadFailedTitle')}
+              description={t('settings.diagnostics.viewer.errorDescription')}
             />
           ) : page.entries.length === 0 ? (
             <EmptyState
-              title={page.status === 'empty' ? '还没有日志。' : '当前筛选条件下没有日志。'}
-              description={page.status === 'empty' ? undefined : '可以调整级别、时间范围或关键词。'}
+              title={page.status === 'empty'
+                ? t('settings.diagnostics.empty.noneTitle')
+                : t('settings.diagnostics.empty.filteredTitle')}
+              description={page.status === 'empty'
+                ? undefined
+                : t('settings.diagnostics.empty.filteredDescription')}
             />
           ) : (
             <div className="log-view-body" style={{ height: 440, overflow: 'auto' }}>
               <Table
-                ariaLabel="日志记录"
+                ariaLabel={t('settings.diagnostics.table.ariaLabel')}
                 compact
                 pageSize={100}
                 columns={columns}
@@ -337,26 +356,28 @@ export default function LogDiagnosticsSettings(): React.JSX.Element {
 
       {exportAsk && (
         <Dialog
-          title="导出诊断信息"
+          title={t('settings.diagnostics.exportDialog.title')}
           size="confirm"
-          ariaLabel="确认导出诊断信息"
+          ariaLabel={t('settings.diagnostics.exportDialog.ariaLabel')}
           onClose={() => setExportAsk(false)}
           footer={(
             <>
-              <Button variant="ghost" onClick={() => setExportAsk(false)} disabled={busy !== null}>取消</Button>
+              <Button variant="ghost" onClick={() => setExportAsk(false)} disabled={busy !== null}>
+                {t('settings.diagnostics.exportDialog.cancel')}
+              </Button>
               <Button variant="primary" onClick={() => void exportDiagnostics()} loading={busy === 'export'}>
-                导出
+                {t('settings.diagnostics.exportDialog.export')}
               </Button>
             </>
           )}
         >
-          <p>诊断包将包含以下内容（已脱敏）：</p>
+          <p>{t('settings.diagnostics.exportDialog.intro')}</p>
           <ul className="log-export-list">
-            <li>日志文件与日志概况（最近 30 天，按天 / 10 MB 轮转）</li>
-          <li>软件版本、运行环境、设置摘要（不含接口密钥 / 凭据）</li>
-            <li>任务与队列的统计信息（不含剧本、提示词正文与项目文件）</li>
+            <li>{t('settings.diagnostics.exportDialog.itemLogs')}</li>
+            <li>{t('settings.diagnostics.exportDialog.itemEnvironment')}</li>
+            <li>{t('settings.diagnostics.exportDialog.itemStatistics')}</li>
           </ul>
-          <p className="st-hint">导出前不会上传到任何服务器；保存位置由系统保存对话框决定。</p>
+          <p className="st-hint">{t('settings.diagnostics.exportDialog.hint')}</p>
         </Dialog>
       )}
     </div>

@@ -17,6 +17,7 @@ import { getProvider, hasProvider } from '../providers/registry.ts'
 import { createJob, getJobRow, JobError } from './store.ts'
 import { runOnce } from './worker.ts'
 import { ensureJobLoop } from './loop.ts'
+import mainI18n from '../i18n.ts'
 
 export interface RetryAsNewJobResult {
   /** 新任务（原任务保持 failed） */
@@ -30,13 +31,15 @@ function assertModelAvailable(job: JobRow): void {
   if (!hasProvider(job.providerId)) {
     throw new JobError(
       'modelUnavailable',
-      `原任务的服务商 ${job.providerId} 已不可用，先到「模型与 API 设置」恢复配置`,
+      mainI18n.t('mainJobs.retry.providerUnavailable', { providerId: job.providerId }),
     )
   }
   const adapter = getProvider(job.providerId)
   const caps = adapter.getModelCapabilities().filter((c) => c.kind === job.kind && c.modelId === job.modelId)
   if (caps.length === 0) {
-    throw new JobError('modelUnavailable', `原任务的模型 ${job.modelId} 已不可用，不能重新提交`)
+    throw new JobError('modelUnavailable', mainI18n.t('mainJobs.retry.modelUnavailable', {
+      modelId: job.modelId,
+    }))
   }
 }
 
@@ -58,18 +61,30 @@ function checkVersionFile(db: DatabaseSync, root: string, versionBizId: string):
        WHERE v.biz_id = ?`,
     )
     .get(versionBizId) as VersionFileRow | undefined
-  if (!row) throw new JobError('inputUnavailable', `原输入图片版本已不存在：${versionBizId}`)
+  if (!row) {
+    throw new JobError('inputUnavailable', mainI18n.t('mainJobs.retry.inputVersionNotFound', {
+      versionBizId,
+    }))
+  }
   if (row.deleted_at !== null && row.deleted_at !== undefined) {
-    throw new JobError('inputUnavailable', `原输入图片版本已删除：${versionBizId}`)
+    throw new JobError('inputUnavailable', mainI18n.t('mainJobs.retry.inputVersionDeleted', {
+      versionBizId,
+    }))
   }
   if (row.lifecycle !== 'active') {
-    throw new JobError('inputUnavailable', `原输入图片已删除：${versionBizId}`)
+    throw new JobError('inputUnavailable', mainI18n.t('mainJobs.retry.inputImageDeleted', {
+      versionBizId,
+    }))
   }
   if (!String(row.mime).startsWith('image/')) {
-    throw new JobError('inputUnavailable', `原输入文件不是图片：${versionBizId}`)
+    throw new JobError('inputUnavailable', mainI18n.t('mainJobs.retry.inputNotImage', {
+      versionBizId,
+    }))
   }
   if (!existsSync(abs(root, row.rel_path))) {
-    throw new JobError('inputFileMissing', `原输入图片文件已失效：${row.rel_path}`)
+    throw new JobError('inputFileMissing', mainI18n.t('mainJobs.retry.inputFileMissing', {
+      relPath: row.rel_path,
+    }))
   }
 }
 
@@ -86,25 +101,41 @@ function assertInputsAvailable(db: DatabaseSync, root: string, job: JobRow): voi
     const versionBizId = typeof request.inputMediaVersionBizId === 'string'
       ? request.inputMediaVersionBizId.trim()
       : ''
-    if (!versionBizId) throw new JobError('inputUnavailable', '原任务没有记录输入图片版本，不能重新提交')
+    if (!versionBizId) {
+      throw new JobError('inputUnavailable', mainI18n.t('mainJobs.retry.inputVersionMissing'))
+    }
     checkVersionFile(db, root, versionBizId)
-    if (!job.shotBizId) throw new JobError('inputUnavailable', '原任务没有关联镜头，不能重新提交')
+    if (!job.shotBizId) {
+      throw new JobError('inputUnavailable', mainI18n.t('mainJobs.retry.inputShotMissing'))
+    }
     const shot = db.prepare(`SELECT 1 AS hit FROM doc_shot WHERE biz_id = ?`).get(job.shotBizId) as
       | { hit?: number }
       | undefined
-    if (shot?.hit !== 1) throw new JobError('inputUnavailable', `原镜头已不存在：${job.shotBizId}`)
+    if (shot?.hit !== 1) {
+      throw new JobError('inputUnavailable', mainI18n.t('mainJobs.retry.shotNotFound', {
+        shotBizId: job.shotBizId,
+      }))
+    }
   } else if (assetType && assetBizId) {
     if (assetType === 'shot') {
       const shot = db.prepare(`SELECT 1 AS hit FROM doc_shot WHERE biz_id = ?`).get(assetBizId) as
         | { hit?: number }
         | undefined
-      if (shot?.hit !== 1) throw new JobError('inputUnavailable', `原镜头已不存在：${assetBizId}`)
+      if (shot?.hit !== 1) {
+        throw new JobError('inputUnavailable', mainI18n.t('mainJobs.retry.shotNotFound', {
+          shotBizId: assetBizId,
+        }))
+      }
     } else if (assetType === 'character' || assetType === 'scene' || assetType === 'prop') {
       const table = assetType === 'character' ? 'doc_character' : assetType === 'scene' ? 'doc_scene' : 'doc_prop'
       const hit = db.prepare(`SELECT 1 AS hit FROM ${table} WHERE biz_id = ?`).get(assetBizId) as
         | { hit?: number }
         | undefined
-      if (hit?.hit !== 1) throw new JobError('inputUnavailable', `原资产已不存在：${assetBizId}`)
+      if (hit?.hit !== 1) {
+        throw new JobError('inputUnavailable', mainI18n.t('mainJobs.retry.assetNotFound', {
+          assetBizId,
+        }))
+      }
     }
   }
 
@@ -122,13 +153,19 @@ function assertInputsAvailable(db: DatabaseSync, root: string, job: JobRow): voi
           .prepare(`SELECT rel_path, lifecycle FROM doc_media_file WHERE biz_id = ?`)
           .get(mediaFileBizId) as { rel_path?: string; lifecycle?: string } | undefined
         if (!file) {
-          throw new JobError('inputUnavailable', `原参考图文件已不存在：${mediaFileBizId}`)
+          throw new JobError('inputUnavailable', mainI18n.t('mainJobs.retry.refFileNotFound', {
+            mediaFileBizId,
+          }))
         }
         if (String(file.lifecycle ?? '') !== 'active') {
-          throw new JobError('inputUnavailable', `原参考图文件已删除：${mediaFileBizId}`)
+          throw new JobError('inputUnavailable', mainI18n.t('mainJobs.retry.refFileDeleted', {
+            mediaFileBizId,
+          }))
         }
         if (!existsSync(abs(root, String(file.rel_path ?? '')))) {
-          throw new JobError('inputUnavailable', `原参考图文件已失效：${String(file.rel_path ?? '')}`)
+          throw new JobError('inputUnavailable', mainI18n.t('mainJobs.retry.refFileMissing', {
+            relPath: String(file.rel_path ?? ''),
+          }))
         }
       }
     }
@@ -149,13 +186,18 @@ export async function retryAsNewJob(
     // R-028：unknown 不得自动重提；必须先走人工裁决（确认未接受 → 回 pending）
     throw new JobError(
       'needsConfirm',
-      '「状态未知」任务不能直接重试 —— 先确认服务商是否已接受（job.resolveNeedsConfirm）',
+      mainI18n.t('mainJobs.retry.unknownCannotRetry'),
     )
   }
   if (source.status !== 'failed') {
+    const labelKey = `taskCenter.status.${source.status}`
     throw new JobError(
       'badState',
-      `只有失败的任务能重新提交，当前是「${JOB_STATUS_LABEL[source.status]}」`,
+      mainI18n.t('mainJobs.retry.onlyFailedRetry', {
+        status: source.status in JOB_STATUS_LABEL
+          ? mainI18n.t(labelKey as never) as string
+          : String(source.status),
+      }),
     )
   }
   assertModelAvailable(source)

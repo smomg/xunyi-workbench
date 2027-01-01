@@ -7,6 +7,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ProjectHealth, ProjectListItem, ProjectRegistryStats } from '@shared/ipc-contract'
 import type { LegacyToastKind as ToastKind } from './state/app-state'
 import PageTitleBar from './PageTitleBar'
@@ -23,18 +24,18 @@ type FilterKey = 'all' | 'recent_opened' | 'recent_created' | 'attention'
 type SortKey = 'recent' | 'created' | 'name'
 type SortDir = 'asc' | 'desc'
 
-const HEALTH_LABEL: Record<ProjectHealth, string> = {
-  normal: '正常',
-  path_unavailable: '路径不可用',
-  db_error: '数据检查异常',
-  needs_relocate: '需要重新定位',
+const HEALTH_LABEL_KEYS: Record<ProjectHealth, string> = {
+  normal: 'myProjects.health.labels.normal',
+  path_unavailable: 'myProjects.health.labels.path_unavailable',
+  db_error: 'myProjects.health.labels.db_error',
+  needs_relocate: 'myProjects.health.labels.needs_relocate',
 }
 
-const HEALTH_REASON: Record<ProjectHealth, string> = {
-  normal: '',
-  path_unavailable: '项目文件位置不可用',
-  db_error: '项目数据库无法读取',
-  needs_relocate: '需要重新定位项目',
+const HEALTH_REASON_KEYS: Record<ProjectHealth, string> = {
+  normal: 'myProjects.health.reasons.normal',
+  path_unavailable: 'myProjects.health.reasons.path_unavailable',
+  db_error: 'myProjects.health.reasons.db_error',
+  needs_relocate: 'myProjects.health.reasons.needs_relocate',
 }
 
 const HEALTH_CLASS: Record<ProjectHealth, string> = {
@@ -44,17 +45,17 @@ const HEALTH_CLASS: Record<ProjectHealth, string> = {
   needs_relocate: 'warn',
 }
 
-const FILTERS: { key: FilterKey; label: string }[] = [
-  { key: 'all', label: '全部项目' },
-  { key: 'recent_opened', label: '最近打开' },
-  { key: 'recent_created', label: '最近创建' },
-  { key: 'attention', label: '需要处理' },
+const FILTERS: { key: FilterKey; labelKey: string }[] = [
+  { key: 'all', labelKey: 'myProjects.filters.all' },
+  { key: 'recent_opened', labelKey: 'myProjects.filters.recent_opened' },
+  { key: 'recent_created', labelKey: 'myProjects.filters.recent_created' },
+  { key: 'attention', labelKey: 'myProjects.filters.attention' },
 ]
 
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: 'recent', label: '最近打开时间' },
-  { key: 'created', label: '创建时间' },
-  { key: 'name', label: '项目名称' },
+const SORTS: { key: SortKey; labelKey: string }[] = [
+  { key: 'recent', labelKey: 'myProjects.sorts.recent' },
+  { key: 'created', labelKey: 'myProjects.sorts.created' },
+  { key: 'name', labelKey: 'myProjects.sorts.name' },
 ]
 
 const LS_MODE = 'wb.projects.mode'
@@ -83,9 +84,9 @@ function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
-function fmtDate(ts: number): string {
+function fmtDate(ts: number, locale: string): string {
   try {
-    return new Intl.DateTimeFormat('zh-CN', {
+    return new Intl.DateTimeFormat(locale, {
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
@@ -95,9 +96,9 @@ function fmtDate(ts: number): string {
   }
 }
 
-function fmtDateTime(ts: number): string {
+function fmtDateTime(ts: number, locale: string): string {
   try {
-    return new Intl.DateTimeFormat('zh-CN', {
+    return new Intl.DateTimeFormat(locale, {
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
@@ -108,10 +109,6 @@ function fmtDateTime(ts: number): string {
   } catch {
     return '—'
   }
-}
-
-function recentText(ts: number | null): string {
-  return ts === null ? '最近打开：从未打开' : `最近打开：${fmtDateTime(ts)}`
 }
 
 function projectListKey(row: ProjectListItem): string {
@@ -144,6 +141,7 @@ function ProjectCover({
   /** 封面被替换 / 清除后 +1，触发重新读图（同一路径缓存已作废） */
   epoch?: number
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const relPath = row.coverRelPath
   const key = `${row.path}\u0000${relPath ?? ''}`
   const [url, setUrl] = useState<string | null>(() => (relPath ? COVER_CACHE.get(key) ?? null : null))
@@ -163,7 +161,15 @@ function ProjectCover({
     return () => { alive = false }
   }, [key, relPath, row.path, epoch])
 
-  if (url) return <img className="project-cover-img" src={url} alt={`${row.name} 封面`} />
+  if (url) {
+    return (
+      <img
+        className="project-cover-img"
+        src={url}
+        alt={t('myProjects.actions.coverAlt', { name: row.name })}
+      />
+    )
+  }
   return (
     <>
       <div className="cover-grid" />
@@ -200,19 +206,20 @@ function ProjectActionsMenu({
   onArchive: () => void
   onDelete: () => void
 }): React.JSX.Element {
+  const { t } = useTranslation()
   return (
     <div className="project-menu" role="menu" onClick={(e) => e.stopPropagation()}>
       <button className="project-menu-item" role="menuitem" onClick={onOpen}>
-        <Icon name="projects" size={16} />打开项目
+        <Icon name="projects" size={16} />{t('myProjects.actions.open')}
       </button>
       <button className="project-menu-item" role="menuitem" onClick={onRename}>
-        <Icon name="pencil" size={16} />重命名
+        <Icon name="pencil" size={16} />{t('myProjects.actions.rename')}
       </button>
       <button className="project-menu-item" role="menuitem" onClick={onViewLocation}>
-        <Icon name="folder" size={16} />查看项目位置
+        <Icon name="folder" size={16} />{t('myProjects.actions.viewLocation')}
       </button>
       <button className="project-menu-item" role="menuitem" onClick={onCopyPath}>
-        <Icon name="copy" size={16} />复制项目位置
+        <Icon name="copy" size={16} />{t('myProjects.actions.copyLocation')}
       </button>
       <button
         className="project-menu-item"
@@ -220,7 +227,7 @@ function ProjectActionsMenu({
         disabled={coverBusy}
         onClick={onSetCover}
       >
-        <Icon name="image" size={16} />设置封面
+        <Icon name="image" size={16} />{t('myProjects.actions.setCover')}
       </button>
       {row.coverRelPath && (
         <button
@@ -229,16 +236,16 @@ function ProjectActionsMenu({
           disabled={coverBusy}
           onClick={onClearCover}
         >
-          <Icon name="close" size={16} />移除封面
+          <Icon name="close" size={16} />{t('myProjects.actions.clearCover')}
         </button>
       )}
       <div className="project-menu-sep" />
       <button className="project-menu-item" role="menuitem" onClick={onArchive}>
         <Icon name={row.archived ? 'refresh' : 'folder'} size={16} />
-        {row.archived ? '取消归档' : '归档项目'}
+        {row.archived ? t('myProjects.actions.unarchive') : t('myProjects.actions.archive')}
       </button>
       <button className="project-menu-item danger" role="menuitem" onClick={onDelete}>
-        <Icon name="trash" size={16} />删除项目
+        <Icon name="trash" size={16} />{t('myProjects.actions.delete')}
       </button>
     </div>
   )
@@ -254,6 +261,8 @@ export default function MyProjectsPage({
   onOpenProject: (path: string) => Promise<void>
   notify: (message: string, kind?: ToastKind) => void
 }): React.JSX.Element {
+  const { t, i18n } = useTranslation()
+  const locale = i18n.language === 'en-US' ? 'en-US' : 'zh-CN'
   const [rows, setRows] = useState<ProjectListItem[]>([])
   const [stats, setStats] = useState<ProjectRegistryStats | null>(null)
   const [loading, setLoading] = useState(true)
@@ -294,7 +303,7 @@ export default function MyProjectsPage({
   const [page, setPage] = useState(0)
   const openingRef = useRef(false)
   const renameDirty = renameTarget !== null && renameDraft !== renameTarget.name
-  useUnsavedChanges('projectRename', renameDirty, '项目重命名')
+  useUnsavedChanges('projectRename', renameDirty, t('myProjects.unsavedRename'))
 
   const refresh = useCallback(async (): Promise<void> => {
     setLoading(true)
@@ -361,7 +370,7 @@ export default function MyProjectsPage({
     const dir = sortDir === 'asc' ? 1 : -1
     return [...list].sort((a, b) => {
       if (sort === 'name') {
-        return a.name.localeCompare(b.name, 'zh-Hans-CN', { numeric: true, sensitivity: 'base' }) * dir
+        return a.name.localeCompare(b.name, locale, { numeric: true, sensitivity: 'base' }) * dir
       }
       if (sort === 'created') return (a.createdAt - b.createdAt) * dir
       // 最近打开：从未打开的一律排在后面（UI-02 §6.4）
@@ -370,7 +379,7 @@ export default function MyProjectsPage({
       if (b.lastOpenedAt === null) return -1
       return (a.lastOpenedAt - b.lastOpenedAt) * dir
     })
-  }, [rows, searchTerm, filter, sort, sortDir, showArchived])
+  }, [rows, searchTerm, filter, sort, sortDir, showArchived, locale])
 
   /** R-041：启动已自动进入上次项目；这里的「打开上次」仍保留为手动入口；已归档的不算「日常入口」 */
   const pageCount = Math.max(1, Math.ceil(visible.length / PROJECT_PAGE_SIZE))
@@ -408,15 +417,18 @@ export default function MyProjectsPage({
   async function viewLocation(path: string): Promise<void> {
     try {
       const r = await window.api.cmd('system.openPath', { path })
-      if (!r.ok) notify(r.error ?? '无法打开项目位置', 'bad')
+      if (!r.ok) notify(r.error ?? t('myProjects.notifications.locationOpenFailed'), 'bad')
     } catch (e) {
-      notify('无法打开项目位置：' + errText(e), 'bad')
+      notify(t('myProjects.notifications.locationOpenFailedWithError', { error: errText(e) }), 'bad')
     }
   }
 
   async function copyPath(path: string): Promise<void> {
     const ok = await copyText(path)
-    notify(ok ? '项目位置已复制' : '复制失败：当前环境不允许访问剪贴板', ok ? 'good' : 'bad')
+    notify(
+      ok ? t('myProjects.notifications.locationCopied') : t('myProjects.notifications.clipboardDenied'),
+      ok ? 'good' : 'bad',
+    )
   }
 
   /**
@@ -433,10 +445,10 @@ export default function MyProjectsPage({
       await window.api.cmd('registry.setCover', { path: row.path, sourceFile: picked.path })
       forgetCovers(row.path)
       setCoverEpoch((n) => n + 1)
-      notify('已设置项目封面', 'good')
+      notify(t('myProjects.notifications.coverSet'), 'good')
       await refresh()
     } catch (e) {
-      notify('设置封面失败：' + errText(e), 'bad')
+      notify(t('myProjects.notifications.coverSetFailed', { error: errText(e) }), 'bad')
     } finally {
       setCoverBusyPath(null)
     }
@@ -450,10 +462,10 @@ export default function MyProjectsPage({
       await window.api.cmd('registry.clearCover', { path: row.path })
       forgetCovers(row.path)
       setCoverEpoch((n) => n + 1)
-      notify('已移除项目封面', 'good')
+      notify(t('myProjects.notifications.coverCleared'), 'good')
       await refresh()
     } catch (e) {
-      notify('移除封面失败：' + errText(e), 'bad')
+      notify(t('myProjects.notifications.coverClearFailed', { error: errText(e) }), 'bad')
     } finally {
       setCoverBusyPath(null)
     }
@@ -467,10 +479,15 @@ export default function MyProjectsPage({
     setMenuPath(null)
     try {
       await window.api.cmd('registry.archive', { path: row.path, archived })
-      notify(archived ? '已归档项目（项目文件未改动）' : '已取消归档', 'good')
+      notify(archived ? t('myProjects.notifications.archived') : t('myProjects.notifications.unarchived'), 'good')
       await refresh()
     } catch (e) {
-      notify((archived ? '归档' : '取消归档') + '失败：' + errText(e), 'bad')
+      notify(
+        t(archived ? 'myProjects.notifications.archiveFailed' : 'myProjects.notifications.unarchiveFailed', {
+          error: errText(e),
+        }),
+        'bad',
+      )
     }
   }
 
@@ -484,17 +501,17 @@ export default function MyProjectsPage({
     setRelocateBusy(true)
     try {
       const picked = await window.api.cmd('system.pickDirectory', {
-        title: '选择项目现在所在的文件夹',
+        title: t('myProjects.notifications.relocatePickerTitle'),
         defaultPath: rowPath,
       })
       if (!picked.path) return
       await window.api.cmd('registry.relocate', { path: rowPath, newRoot: picked.path })
       setOpenError(null)
-      notify('项目已重新定位', 'good')
+      notify(t('myProjects.notifications.relocated'), 'good')
       await refresh()
     } catch (e) {
       setRelocateError(errText(e))
-      notify('重新定位失败：' + errText(e), 'bad')
+      notify(t('myProjects.notifications.relocateFailed', { error: errText(e) }), 'bad')
     } finally {
       setRelocateBusy(false)
     }
@@ -505,32 +522,34 @@ export default function MyProjectsPage({
     setMenuPath(null)
     setRelocateError(null)
     setOpenErrorDetail(false)
+    const healthLabel = t(HEALTH_LABEL_KEYS[row.health])
+    const healthReason = row.healthReason ?? t(HEALTH_REASON_KEYS[row.health])
     if (row.health === 'path_unavailable') {
       setOpenError({
-        title: '项目位置不可用',
-        message: `${row.healthReason ?? '项目文件位置不可用。'}\n\n当前无法访问该项目的文件位置。可能原因：项目文件夹被移动或重命名、外部磁盘未连接、项目文件被删除、当前用户没有访问权限。`,
+        title: t('myProjects.openError.pathTitle'),
+        message: `${healthReason}\n\n${t('myProjects.openError.pathBody')}`,
         path: row.path,
-        detail: `${row.healthReason ?? '项目文件位置不可用。'}\n检查结果：${HEALTH_LABEL[row.health]}\n项目路径：${row.path}`,
+        detail: `${healthReason}\n${t('myProjects.openError.checkLine', { health: healthLabel })}\n${t('myProjects.openError.projectPath', { path: row.path })}`,
         canRelocate: true,
       })
       return
     }
     if (row.health === 'needs_relocate') {
       setOpenError({
-        title: '需要重新定位项目',
-        message: `${row.healthReason ?? '项目身份无法确认。'}\n\n请重新选择项目现在所在的文件夹；只有身份校验通过才会更新项目索引。`,
+        title: t('myProjects.openError.relocateTitle'),
+        message: `${healthReason}\n\n${t('myProjects.openError.relocateBody')}`,
         path: row.path,
-        detail: `${row.healthReason ?? '项目身份无法确认。'}\n检查结果：${HEALTH_LABEL[row.health]}\n项目路径：${row.path}`,
+        detail: `${healthReason}\n${t('myProjects.openError.checkLine', { health: healthLabel })}\n${t('myProjects.openError.projectPath', { path: row.path })}`,
         canRelocate: true,
       })
       return
     }
     if (row.health === 'db_error') {
       setOpenError({
-        title: '无法打开项目',
-        message: `${row.healthReason ?? '项目数据库无法正常访问。'}\n\n不会自动创建空项目数据库，也不会删除原有项目索引。`,
+        title: t('myProjects.openError.dbTitle'),
+        message: `${healthReason}\n\n${t('myProjects.openError.dbBody')}`,
         path: row.path,
-        detail: `${row.healthReason ?? '项目数据库无法正常访问。'}\n检查结果：${HEALTH_LABEL[row.health]}\n项目路径：${row.path}`,
+        detail: `${healthReason}\n${t('myProjects.openError.checkLine', { health: healthLabel })}\n${t('myProjects.openError.projectPath', { path: row.path })}`,
         canRelocate: false,
       })
       return
@@ -539,7 +558,7 @@ export default function MyProjectsPage({
     try {
       await onOpenProject(row.path)
     } catch (e) {
-      setOpenError({ title: '无法打开项目', message: errText(e), path: row.path, canRelocate: false })
+      setOpenError({ title: t('myProjects.openError.dbTitle'), message: errText(e), path: row.path, canRelocate: false })
     } finally {
       openingRef.current = false
     }
@@ -548,7 +567,7 @@ export default function MyProjectsPage({
   async function recheck(): Promise<void> {
     setOpenError(null)
     await refresh()
-    notify('已重新检查项目状态', 'info')
+    notify(t('myProjects.notifications.rechecked'), 'info')
   }
 
   function startRename(row: ProjectListItem): void {
@@ -565,10 +584,10 @@ export default function MyProjectsPage({
     try {
       await window.api.cmd('registry.rename', { path: renameTarget.path, name })
       setRenameTarget(null)
-      notify('项目已重命名', 'good')
+      notify(t('myProjects.notifications.renamed'), 'good')
       await refresh()
     } catch (e) {
-      notify('重命名失败：' + errText(e), 'bad')
+      notify(t('myProjects.notifications.renameFailed', { error: errText(e) }), 'bad')
     } finally {
       setRenameBusy(false)
     }
@@ -581,10 +600,10 @@ export default function MyProjectsPage({
       await window.api.cmd('registry.remove', { path: deleteTarget.path })
       setDeleteTarget(null)
       setMenuPath(null)
-      notify('已从项目列表移除（项目文件未删除）', 'good')
+      notify(t('myProjects.notifications.removed'), 'good')
       await refresh()
     } catch (e) {
-      notify('删除失败：' + errText(e), 'bad')
+      notify(t('myProjects.notifications.removeFailed', { error: errText(e) }), 'bad')
     } finally {
       setDeleteBusy(false)
     }
@@ -596,15 +615,15 @@ export default function MyProjectsPage({
   const statsCards = (
     <div className="projects-stats">
       <div className="stat-card">
-        <div className="stat-label">全部项目</div>
+        <div className="stat-label">{t('myProjects.stats.all')}</div>
         <div className="stat-value">{stats ? stats.total : '—'}</div>
       </div>
-      <div className="stat-card" title="最近 7 天内打开过的项目">
-        <div className="stat-label">最近打开</div>
+      <div className="stat-card" title={t('myProjects.stats.recentTitle')}>
+        <div className="stat-label">{t('myProjects.stats.recent')}</div>
         <div className="stat-value">{stats ? stats.recent : '—'}</div>
       </div>
-      <div className="stat-card" title="仅统计存在明确系统异常、需要用户处理的项目">
-        <div className="stat-label">需要处理</div>
+      <div className="stat-card" title={t('myProjects.stats.attentionTitle')}>
+        <div className="stat-label">{t('myProjects.stats.attention')}</div>
         <div className="stat-value">{stats ? stats.needsAttention : '—'}</div>
       </div>
     </div>
@@ -613,21 +632,21 @@ export default function MyProjectsPage({
   return (
     <>
       <PageTitleBar
-        title="我的项目"
-        subtitle="管理和继续你的短剧制作项目。"
+        title={t('myProjects.title')}
+        subtitle={t('myProjects.subtitle')}
         actions={
           <>
             {lastProject && (
               <Button className="w-112"
-                title={`打开上次：${lastProject.name}`}
+                title={t('myProjects.openLastTitle', { name: lastProject.name })}
                 onClick={() => void openRow(lastProject)}
               >
-                打开上次
+                {t('myProjects.openLast')}
               </Button>
             )}
             <Button variant="primary" className="w-112" onClick={() => setNewOpen(true)}>
               <Icon name="plus" size={16} />
-              新建项目
+              {t('myProjects.newProject')}
             </Button>
           </>
         }
@@ -643,9 +662,9 @@ export default function MyProjectsPage({
                 <span className="search-icon"><Icon name="search" size={16} /></span>
                 <input
                   className="ui-input"
-                  placeholder="搜索项目名称或项目简介"
+                  placeholder={t('myProjects.searchPlaceholder')}
                   value={searchInput}
-                  aria-label="搜索项目名称或项目简介"
+                  aria-label={t('myProjects.searchPlaceholder')}
                   onChange={(e) => setSearchInput(e.target.value)}
                   onCompositionStart={() => { composingRef.current = true }}
                   onCompositionEnd={(e) => {
@@ -655,8 +674,8 @@ export default function MyProjectsPage({
                   }}
                 />
                 {searchInput && (
-                  <Tooltip content="清空搜索">
-                    <button className="search-clear" aria-label="清空搜索" onClick={() => { setSearchInput(''); setSearchTerm('') }}>
+                  <Tooltip content={t('myProjects.clearSearch')}>
+                    <button className="search-clear" aria-label={t('myProjects.clearSearch')} onClick={() => { setSearchInput(''); setSearchTerm('') }}>
                       <Icon name="close" size={14} />
                     </button>
                   </Tooltip>
@@ -665,20 +684,20 @@ export default function MyProjectsPage({
 
               <select
                 className="ui-select filter-select"
-                aria-label="筛选项目"
+                aria-label={t('myProjects.filterAria')}
                 value={filter}
                 onChange={(e) => changeFilter(e.target.value as FilterKey)}
               >
-                {FILTERS.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+                {FILTERS.map((f) => <option key={f.key} value={f.key}>{t(f.labelKey)}</option>)}
               </select>
 
               <select
                 className="ui-select sort-select"
-                aria-label="排序方式"
+                aria-label={t('myProjects.sortAria')}
                 value={sort}
                 onChange={(e) => changeSort(e.target.value as SortKey)}
               >
-                {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                {SORTS.map((s) => <option key={s.key} value={s.key}>{t(s.labelKey)}</option>)}
               </select>
 
               <span className="toolbar-spacer" />
@@ -686,28 +705,28 @@ export default function MyProjectsPage({
               <button
                 className={`ui-btn archive-toggle${showArchived ? ' on' : ''}`}
                 aria-pressed={showArchived}
-                title="已归档项目默认不显示；归档只改登记状态，不动文件"
+                title={t('myProjects.showArchivedTitle')}
                 onClick={() => setShowArchived((v) => !v)}
               >
                 <Icon name="folder" size={16} />
-                显示归档
+                {t('myProjects.showArchived')}
               </button>
 
-              <div className="mode-toggle" role="group" aria-label="展示模式">
-                <Tooltip content="卡片模式">
+              <div className="mode-toggle" role="group" aria-label={t('myProjects.viewModeAria')}>
+                <Tooltip content={t('myProjects.cardMode')}>
                   <button
                     className={`mode-btn${mode === 'grid' ? ' on' : ''}`}
-                    aria-label="卡片模式"
+                    aria-label={t('myProjects.cardMode')}
                     aria-pressed={mode === 'grid'}
                     onClick={() => setMode('grid')}
                   >
                     <Icon name="grid" />
                   </button>
                 </Tooltip>
-                <Tooltip content="列表模式">
+                <Tooltip content={t('myProjects.listMode')}>
                   <button
                     className={`mode-btn${mode === 'list' ? ' on' : ''}`}
-                    aria-label="列表模式"
+                    aria-label={t('myProjects.listMode')}
                     aria-pressed={mode === 'list'}
                     onClick={() => setMode('list')}
                   >
@@ -720,49 +739,47 @@ export default function MyProjectsPage({
 
           {error ? (
             <div className="projects-error" role="alert">
-              <h2 className="empty-title">无法读取项目列表</h2>
-              <p className="empty-desc">项目索引暂时无法读取，请检查本地数据或重新尝试。</p>
+              <h2 className="empty-title">{t('myProjects.errors.loadTitle')}</h2>
+              <p className="empty-desc">{t('myProjects.errors.loadDesc')}</p>
               <div className="page-title-actions">
-                <Button onClick={() => void refresh()}>重新加载</Button>
+                <Button onClick={() => void refresh()}>{t('myProjects.errors.reload')}</Button>
                 <Button onClick={() => setShowErrorDetail((v) => !v)}>
-                  {showErrorDetail ? '收起错误详情' : '查看错误详情'}
+                  {showErrorDetail ? t('myProjects.errors.hideDetail') : t('myProjects.errors.showDetail')}
                 </Button>
               </div>
               {showErrorDetail && <pre className="err-detail">{error}</pre>}
             </div>
           ) : loading ? (
-            <div className="skeleton-grid" aria-label="正在加载项目列表">
+            <div className="skeleton-grid" aria-label={t('myProjects.errors.loadingAria')}>
               {Array.from({ length: 6 }, (_, i) => <div className="skeleton-card" key={i} />)}
             </div>
           ) : rows.length === 0 && !isSearching && !isFiltering ? (
             <div className="projects-empty">
               <div className="empty-art"><Icon name="projects" size={40} /></div>
-              <h2 className="empty-title">还没有短剧项目</h2>
-              <p className="empty-desc">创建你的第一个项目，开始整理剧本、角色、场景和分镜。</p>
+              <h2 className="empty-title">{t('myProjects.empty.noProjectsTitle')}</h2>
+              <p className="empty-desc">{t('myProjects.empty.noProjectsDesc')}</p>
               <Button variant="primary" onClick={() => setNewOpen(true)}>
                 <Icon name="plus" size={16} />
-                创建第一个项目
+                {t('myProjects.empty.createFirst')}
               </Button>
             </div>
           ) : visible.length === 0 ? (
             !isSearching && !isFiltering && !showArchived && rows.some((r) => r.archived) ? (
               <div className="projects-empty">
-                <h2 className="empty-title">项目都在归档里</h2>
-                <p className="empty-desc">
-                  已归档的项目默认不显示；它们的文件和索引都还在，随时可以取消归档。
-                </p>
-                <Button onClick={() => setShowArchived(true)}>显示归档</Button>
+                <h2 className="empty-title">{t('myProjects.empty.archivedTitle')}</h2>
+                <p className="empty-desc">{t('myProjects.empty.archivedDesc')}</p>
+                <Button onClick={() => setShowArchived(true)}>{t('myProjects.showArchived')}</Button>
               </div>
             ) : isSearching ? (
               <div className="projects-empty">
-                <h2 className="empty-title">没有找到匹配的项目</h2>
-                <p className="empty-desc">尝试修改搜索关键词或调整筛选条件。</p>
-                <Button onClick={() => { setSearchInput(''); setSearchTerm('') }}>清空搜索条件</Button>
+                <h2 className="empty-title">{t('myProjects.empty.noMatchTitle')}</h2>
+                <p className="empty-desc">{t('myProjects.empty.noMatchDesc')}</p>
+                <Button onClick={() => { setSearchInput(''); setSearchTerm('') }}>{t('myProjects.empty.clearSearchConditions')}</Button>
               </div>
             ) : (
               <div className="projects-empty">
-                <h2 className="empty-title">当前筛选条件下没有项目。</h2>
-                <Button onClick={() => changeFilter('all')}>清除筛选</Button>
+                <h2 className="empty-title">{t('myProjects.empty.filterEmptyTitle')}</h2>
+                <Button onClick={() => changeFilter('all')}>{t('myProjects.empty.clearFilter')}</Button>
               </div>
             )
           ) : mode === 'grid' ? (
@@ -773,7 +790,7 @@ export default function MyProjectsPage({
                   key={projectListKey(row)}
                   tabIndex={0}
                   role="button"
-                  aria-label={`打开项目 ${row.name}`}
+                  aria-label={t('myProjects.card.openAria', { name: row.name })}
                   onClick={() => void openRow(row)}
                   onKeyDown={(e) => {
                     if (e.target !== e.currentTarget) return
@@ -787,29 +804,39 @@ export default function MyProjectsPage({
                     <ProjectCover row={row} epoch={coverEpoch} />
                     {row.health !== 'normal' && (
                       <span className={`project-status-badge${row.health === 'db_error' ? ' bad' : ''}`}>
-                        {HEALTH_LABEL[row.health]}
+                        {t(HEALTH_LABEL_KEYS[row.health])}
                       </span>
                     )}
                   </div>
                   <div className="project-info">
                     <div className="project-name" title={row.name}>
                       {row.name}
-                      {row.archived && <span className="project-archived-tag">已归档</span>}
+                      {row.archived && <span className="project-archived-tag">{t('myProjects.recent.archivedTag')}</span>}
                     </div>
-                    <div className="project-desc">{row.description?.trim() || '暂无项目简介'}</div>
+                    <div className="project-desc">{row.description?.trim() || t('myProjects.recent.noDescription')}</div>
                     <div className="project-meta">
-                      <span className="meta-line">创建于 {fmtDate(row.createdAt)}</span>
-                      <span className="meta-line">{recentText(row.lastOpenedAt)}</span>
+                      <span className="meta-line">
+                        {t('myProjects.recent.createdOn', { date: fmtDate(row.createdAt, locale) })}
+                      </span>
+                      <span className="meta-line">
+                        {row.lastOpenedAt === null
+                          ? t('myProjects.recent.never')
+                          : t('myProjects.recent.at', { time: fmtDateTime(row.lastOpenedAt, locale) })}
+                      </span>
                       {row.health !== 'normal' && (
-                        <span className="meta-line meta-warn">异常：{row.healthReason ?? HEALTH_REASON[row.health]}</span>
+                        <span className="meta-line meta-warn">
+                          {t('myProjects.recent.issue', {
+                            reason: row.healthReason ?? t(HEALTH_REASON_KEYS[row.health]),
+                          })}
+                        </span>
                       )}
                     </div>
                   </div>
 
-                  <Tooltip content="更多操作">
+                  <Tooltip content={t('myProjects.actions.more')}>
                     <button
                       className="project-more menu-anchor"
-                      aria-label={`${row.name} 的更多操作`}
+                      aria-label={t('myProjects.actions.moreAria', { name: row.name })}
                       aria-haspopup="menu"
                       aria-expanded={menuPath === row.path}
                       onClick={(e) => {
@@ -852,24 +879,24 @@ export default function MyProjectsPage({
                   <tr>
                     <th>
                       <button className="th-sort" onClick={() => toggleHeaderSort('name')}>
-                        项目
+                        {t('myProjects.table.project')}
                         {sort === 'name' && <span className="dir">{sortDir === 'asc' ? '↑' : '↓'}</span>}
                       </button>
                     </th>
                     <th>
                       <button className="th-sort" onClick={() => toggleHeaderSort('created')}>
-                        创建时间
+                        {t('myProjects.table.createdAt')}
                         {sort === 'created' && <span className="dir">{sortDir === 'asc' ? '↑' : '↓'}</span>}
                       </button>
                     </th>
                     <th>
                       <button className="th-sort" onClick={() => toggleHeaderSort('recent')}>
-                        最近打开
+                        {t('myProjects.table.lastOpened')}
                         {sort === 'recent' && <span className="dir">{sortDir === 'asc' ? '↑' : '↓'}</span>}
                       </button>
                     </th>
-                    <th>项目状态</th>
-                    <th>操作</th>
+                    <th>{t('myProjects.table.status')}</th>
+                    <th>{t('myProjects.table.actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -888,22 +915,26 @@ export default function MyProjectsPage({
                           <div className="proj-cell-text">
                             <div className="proj-cell-name" title={row.name}>
                               {row.name}
-                              {row.archived && <span className="project-archived-tag">已归档</span>}
+                              {row.archived && <span className="project-archived-tag">{t('myProjects.recent.archivedTag')}</span>}
                             </div>
-                            <div className="proj-cell-desc">{row.description?.trim() || '暂无项目简介'}</div>
+                            <div className="proj-cell-desc">{row.description?.trim() || t('myProjects.recent.noDescription')}</div>
                           </div>
                         </div>
                       </td>
-                      <td className="proj-time">{fmtDate(row.createdAt)}</td>
-                      <td className="proj-time">{row.lastOpenedAt === null ? '从未打开' : fmtDateTime(row.lastOpenedAt)}</td>
+                      <td className="proj-time">{fmtDate(row.createdAt, locale)}</td>
+                      <td className="proj-time">
+                        {row.lastOpenedAt === null
+                          ? t('myProjects.table.neverOpened')
+                          : fmtDateTime(row.lastOpenedAt, locale)}
+                      </td>
                       <td>
-                        <span className={`status-pill ${HEALTH_CLASS[row.health]}`}>{HEALTH_LABEL[row.health]}</span>
+                        <span className={`status-pill ${HEALTH_CLASS[row.health]}`}>{t(HEALTH_LABEL_KEYS[row.health])}</span>
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
-                        <Tooltip content="更多操作">
+                        <Tooltip content={t('myProjects.actions.more')}>
                           <button
                             className="row-more menu-anchor"
-                            aria-label={`${row.name} 的更多操作`}
+                            aria-label={t('myProjects.actions.moreAria', { name: row.name })}
                             aria-haspopup="menu"
                             aria-expanded={menuPath === row.path}
                             onClick={() => setMenuPath((cur) => (cur === row.path ? null : row.path))}
@@ -933,23 +964,23 @@ export default function MyProjectsPage({
             </div>
           )}
           {pageCount > 1 && (
-            <div className="projects-pager" role="navigation" aria-label="项目分页">
+            <div className="projects-pager" role="navigation" aria-label={t('myProjects.pagination.aria')}>
               <span className="page-hint">
-                第 {currentPage + 1} / {pageCount} 页 · 共 {visible.length} 个项目
+                {t('myProjects.pagination.info', { page: currentPage + 1, pages: pageCount, total: visible.length })}
               </span>
               <Button
                 size="sm"
                 disabled={currentPage === 0}
                 onClick={() => setPage((p) => Math.max(0, p - 1))}
               >
-                上一页
+                {t('myProjects.pagination.previous')}
               </Button>
               <Button
                 size="sm"
                 disabled={currentPage >= pageCount - 1}
                 onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
               >
-                下一页
+                {t('myProjects.pagination.next')}
               </Button>
             </div>
           )}
@@ -968,9 +999,9 @@ export default function MyProjectsPage({
         <div className="dialog-overlay" role="presentation">
           <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="rename-title">
             <div className="dialog-header">
-              <h2 className="dialog-title" id="rename-title">重命名项目</h2>
-              <Tooltip content="关闭">
-                <button className="dialog-close" aria-label="关闭" onClick={() => setRenameTarget(null)} disabled={renameBusy}>
+              <h2 className="dialog-title" id="rename-title">{t('myProjects.dialogs.renameTitle')}</h2>
+              <Tooltip content={t('common.close')}>
+                <button className="dialog-close" aria-label={t('common.close')} onClick={() => setRenameTarget(null)} disabled={renameBusy}>
                   <Icon name="close" size={18} />
                 </button>
               </Tooltip>
@@ -980,7 +1011,7 @@ export default function MyProjectsPage({
                 className="ui-input"
                 value={renameDraft}
                 autoFocus
-                aria-label="项目名称"
+                aria-label={t('myProjects.dialogs.nameAria')}
                 onChange={(e) => setRenameDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') { e.preventDefault(); void saveRename() }
@@ -989,9 +1020,9 @@ export default function MyProjectsPage({
               />
             </div>
             <div className="dialog-footer">
-              <Button className="w-88" onClick={() => setRenameTarget(null)} disabled={renameBusy}>取消</Button>
+              <Button className="w-88" onClick={() => setRenameTarget(null)} disabled={renameBusy}>{t('common.cancel')}</Button>
               <Button variant="primary" className="w-88" onClick={() => void saveRename()} disabled={renameBusy || !renameDraft.trim()}>
-                {renameBusy ? '保存中…' : '保存'}
+                {renameBusy ? t('myProjects.dialogs.saving') : t('myProjects.dialogs.save')}
               </Button>
             </div>
           </div>
@@ -1002,24 +1033,22 @@ export default function MyProjectsPage({
         <div className="dialog-overlay" role="presentation">
           <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="delete-title">
             <div className="dialog-header">
-              <h2 className="dialog-title" id="delete-title">删除项目？</h2>
-              <Tooltip content="关闭">
-                <button className="dialog-close" aria-label="关闭" onClick={() => setDeleteTarget(null)} disabled={deleteBusy}>
+              <h2 className="dialog-title" id="delete-title">{t('myProjects.dialogs.deleteTitle')}</h2>
+              <Tooltip content={t('common.close')}>
+                <button className="dialog-close" aria-label={t('common.close')} onClick={() => setDeleteTarget(null)} disabled={deleteBusy}>
                   <Icon name="close" size={18} />
                 </button>
               </Tooltip>
             </div>
             <div className="dialog-body">
-              <p>删除项目将影响该项目的数据和文件。请确认是否继续。</p>
-              <p className="page-hint">
-                当前版本只会从项目列表中移除此项目，不会删除磁盘上的项目文件；移除后仍可通过项目目录重新打开。
-              </p>
+              <p>{t('myProjects.dialogs.deleteBody')}</p>
+              <p className="page-hint">{t('myProjects.dialogs.deleteHint')}</p>
               <p className="dialog-path">{deleteTarget.path}</p>
             </div>
             <div className="dialog-footer">
-              <Button className="w-88" autoFocus onClick={() => setDeleteTarget(null)} disabled={deleteBusy}>取消</Button>
+              <Button className="w-88" autoFocus onClick={() => setDeleteTarget(null)} disabled={deleteBusy}>{t('common.cancel')}</Button>
               <Button variant="primary" className="w-88" onClick={() => void confirmDelete()} disabled={deleteBusy}>
-                {deleteBusy ? '删除中…' : '删除项目'}
+                {deleteBusy ? t('myProjects.dialogs.deleting') : t('myProjects.dialogs.deleteConfirm')}
               </Button>
             </div>
           </div>
@@ -1031,8 +1060,8 @@ export default function MyProjectsPage({
           <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="open-error-title">
             <div className="dialog-header">
               <h2 className="dialog-title" id="open-error-title">{openError.title}</h2>
-              <Tooltip content="关闭">
-                <button className="dialog-close" aria-label="关闭" onClick={() => setOpenError(null)}>
+              <Tooltip content={t('common.close')}>
+                <button className="dialog-close" aria-label={t('common.close')} onClick={() => setOpenError(null)}>
                   <Icon name="close" size={18} />
                 </button>
               </Tooltip>
@@ -1040,15 +1069,17 @@ export default function MyProjectsPage({
             <div className="dialog-body">
               <p style={{ whiteSpace: 'pre-wrap' }}>{openError.message}</p>
               {relocateError && (
-                <p className="ov-error-msg" role="alert">重新定位失败：{relocateError}</p>
+                <p className="ov-error-msg" role="alert">
+                  {t('myProjects.openError.relocateFailed', { error: relocateError })}
+                </p>
               )}
               {openErrorDetail && (
-                <pre className="dialog-detail" aria-label="项目诊断详情">
+                <pre className="dialog-detail" aria-label={t('myProjects.openError.diagnosticsAria')}>
                   {openError.detail ?? openError.message}
-                  {'\n（诊断信息只用于定位问题，不会修改项目文件。）'}
+                  {'\n' + t('myProjects.openError.detailNote')}
                 </pre>
               )}
-              <p className="page-hint">项目位置：</p>
+              <p className="page-hint">{t('myProjects.openError.locationLabel')}</p>
               <p className="dialog-path">{openError.path}</p>
             </div>
             <div className="dialog-footer">
@@ -1057,18 +1088,18 @@ export default function MyProjectsPage({
                   disabled={relocateBusy}
                   onClick={() => void relocate(openError.path)}
                 >
-                  {relocateBusy ? '重新定位中…' : '重新定位项目'}
+                  {relocateBusy ? t('myProjects.openError.relocating') : t('myProjects.openError.relocateAction')}
                 </Button>
               )}
               <Button
                 aria-expanded={openErrorDetail}
                 onClick={() => setOpenErrorDetail((v) => !v)}
               >
-                {openErrorDetail ? '收起详情' : '查看详情'}
+                {openErrorDetail ? t('myProjects.openError.collapseDetails') : t('myProjects.openError.viewDetails')}
               </Button>
-              <Button onClick={() => void viewLocation(openError.path)}>查看位置</Button>
-              <Button onClick={() => void recheck()}>重新检查</Button>
-              <Button variant="primary" className="w-88" onClick={() => setOpenError(null)}>取消</Button>
+              <Button onClick={() => void viewLocation(openError.path)}>{t('myProjects.openError.viewLocation')}</Button>
+              <Button onClick={() => void recheck()}>{t('myProjects.openError.recheck')}</Button>
+              <Button variant="primary" className="w-88" onClick={() => setOpenError(null)}>{t('common.cancel')}</Button>
             </div>
           </div>
         </div>

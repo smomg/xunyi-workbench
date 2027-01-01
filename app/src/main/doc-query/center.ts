@@ -14,10 +14,24 @@ import type {
   DocUiRow,
   DocUiStatus,
 } from '@shared/ipc-contract'
+import mainI18n from '../i18n.ts'
 
 type RealCategory = Exclude<DocUiCategory, 'all'>
 
 const CATS: RealCategory[] = ['script', 'character', 'scene', 'prop', 'shot', 'prompt']
+
+const SHOT_SIZE_KEYS: Record<string, string> = {
+  远景: 'workbench.options.shotSizes.far',
+  大远景: 'workbench.options.shotSizes.extremeFar',
+  全景: 'workbench.options.shotSizes.full',
+  中全景: 'workbench.options.shotSizes.mediumFull',
+  中景: 'workbench.options.shotSizes.medium',
+  中近景: 'workbench.options.shotSizes.mediumClose',
+  近景: 'workbench.options.shotSizes.close',
+  特写: 'workbench.options.shotSizes.closeUp',
+  大特写: 'workbench.options.shotSizes.extremeCloseUp',
+  空镜: 'workbench.options.shotSizes.empty',
+}
 
 /** 分类 → 表 / 名称列 / 搜素列 */
 const SPEC: Record<RealCategory, {
@@ -143,11 +157,13 @@ function statusOf(
 }
 
 function sourceOf(v: { versionNo: number; source: string } | undefined): string {
-  if (!v) return '未知来源'
-  if (v.source === 'create') return '手动创建'
-  if (v.source === 'edit') return '手动创建'
+  if (!v) return mainI18n.t('docLabels.sources.unknown')
+  if (v.source === 'create') return mainI18n.t('docLabels.sources.manual')
+  if (v.source === 'edit') return mainI18n.t('docLabels.sources.manual')
   // import：首次导入 / 后续导入
-  return v.versionNo <= 1 ? '初始导入' : '后续导入'
+  return v.versionNo <= 1
+    ? mainI18n.t('docLabels.sources.initialImport')
+    : mainI18n.t('docLabels.sources.subsequentImport')
 }
 
 function rowsOfCategory(
@@ -206,15 +222,22 @@ function evalCode(r: Record<string, unknown>, category: RealCategory): string {
 }
 
 function typeLabelOf(category: RealCategory, r: Record<string, unknown>): string {
-  if (category === 'shot') return str(r.shot_size) || '分镜'
-  if (category === 'scene') return str(r.location_type) || '场景'
-  if (category === 'prop') return str(r.category) || '道具'
-  if (category === 'character') return str(r.identity) || '角色'
+  if (category === 'shot') {
+    const size = str(r.shot_size)
+    const sizeKey = SHOT_SIZE_KEYS[size]
+    if (sizeKey && mainI18n.exists(sizeKey)) return mainI18n.t(sizeKey)
+    return size || mainI18n.t('docLabels.rowTypes.shot')
+  }
+  if (category === 'scene') return str(r.location_type) || mainI18n.t('docLabels.rowTypes.scene')
+  if (category === 'prop') return str(r.category) || mainI18n.t('docLabels.rowTypes.prop')
+  if (category === 'character') return str(r.identity) || mainI18n.t('docLabels.rowTypes.character')
   if (category === 'prompt') {
     const t = str(r.prompt_type)
-    return t === 'image' ? '图片提示词' : t === 'video' ? '视频提示词' : '提示词'
+    if (t === 'image') return mainI18n.t('docLabels.promptTypes.image')
+    if (t === 'video') return mainI18n.t('docLabels.promptTypes.video')
+    return mainI18n.t('docLabels.defaults.prompt')
   }
-  return '剧本'
+  return mainI18n.t('docLabels.rowTypes.script')
 }
 
 function countOf(db: DatabaseSync, category: RealCategory): number {

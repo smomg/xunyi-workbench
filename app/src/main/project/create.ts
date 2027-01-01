@@ -6,6 +6,7 @@ import { closeQuietly, openDb } from '../db/connection.ts'
 import { migrate, TARGET_VERSION } from '../db/migrations.ts'
 import { abs, ensureLayout, FILES, PROJECT_DIRS, setFileReadonly } from './layout.ts'
 import { readManifest, writeManifest } from './manifest.ts'
+import mainI18n from '../i18n.ts'
 
 /**
  * 建工程：目录树 + 库 + manifest + 只读快照。
@@ -77,7 +78,7 @@ export function createProject(input: CreateProjectInput): CreateProjectResult {
 
   // 只读快照：给人和外部工具看的镜像，不可写回
   writeReadonlyJson(join(root, FILES.snapshot), {
-    note: '派生快照，只读。真相源是 project.db，不要写回本文件。',
+    note: mainI18n.t('mainProjectCore.create.snapshotNote'),
     generatedAt: new Date().toISOString(),
     entityId: rootManifest.entityId,
     project: { name: input.name },
@@ -100,7 +101,9 @@ export function createProject(input: CreateProjectInput): CreateProjectResult {
 /** 只读查询：工程当前状态。不改任何东西。传 db 就复用会话连接。 */
 export function readProjectInfo(root: string, shared?: DatabaseSync): ProjectInfo {
   const dbPath = join(root, FILES.db)
-  if (!shared && !existsSync(dbPath)) throw new Error('不是工程目录，找不到 project.db：' + root)
+  if (!shared && !existsSync(dbPath)) {
+    throw new Error(mainI18n.t('mainProjectCore.create.notProjectDir', { root }))
+  }
 
   const manifest = readManifest(root)
   const db = shared ?? openDb(dbPath)
@@ -115,7 +118,9 @@ export function readProjectInfo(root: string, shared?: DatabaseSync): ProjectInf
     const hasProjectTable = db.prepare(
       `SELECT 1 AS hit FROM sqlite_master WHERE type = 'table' AND name = 'project'`,
     ).get() as { hit?: number } | undefined
-    if (!hasProjectTable?.hit) throw new Error('项目数据库无法读取（缺少工程表）：' + root)
+    if (!hasProjectTable?.hit) {
+      throw new Error(mainI18n.t('mainProjectCore.create.dbMissingProjectTable', { root }))
+    }
     schemaVersion = migrate(db).to
     const row = db.prepare(`SELECT name FROM project WHERE id = 1`).get() as { name?: string } | undefined
     name = row?.name ?? ''

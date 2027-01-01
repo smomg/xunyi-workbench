@@ -114,7 +114,9 @@ try {
   const mainImport = read(join(APP, 'src', 'main', 'api', 'docImport.ts'))
   ok(!/const MAX_BYTES = 8 \* 1024 \* 1024/.test(mainImport), '主进程不再硬编码 8 MB')
   ok(/docImportMaxBytes\(\)/.test(mainImport), '主进程从系统设置取上限')
-  ok(/docImportTooLargeMessage/.test(mainImport), '主进程错误信息复用共享文案')
+  ok(/mainDocImportApi\.tooLarge/.test(mainImport), '主进程超限错误信息接入 i18n')
+  ok(read(join(SHARED, 'i18n', 'locales', 'zh-CN.json')).includes('文件超过 {{max}}，拒绝导入'),
+    '中文超限文案保留在语言包')
 
   const contract = read(join(SHARED, 'ipc-contract.ts'))
   ok(/docImportMaxBytes: number/.test(contract) && /docImportMaxBytes\?: number/.test(contract),

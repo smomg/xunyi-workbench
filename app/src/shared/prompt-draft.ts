@@ -12,12 +12,27 @@
 
 import type { AssetType, VideoGenContext, WorkbenchPrompt } from './ipc-contract'
 
+/** 提示词脚手架语言：默认 zh-CN，既有中文输出逐字不变。 */
+export type PromptLanguage = 'zh-CN' | 'en-US'
+
+function isEnglish(language: string | undefined): boolean {
+  return language === 'en-US'
+}
+
 /** 所有图片提示词的统一要求：避免模型自行加字、标题、水印或边框。 */
 export const NO_WATERMARK_CLAUSE = '画面中不得出现任何文字、标题、水印或边框。'
+export const NO_WATERMARK_CLAUSE_EN = 'The image must not contain any text, titles, watermarks, or borders.'
 
-export function withNoWatermark(prompt: string): string {
+export function withNoWatermark(prompt: string, language: string = 'zh-CN'): string {
   const text = String(prompt ?? '').trim()
-  if (!text || /水印/.test(text)) return text
+  if (!text) return text
+  if (isEnglish(language)) {
+    // 英文模式：旧中文收尾句原地换成英文；中英文任意水印要求都识别，避免重复追加。
+    const normalized = text.replaceAll(NO_WATERMARK_CLAUSE, NO_WATERMARK_CLAUSE_EN)
+    if (/水印|watermark/i.test(normalized)) return normalized
+    return `${normalized}\n${NO_WATERMARK_CLAUSE_EN}`
+  }
+  if (/水印/.test(text)) return text
   return `${text}\n${NO_WATERMARK_CLAUSE}`
 }
 
@@ -53,6 +68,27 @@ const ASSET_USE: Record<AssetType, string[]> = {
   shot: ['用途：镜头画面参考图', '构图：按分镜描述取景'],
 }
 
+const ASSET_HEAD_EN: Record<AssetType, string> = {
+  character: 'Character reference portrait of {name}',
+  scene: 'Empty scene shot of {name}',
+  prop: 'Prop close-up of {name}',
+  shot: 'Shot frame of {name}',
+}
+
+const ASSET_DESC_LABEL_EN: Record<AssetType, string> = {
+  character: 'Appearance',
+  scene: 'Environment',
+  prop: 'Details',
+  shot: 'Frame',
+}
+
+const ASSET_USE_EN: Record<AssetType, string[]> = {
+  character: ['Purpose: front full-body reference image', 'Composition: subject centered, solid-color background, full body uncropped'],
+  scene: ['Purpose: scene reference image', 'Composition: wide-angle establishing view, no people'],
+  prop: ['Purpose: single prop reference image', 'Composition: subject centered, solid-color background'],
+  shot: ['Purpose: shot frame reference image', 'Composition: framed according to the storyboard description'],
+}
+
 /** 去空行、去重复行（保持第一次出现的顺序） */
 function squeeze(lines: (string | null | undefined)[]): string[] {
   const seen = new Set<string>()
@@ -69,18 +105,26 @@ function squeeze(lines: (string | null | undefined)[]): string[] {
   return out
 }
 
-export function buildAssetPromptDraft(input: AssetPromptDraftInput): string {
-  const name = input.assetName.trim() || '当前资产'
+export function buildAssetPromptDraft(input: AssetPromptDraftInput, language: string = 'zh-CN'): string {
+  const en = isEnglish(language)
+  const name = input.assetName.trim() || (en ? 'current asset' : '当前资产')
   const visual = (input.visualPrompt ?? '').trim()
   const desc = (input.description ?? '').trim()
   const style = (input.projectVisualStyle ?? '').trim()
-  const head = (ASSET_HEAD[input.assetType] ?? ASSET_HEAD.character).replace('{name}', name)
-    return withNoWatermark(squeeze([
+  const headMap = en ? ASSET_HEAD_EN : ASSET_HEAD
+  const head = (headMap[input.assetType] ?? headMap.character).replace('{name}', name)
+  const descLabelMap = en ? ASSET_DESC_LABEL_EN : ASSET_DESC_LABEL
+  const useMap = en ? ASSET_USE_EN : ASSET_USE
+  const descLine = visual || (desc
+    ? `${descLabelMap[input.assetType] ?? (en ? 'Appearance' : '外观')}${en ? ': ' : '：'}${desc}`
+    : '')
+  const styleLine = style ? `${en ? 'Overall visual direction' : '整体视觉定位'}${en ? ': ' : '：'}${style}` : ''
+  return withNoWatermark(squeeze([
       head,
-      visual || (desc ? `${ASSET_DESC_LABEL[input.assetType] ?? '外观'}：${desc}` : ''),
-      ...(ASSET_USE[input.assetType] ?? ASSET_USE.character),
-      style ? `整体视觉定位：${style}` : '',
-    ]).join('\n'))
+      descLine,
+      ...(useMap[input.assetType] ?? useMap.character),
+      styleLine,
+    ]).join('\n'), language)
 }
 
 export interface AnchorPromptDraftInput {
@@ -94,17 +138,32 @@ export interface AnchorPromptDraftInput {
  * 用锚点提示词生成草稿：只拼 content + 项目视觉定位（content 已包含时不重复追加）。
  * 不写死用途 / 构图 / 风格行 —— 锚点提示词本身就是定版参考，改了就走样。
  */
-export function buildAnchorPromptDraft(input: AnchorPromptDraftInput): string {
-  const content = normalizeAnchorComposition(String(input.promptContent ?? '').trim())
+export function buildAnchorPromptDraft(input: AnchorPromptDraftInput, language: string = 'zh-CN'): string {
+  const en = isEnglish(language)
+  const content = normalizeAnchorComposition(String(input.promptContent ?? '').trim(), language)
   const style = (input.projectVisualStyle ?? '').trim()
-  const styleLine = style ? `整体视觉定位：${style}` : ''
+  const styleLine = style ? `${en ? 'Overall visual direction' : '整体视觉定位'}${en ? ': ' : '：'}${style}` : ''
   // 内容里已经写了完整视觉定位就不再追加（避免两行同义提示）
   const needStyle = !!style && !content.includes(style)
-    return withNoWatermark(squeeze([content, needStyle ? styleLine : '']).join('\n'))
+  return withNoWatermark(squeeze([content, needStyle ? styleLine : '']).join('\n'), language)
 }
 
 /** 旧锚点提示词里的版式描述统一升级：脸部特写缩小、必须正脸；去掉可能被画进图里的标题 */
-export function normalizeAnchorComposition(text: string): string {
+export function normalizeAnchorComposition(text: string, language: string = 'zh-CN'): string {
+  if (isEnglish(language)) {
+    const cleaned = text
+      .replace(/角色锚点（定版参[考照]图）：/g, 'Character anchor: ')
+      .replace(/角色锚点：/g, 'Character anchor: ')
+      .replace(/左下角脸部特写/g, 'small front-facing face close-up in the lower-left corner (about 1/6 of the frame, front-facing, not in profile, not covering the three views)')
+      .replace(/左下角小尺寸正面脸部特写（约占画面 1\/6，正脸、不侧脸、不遮挡三视图）/g, 'small front-facing face close-up in the lower-left corner (about 1/6 of the frame, front-facing, not in profile, not covering the three views)')
+    // 英文模式：旧中文收尾句原地换成英文；中英文任意水印要求都识别，避免重复追加。
+    const normalized = cleaned.replaceAll(NO_WATERMARK_CLAUSE, NO_WATERMARK_CLAUSE_EN)
+    const hasScaffoldHint = /文字|标题|水印/.test(normalized.slice(0, 80))
+      || /\b(?:text|title|watermark)\b/i.test(normalized.slice(0, 80))
+      || /水印|watermark/i.test(normalized)
+    if (hasScaffoldHint) return normalized
+    return `${normalized}\n${NO_WATERMARK_CLAUSE_EN}`
+  }
   const cleaned = text
     .replace(/角色锚点（定版参[考照]图）：/g, '角色锚点：')
     .replace(/左下角脸部特写/g, '左下角小尺寸正面脸部特写（约占画面 1/6，正脸、不侧脸、不遮挡三视图）')
@@ -119,8 +178,8 @@ export function normalizeAnchorComposition(text: string): string {
 export function buildShotPromptDraft(input: {
   promptContent: string
   projectVisualStyle?: string | null
-}): string {
-  return buildAnchorPromptDraft(input)
+}, language: string = 'zh-CN'): string {
+  return buildAnchorPromptDraft(input, language)
 }
 
 /**
@@ -152,6 +211,7 @@ export interface ShotImagePromptResolution {
 export function resolveShotImagePromptDraft(
   prompts: readonly WorkbenchPrompt[] | null | undefined,
   fallbackPrompt: string,
+  _language: string = 'zh-CN',
 ): ShotImagePromptResolution {
   const prompt = findShotPrompt(prompts, 'shot_image')
   if (prompt) return { source: 'shotPrompt', draft: prompt.content.trim(), prompt }
@@ -176,6 +236,7 @@ export interface VideoPromptResolution {
  */
 export function resolveVideoPromptDraft(
   ctx: Pick<VideoGenContext, 'shotPrompts' | 'shotSnapshot' | 'projectVisualStyle'>,
+  language: string = 'zh-CN',
 ): VideoPromptResolution {
   const shotVideoPrompt = findShotPrompt(ctx.shotPrompts, 'shot_video')
   const shotImagePrompt = findShotPrompt(ctx.shotPrompts, 'shot_image')
@@ -185,24 +246,89 @@ export function resolveVideoPromptDraft(
       draft: buildShotPromptDraft({
         promptContent: shotVideoPrompt.content,
         projectVisualStyle: ctx.projectVisualStyle,
-      }),
+      }, language),
       shotVideoPrompt,
       shotImagePrompt,
     }
   }
   return {
     source: 'auto',
-    draft: buildVideoPrompt(ctx),
+    draft: buildVideoPrompt(ctx, language),
     shotVideoPrompt: null,
     shotImagePrompt,
   }
 }
 
+/** 已知中文持久化枚举（景别 / 机位角度 / 镜头运动）的英文映射；未知值保持原样。 */
+const SHOT_SIZE_EN: Record<string, string> = {
+  远景: 'Long shot',
+  大远景: 'Extreme long shot',
+  全景: 'Full shot',
+  中全景: 'Medium full shot',
+  中景: 'Medium shot',
+  中近景: 'Medium close-up',
+  近景: 'Close shot',
+  特写: 'Close-up',
+  大特写: 'Extreme close-up',
+  空镜: 'Empty shot',
+}
+
+const CAMERA_ANGLE_EN: Record<string, string> = {
+  平视: 'Eye-level',
+  俯视: 'High angle',
+  仰视: 'Low angle',
+  斜视: 'Dutch angle',
+}
+
+const CAMERA_MOVEMENT_EN: Record<string, string> = {
+  固定: 'Static',
+  推进: 'Push in',
+  拉远: 'Pull out',
+  横移: 'Lateral track',
+  跟拍: 'Tracking shot',
+  摇镜: 'Pan',
+  环绕: 'Orbit',
+}
+
+function mapKnownEnum(value: unknown, map: Record<string, string>): string {
+  const raw = value === null || value === undefined ? '' : String(value)
+  const key = raw.trim()
+  const mapped = key ? map[key] : undefined
+  return mapped ?? raw
+}
+
+/**
+ * 已知中文枚举值在英文模式下的展示值；中文模式与未知值保持原样。
+ * 供自动提示词的调用方（如 UI-08 首帧兜底提示词）复用同一套映射。
+ */
+export function localizedPromptEnum(
+  value: unknown,
+  kind: 'shotSize' | 'cameraAngle' | 'cameraMovement',
+  language: string = 'zh-CN',
+): string {
+  if (!isEnglish(language)) return value === null || value === undefined ? '' : String(value)
+  const map = kind === 'shotSize'
+    ? SHOT_SIZE_EN
+    : kind === 'cameraAngle' ? CAMERA_ANGLE_EN : CAMERA_MOVEMENT_EN
+  return mapKnownEnum(value, map)
+}
+
 export function buildVideoPrompt(
   ctx: Pick<VideoGenContext, 'shotSnapshot' | 'projectVisualStyle'>,
+  language: string = 'zh-CN',
 ): string {
   const s = ctx.shotSnapshot
   const style = (ctx.projectVisualStyle ?? '').trim()
+  if (isEnglish(language)) {
+    return squeeze([
+      s.description ? String(s.description) : '',
+      s.characterAction ? `Character action: ${s.characterAction}` : '',
+      s.cameraMovement ? `Camera movement: ${mapKnownEnum(s.cameraMovement, CAMERA_MOVEMENT_EN)}` : '',
+      s.shotSize ? `Shot size: ${mapKnownEnum(s.shotSize, SHOT_SIZE_EN)}` : '',
+      s.cameraAngle ? `Camera angle: ${mapKnownEnum(s.cameraAngle, CAMERA_ANGLE_EN)}` : '',
+      style ? `Overall visual direction: ${style}` : '',
+    ]).join('\n')
+  }
   return squeeze([
     s.description ? String(s.description) : '',
     s.characterAction ? `人物动作：${s.characterAction}` : '',
@@ -217,20 +343,22 @@ export function buildVideoPrompt(
  * 提示词用途的中文标签：anchor=锚点 / shot_image=镜头图 / shot_video=镜头视频，
  * 其他用途原样显示；null / 空白显示「未标注」（不伪造用途）。
  */
-export function promptPurposeLabel(purpose: string | null | undefined): string {
+export function promptPurposeLabel(purpose: string | null | undefined, language: string = 'zh-CN'): string {
+  const en = isEnglish(language)
   const v = (purpose ?? '').trim()
-  if (!v) return '未标注'
-  if (v === 'anchor') return '锚点'
-  if (v === 'shot_image') return '镜头图'
-  if (v === 'shot_video') return '镜头视频'
+  if (!v) return en ? 'Unlabeled' : '未标注'
+  if (v === 'anchor') return en ? 'Anchor' : '锚点'
+  if (v === 'shot_image') return en ? 'Shot image' : '镜头图'
+  if (v === 'shot_video') return en ? 'Shot video' : '镜头视频'
   return v
 }
 
 /** 提示词的短类型标签：image=图片 / video=视频；其他原样，空值显示「提示词」 */
-export function promptShortTypeLabel(promptType: string | null | undefined): string {
+export function promptShortTypeLabel(promptType: string | null | undefined, language: string = 'zh-CN'): string {
+  const en = isEnglish(language)
   const v = (promptType ?? '').trim()
-  if (!v) return '提示词'
-  if (v.toLowerCase() === 'image') return '图片'
-  if (v.toLowerCase() === 'video') return '视频'
+  if (!v) return en ? 'Prompt' : '提示词'
+  if (v.toLowerCase() === 'image') return en ? 'Image' : '图片'
+  if (v.toLowerCase() === 'video') return en ? 'Video' : '视频'
   return v
 }

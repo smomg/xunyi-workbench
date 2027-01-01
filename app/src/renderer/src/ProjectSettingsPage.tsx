@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ProjectInfo } from '@shared/ipc-contract'
 import { useProject } from './project-context'
 import PageTitleBar from './PageTitleBar'
@@ -15,6 +16,7 @@ function errText(e: unknown): string {
 }
 
 export default function ProjectSettingsPage(): React.JSX.Element {
+  const { t } = useTranslation()
   const { root } = useProject()
   const [info, setInfo] = useState<ProjectInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -59,10 +61,10 @@ export default function ProjectSettingsPage(): React.JSX.Element {
    */
   async function saveVisualStyle(): Promise<void> {
     const r = root.trim()
-    if (!r) { setStyleError('先打开一个工程'); return }
+    if (!r) { setStyleError(t('projectSettings.errors.noProjectOpen')); return }
     const bizId = info?.projectBizId
     if (!bizId) {
-      setStyleError('当前工程还没有项目资料（doc_project_info），先在资料中心导入或新增项目资料')
+      setStyleError(t('projectSettings.errors.noProjectInfo'))
       return
     }
     setSaving(true)
@@ -82,7 +84,7 @@ export default function ProjectSettingsPage(): React.JSX.Element {
         expectedUpdatedAt: detail.updatedAt,
       })
       await load()
-      setStyleNotice('已保存整体视觉定位')
+      setStyleNotice(t('projectSettings.notices.visualStyleSaved'))
     } catch (e) {
       setStyleError(errText(e))
     } finally {
@@ -92,34 +94,34 @@ export default function ProjectSettingsPage(): React.JSX.Element {
 
   const styleDirty = visualStyle !== savedStyle
   const canSaveStyle = !!info?.projectBizId && !saving
-  useUnsavedChanges('projectSettings', styleDirty, '项目设置（整体视觉定位）')
+  useUnsavedChanges('projectSettings', styleDirty, t('projectSettings.unsavedLabel'))
 
   return (
     <>
-      <PageTitleBar title="项目设置" />
+      <PageTitleBar title={t('projectSettings.title')} />
       <div className="workspace-scroll">
         <section className="card wide">
-          <h2>项目信息</h2>
+          <h2>{t('projectSettings.info.title')}</h2>
           {error ? (
             <div className="banner bad">{error}</div>
           ) : (
             <dl className="kv">
-              <dt>项目名称</dt><dd>{info?.name || '—'}</dd>
-              <dt>项目位置</dt><dd style={{ wordBreak: 'break-all' }}>{root || '—'}</dd>
-              <dt>项目标识</dt><dd className="mono">{info?.entityId || '—'}</dd>
-              <dt>库版本</dt><dd>{info ? `${info.schemaVersion} / ${info.targetVersion}` : '—'}</dd>
-              <dt>目录完整</dt><dd>{info ? `${info.dirsPresent} / ${info.dirsExpected}` : '—'}</dd>
+              <dt>{t('projectSettings.info.name')}</dt><dd>{info?.name || '—'}</dd>
+              <dt>{t('projectSettings.info.location')}</dt><dd style={{ wordBreak: 'break-all' }}>{root || '—'}</dd>
+              <dt>{t('projectSettings.info.identifier')}</dt><dd className="mono">{info?.entityId || '—'}</dd>
+              <dt>{t('projectSettings.info.libraryVersion')}</dt><dd>{info ? `${info.schemaVersion} / ${info.targetVersion}` : '—'}</dd>
+              <dt>{t('projectSettings.info.directoriesComplete')}</dt><dd>{info ? `${info.dirsPresent} / ${info.dirsExpected}` : '—'}</dd>
             </dl>
           )}
 
           <div className="project-style-edit" style={{ marginTop: 16 }}>
-            <h3>整体视觉定位</h3>
+            <h3>{t('projectSettings.visual.title')}</h3>
             <p className="muted">
-              生成提示词时作为全局视觉基准（资料里的 visual_style）；用锚点提示词生成时也会追加到末尾。
+              {t('projectSettings.visual.hint')}
             </p>
             {info && !info.projectBizId && (
               <div className="banner warn">
-                当前工程还没有项目资料，无法保存；先在资料中心导入或新增项目资料。
+                {t('projectSettings.visual.noProjectInfo')}
               </div>
             )}
             <textarea
@@ -127,8 +129,8 @@ export default function ProjectSettingsPage(): React.JSX.Element {
               rows={4}
               value={visualStyle}
               disabled={!canSaveStyle}
-              placeholder="例如：真人实拍，电影感；冷蓝主色，低饱和，硬光加霓虹边缘光"
-              aria-label="整体视觉定位"
+              placeholder={t('projectSettings.visual.placeholder')}
+              aria-label={t('projectSettings.visual.title')}
               onChange={(e) => { setVisualStyle(e.target.value); setStyleError(null) }}
             />
             {styleError && <div className="banner bad">{styleError}</div>}
@@ -139,14 +141,14 @@ export default function ProjectSettingsPage(): React.JSX.Element {
                 disabled={!canSaveStyle || !styleDirty}
                 onClick={() => void saveVisualStyle()}
               >
-                {saving ? '保存中…' : '保存'}
+                {saving ? t('projectSettings.actions.saving') : t('projectSettings.actions.save')}
               </button>
               <button
                 className="ghost"
                 disabled={saving || !styleDirty}
                 onClick={() => { setVisualStyle(savedStyle); setStyleError(null) }}
               >
-                撤销修改
+                {t('projectSettings.actions.revert')}
               </button>
             </div>
           </div>

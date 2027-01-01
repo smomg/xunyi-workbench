@@ -18,6 +18,7 @@ import { createAeneasAligner } from './aeneas.ts'
 import { findExecutable } from './detect.ts'
 import { createWhisperCliAligner } from './whisper.ts'
 import type { ForcedAligner } from './types.ts'
+import mainI18n from '../../i18n.ts'
 
 const registry = new Map<string, ForcedAligner>()
 const unavailableRegistry = new Map<string, SubtitleAlignerUnavailable>()
@@ -29,8 +30,13 @@ let runtimeSelection: string | null | undefined
 /** 注册（或替换）一个对齐器。名称就是配置项里写的名字。 */
 export function registerAligner(aligner: ForcedAligner): void {
   const name = aligner.name.trim()
-  if (!name) throw new Error('对齐器必须有 name')
-  registry.set(name, { ...aligner, name })
+  if (!name) throw new Error(mainI18n.t('mainAdapters.alignment.registry.nameRequired'))
+  registry.set(name, {
+    ...aligner,
+    name,
+    get label() { return aligner.label },
+    get requires() { return aligner.requires },
+  })
   unavailableRegistry.delete(name)
 }
 
@@ -89,8 +95,8 @@ export function ensureBuiltinAligners(): void {
     } else {
       unavailableRegistry.set('whisper-cli', {
         name: 'whisper-cli',
-        label: 'whisper.cpp（仅取时间戳）',
-        reason: '检测到 whisper-cli，但没有配置模型：请设置环境变量 DSH_WHISPER_MODEL 指向 ggml 模型文件',
+        get label() { return mainI18n.t('mainAdapters.alignment.whisper.label') },
+        get reason() { return mainI18n.t('mainAdapters.alignment.registry.whisperMissingModel') },
       })
     }
   }
@@ -145,36 +151,40 @@ function buildAlignerHint(
 ): string {
   if (active) return ''
   const where = settingsPathHint()
+  const separator = mainI18n.t('mainAdapters.common.listSeparator')
+  const names = available.map((a) => a.name).join(separator)
   const lines: string[] = []
   if (!configured) {
-    lines.push('未配置强制对齐器：字幕时间码必须由「台词文本 + 音频」强制对齐产生，不能按镜头时长估算。')
+    lines.push(mainI18n.t('mainAdapters.alignment.registry.hint.notConfigured'))
     if (available.length > 0) {
-      lines.push(
-        `本机已检测到：${available.map((a) => a.name).join('、')}。` +
-        `在 ${where} 里设置 "subtitleAligner": "${available[0].name}"，` +
-        `或设置环境变量 DSH_SUBTITLE_ALIGNER=${available[0].name}。`,
-      )
+      lines.push(mainI18n.t('mainAdapters.alignment.registry.hint.detected', {
+        names,
+        where,
+        first: available[0].name,
+      }))
     } else {
-      lines.push(
-        '本机没有检测到可用的对齐器。请安装 aeneas（推荐：文本 + 音频强制对齐，不转写）并加入 PATH；' +
-        '或安装 whisper.cpp 的 whisper-cli，并用环境变量 DSH_WHISPER_MODEL 指定 ggml 模型文件。',
-      )
+      lines.push(mainI18n.t('mainAdapters.alignment.registry.hint.noneInstalled'))
     }
   } else {
-    lines.push(`已配置对齐器「${configured}」，但本机不可用。`)
+    lines.push(mainI18n.t('mainAdapters.alignment.registry.hint.configuredUnavailable', { configured }))
     const known = available.find((a) => a.name === configured)
     if (known) {
-      lines.push(`它需要：${known.requires}`)
+      lines.push(mainI18n.t('mainAdapters.alignment.registry.hint.requires', { requires: known.requires }))
     } else {
-      lines.push('请确认已安装并加入 PATH，或把配置改成已检测到的对齐器。')
+      lines.push(mainI18n.t('mainAdapters.alignment.registry.hint.checkInstall'))
     }
     if (available.length > 0) {
-      lines.push(`当前可用的对齐器：${available.map((a) => a.name).join('、')}。`)
+      lines.push(mainI18n.t('mainAdapters.alignment.registry.hint.available', { names }))
     }
-    lines.push(`配置文件：${where}（键名 subtitleAligner），也可用环境变量 DSH_SUBTITLE_ALIGNER。`)
+    lines.push(mainI18n.t('mainAdapters.alignment.registry.hint.configFile', { where }))
   }
   for (const item of unavailableRegistry.values()) {
-    if (item.name !== configured) lines.push(`· ${item.label}：${item.reason}`)
+    if (item.name !== configured) {
+      lines.push(mainI18n.t('mainAdapters.alignment.registry.hint.unavailableItem', {
+        label: item.label,
+        reason: item.reason,
+      }))
+    }
   }
   return lines.join('\n')
 }

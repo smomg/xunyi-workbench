@@ -25,6 +25,7 @@ import {
   usageOf,
 } from '../project/asset-relations.ts'
 import { WorkbenchError } from './shots.ts'
+import mainI18n from '../i18n.ts'
 
 export type AssetReferenceUsage = 'face' | 'body'
 
@@ -69,8 +70,11 @@ function characterMissingMessage(
   characterName: string | null,
   usage: AssetReferenceUsage,
 ): string {
-  return `道具「${propLabel}」引用了角色「${characterName ?? characterBizId}」（${usage}），` +
-    `但该角色不存在或已删除 —— 请在共享基线里修正 asset_reference`
+  return mainI18n.t('mainWorkbenchOps.assetReference.characterMissing', {
+    prop: propLabel,
+    character: characterName ?? characterBizId,
+    usage,
+  })
 }
 
 function imageMissingMessage(
@@ -78,10 +82,15 @@ function imageMissingMessage(
   characterName: string,
   usage: AssetReferenceUsage,
 ): string {
-  const want = usage === 'face' ? '面部特写（closeup）' : '全身 / 三视图（turnaround / portrait）'
-  return `道具「${propLabel}」引用了角色「${characterName}」（${usage}），` +
-    `但该角色还没有可用的已采用参考图（优先 ${want}）—— ` +
-    `请先在角色资产里导入并采用一张图；不会退化成纯文字生成`
+  const want = usage === 'face'
+    ? mainI18n.t('mainWorkbenchOps.assetReference.wantFace')
+    : mainI18n.t('mainWorkbenchOps.assetReference.wantBody')
+  return mainI18n.t('mainWorkbenchOps.assetReference.imageMissing', {
+    prop: propLabel,
+    character: characterName,
+    usage,
+    want,
+  })
 }
 
 /**
@@ -136,8 +145,11 @@ export function resolveAssetReferences(
     if (!usage) {
       throw new WorkbenchError(
         'assetReferenceBadUsage',
-        `道具「${propLabel}」的 asset_reference 关系 ${String(row.biz_id)} ` +
-          `relation_type 非法：${String(row.relation_type ?? '')}（只允许 face / body）`,
+        mainI18n.t('mainWorkbenchOps.assetReference.badUsage', {
+          prop: propLabel,
+          relationBizId: String(row.biz_id),
+          relationType: String(row.relation_type ?? ''),
+        }),
       )
     }
     if (!row.character_name || row.character_deleted_at !== null) {

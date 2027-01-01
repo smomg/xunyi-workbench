@@ -8,6 +8,7 @@
  */
 
 import { AdapterError, type FailureKind } from './types.ts'
+import mainI18n from '../i18n.ts'
 
 export function kindOfStatus(status: number): FailureKind {
   if (status === 408 || status === 429) return 'retryable'
@@ -53,15 +54,22 @@ export function errorFromResponse(
   const kind = kindOfStatus(status)
   const retryAfterMs = parseRetryAfter(headers?.get('retry-after') ?? null)
 
+  const codePart = code ? ' ' + code : ''
+  const reason = message ?? mainI18n.t('mainAdapters.errors.noErrorMessage')
   const hint =
     kind === 'needs_input'
-      ? '（检查提示词/参数/API Key/模型名）'
+      ? mainI18n.t('mainAdapters.errors.hintNeedsInput')
       : kind === 'retryable'
-        ? '（可自动重试）'
-        : '（致命：建议换模型）'
+        ? mainI18n.t('mainAdapters.errors.hintRetryable')
+        : mainI18n.t('mainAdapters.errors.hintFatal')
 
   return new AdapterError({
-    message: `HTTP ${status}${code ? ' ' + code : ''}：${message ?? '无错误信息'}${hint}`,
+    message: mainI18n.t('mainAdapters.errors.httpError', {
+      status,
+      code: codePart,
+      message: reason,
+      hint,
+    }),
     kind,
     status,
     code,
@@ -75,7 +83,9 @@ export function errorFromNetwork(e: unknown, url: string): AdapterError {
   const err = e as Error
   const isAbort = err?.name === 'AbortError' || err?.name === 'TimeoutError'
   return new AdapterError({
-    message: isAbort ? `请求超时：${url}` : `网络失败：${err?.message ?? String(e)}`,
+    message: isAbort
+      ? mainI18n.t('mainAdapters.errors.timeout', { url })
+      : mainI18n.t('mainAdapters.errors.networkFailed', { message: err?.message ?? String(e) }),
     kind: 'retryable',
     code: isAbort ? 'timeout' : 'network',
   })

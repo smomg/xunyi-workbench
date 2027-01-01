@@ -52,6 +52,7 @@ const has = (file, pattern, name) => {
   const text = read(join(RENDERER, file))
   ok(pattern.test(text), name)
 }
+const zhCN = JSON.parse(read(join(SRC, 'shared', 'i18n', 'locales', 'zh-CN.json')))
 
 for (const d of [DATA, DOCS]) rmSync(d, { recursive: true, force: true })
 mkdirSync(DATA, { recursive: true })
@@ -69,21 +70,25 @@ try {
   has('ui/Toast.tsx', /fillFromQueue/, 'A-06 上一条消失后补位')
   has('MyProjectsPage.tsx', /PROJECT_PAGE_SIZE = 50/, 'A-10 项目列表 50 个/页')
   has('MyProjectsPage.tsx', /function ProjectActionsMenu/, 'A-08 卡片与列表共用菜单')
-  has('MyProjectsPage.tsx', /查看项目位置[\s\S]*复制项目位置[\s\S]*设置封面/, 'A-08 菜单顺序符合设计')
-  has('MyProjectsPage.tsx', /查看详情/, 'A-09 路径不可用弹窗补「查看详情」')
+    has('MyProjectsPage.tsx', /myProjects\.actions\.viewLocation[\s\S]*myProjects\.actions\.copyLocation[\s\S]*myProjects\.actions\.setCover/,
+      'A-08 菜单顺序符合设计（语言包 key）')
+    ok(read(join(SRC, 'shared', 'i18n', 'locales', 'zh-CN.json')).includes('"viewLocation": "查看项目位置"'),
+      'A-08 中文菜单文案保留在语言包')
+    has('MyProjectsPage.tsx', /myProjects\.openError\.viewDetails/, 'A-09 路径不可用弹窗补「查看详情」')
   has('projects.css', /project-card > \.ui-tooltip-wrap \{[\s\S]*bottom: 8px/, 'A-07 更多操作移到底部右侧')
-  has('NewProjectDialog.tsx', /返回修改/, 'A-13 创建失败「返回修改」')
-  has('NewProjectDialog.tsx', /重试/, 'A-13 创建失败「重试」')
+    has('NewProjectDialog.tsx', /newProject\.backToEdit/, 'A-13 创建失败「返回修改」')
+    has('NewProjectDialog.tsx', /common\.retry/, 'A-13 创建失败「重试」')
   has('../../main/api/registry.ts', /HEALTH_CACHE_TTL_MS/, 'A-11 项目健康检查短缓存')
   has('../../main/api/registry.ts', /healthCache/, 'A-11 list + stats 复用检查结果')
 
   head('② A 组：资料页步骤 / 行菜单 / 解析 / 保存失败文案')
   has('DocPanel.tsx', /docSaveFailure/, 'A-23 数据库保存失败走固定文案映射')
-  has('DocPanel.tsx', /DOC_SAVE_FAILED_TEXT/, 'A-23 固定文案「资料未能保存…」')
   has('DocPanel.tsx', /doc-parse-indeterminate/, 'A-20 解析改为不确定进度')
   has('DocPanel.tsx', /doc-row-menu/, 'A-21 行尾「⋯」菜单')
   has('DocPanel.tsx', /stage === 'result' \|\| i < idx/, 'A-22 结果页 4 步全部打勾')
   const doc = read(join(RENDERER, 'DocPanel.tsx'))
+  ok(doc.includes("i18n.t('docs.errors.saveFailed')") && /资料未能保存/.test(zhCN.docs.errors.saveFailed),
+    'A-23 固定文案「资料未能保存…」')
   ok(!/<span className="doc-step done"><i>✓<\/i>导入结果<\/span>/.test(doc),
     'A-22 结果页不再作为第 5 步')
 
@@ -111,7 +116,9 @@ try {
   has('settings-page.css', /settings-panel\.narrow[\s\S]*max-width: 900px/, 'U14-11 通用设置限宽 900')
   has('../../main/settings/app-settings.ts', /clamp\(180px, 13\.9vw, 240px\)|clamp/, 'U14-12 设置导航 200/180/240')
   has('GeneralSettings.tsx', /saveTaskSettings\(\) \}, 800/, 'U14-10 任务设置自动保存')
-  has('GeneralSettings.tsx', /修改后立即保存/, 'U14-10 去除手动保存按钮文案')
+    has('GeneralSettings.tsx', /tasksAutosaveHint/, 'U14-10 去除手动保存按钮文案（语言包 key）')
+    ok(read(join(SRC, 'shared', 'i18n', 'locales', 'zh-CN.json')).includes('修改后立即保存'),
+      'U14-10 中文提示仍保留在语言包')
   has('LogDiagnosticsSettings.tsx', /height: 440/, 'U14-16 日志区固定高 440')
   has('LogDiagnosticsSettings.tsx', /导出诊断信息/, 'U14-16 导出前确认弹窗')
   has('LogDiagnosticsSettings.tsx', /exportAsk/, 'U14-16 导出确认状态')

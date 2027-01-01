@@ -12,12 +12,21 @@
  */
 
 import { statfsSync } from 'node:fs'
+import mainI18n from '../i18n.ts'
 
 /** 至少留 100MB，不把盘写满 */
 export const MIN_FREE_RESERVE_BYTES = 100 * 1024 * 1024
 
-/** 结果行上的固定文案（任务书原文，不改写） */
-export const DISK_FULL_MESSAGE = '磁盘空间不足，下载已暂停'
+/** 结果行上的固定文案（任务书原文，不改写）；按当前语言取 */
+export function diskFullMessage(): string {
+  return mainI18n.t('mainJobs.disk.fullMessage')
+}
+
+/**
+ * @deprecated 用 diskFullMessage()，语言切换后仍能取到当前语言；
+ * 保留导出给既有调用方 / 测试做默认（简体中文）比较。
+ */
+export const DISK_FULL_MESSAGE = diskFullMessage()
 
 /** 测试注入点：给定路径返回可用字节；返回 null = 拿不到容量 */
 export type FreeSpaceProbe = (path: string) => number | null

@@ -4,6 +4,8 @@
 
 **Xunyi Short Drama Workbench**
 
+[简体中文](README.md) | [English](README.en.md)
+
 一个面向短剧 / 短视频创作的 Windows 桌面工具：把剧本与设定资料整理成项目资料库，管理角色、场景、道具与分镜，调用 AI 模型生成与编辑素材，并把已采用的素材打包成交付包。
 
 > **当前范围**：资料整理、资产与分镜管理、AI 图像 / 视频生成、素材交付。
@@ -28,9 +30,15 @@
 
 > AI 生成需要自备对应服务商的 API Key 与账户额度，费用由服务商收取；本工具不提供模型服务。
 
+## 界面语言
+
+界面支持 **简体中文** 与 **English**。默认跟随系统语言：中文系统使用简体中文，英文系统使用 English，其他系统语言回退简体中文。可在 **「设置 → 通用设置 → 界面语言」** 切换，选择会保存到 `app-settings.json` 并立即生效；主进程菜单、托盘、原生对话框、报错与自动生成的图片 / 视频提示词脚手架同步切换。切换语言不会改写已有项目数据和用户输入。
+
 ## 规范包：为什么有、怎么
 
 「资料管理」里的 **「整理创作资料」** 可以导出一个 `规范包.zip`。它不是软件运行所需的文件，也不是最终要导入的资料，而是一套交给**外部 AI**（例如免费的对话模型）的资料整理规范：让 AI 按统一字段、ID 和章节规则，把原始剧本整理成工作台能够稳定导入的 Markdown。
+
+规范包内容跟随当前界面语言：简体中文界面导出中文规范包；English 界面导出英文文件名和英文内容。英文文件名是 `README.md`、`01_organizing_instructions.md`、`02_field_contract.md`、`03_shared_baseline_template.md`、`04_episode_template.md`、`validate.py`。数据契约中的字段名、枚举值与校验器依赖的中文标记保持不变，以保证英文说明生成的结果仍可直接导入。
 
 ### 为什么需要规范包
 
@@ -82,6 +90,7 @@
 
 - 系统要求：Windows 10 x64 或 Windows 11 x64。
 - 安装包**已内置 ffmpeg / ffprobe**（9.0.2，GPLv3 构建），无需另外安装 ffmpeg、Node 或 Python。
+- 安装向导支持简体中文与 English，默认跟随 Windows 系统语言。
 - 首版安装包**未做代码签名**：如果 Windows 弹出 SmartScreen「已保护你的电脑 / 未知发布者」，点「更多信息 → 仍要运行」即可。
 - 默认按当前用户安装（不弹 UAC），可在安装向导中改安装目录。
 - 升级：下载新版本安装包覆盖安装；项目数据与设置默认保留。卸载默认保留用户数据。
@@ -129,7 +138,7 @@ pnpm run dist     # 产物：app/dist/Xunyi-<版本>-setup.exe
 cd app
 pnpm typecheck
 pnpm test:api
-pnpm test:acceptance     # 103 个测试脚本，约 1–2 分钟
+pnpm test:acceptance     # 105 个测试脚本，约 1–2 分钟
 pnpm run check           # 全量：typecheck + 各冒烟 + 构建 + acceptance + smoke + web:smoke
 ```
 
@@ -148,7 +157,7 @@ app/
   src/preload/      预加载脚本
   src/renderer/     React 界面
   src/shared/       共享契约与规范包（README / 01 / 02 / 模板 / validate.py）
-  tests/            103 个 Node 验收与边界测试
+  tests/            105 个 Node 验收与边界测试
   scripts/          冒烟测试、构建辅助、prepare-ffmpeg 等
 examples/           示例项目（E14-D《雨夜来信》：Markdown / JSON / Excel 三种表达）
 design/logo/        品牌 Logo（SVG 源文件 + 1024 PNG）

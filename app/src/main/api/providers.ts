@@ -72,29 +72,22 @@ import {
 import { getSecretStore } from '../secrets/store.ts'
 import { pausedProviderIds, resumeProvider } from '../settings/app-settings.ts'
 import { logInfo } from '../settings/log.ts'
+import mainI18n from '../i18n.ts'
 
-const PROVIDER_STATUS_LABELS: Record<ProviderStatus, string> = {
-  unconfigured: '未配置',
-  untested: '未测试',
-  connected: '连接正常',
-  failed: '连接失败',
-  incomplete: '配置不完整',
-  unavailable: '暂不可用',
+function providerStatusLabel(status: ProviderStatus): string {
+  return mainI18n.t(`mainProviders.providerStatus.${status}` as never) as string
 }
 
-const MODEL_STATUS_LABELS: Record<ModelStatusView, string> = {
-  unverified: '未验证',
-  available: '可用',
-  unavailable: '不可用',
-  incomplete: '配置不完整',
-  provider_error: '服务商异常',
-  disabled: '已停用',
+function modelStatusLabel(status: ModelStatusView): string {
+  return mainI18n.t(`mainProviders.modelStatus.${status}` as never) as string
 }
 
-const TYPE_LABELS: Record<ProviderTypeView, string> = {
-  'openai-image': '官方预置适配器',
-  'openai-compatible': 'OpenAI 兼容适配器',
-  'vylai-queue': 'Vylai 图片队列（GPT-Image）',
+function providerTypeLabel(type: ProviderTypeView): string {
+  return mainI18n.t(`mainProviders.providerType.${type}` as never) as string
+}
+
+function modelKindLabel(kind: ModelKindView): string {
+  return mainI18n.t(`mainProviders.modelKind.${kind}` as never) as string
 }
 
 const MASK = '••••••••'
@@ -141,7 +134,7 @@ function modelView(store: ProviderStoreFile, model: ModelRecord): ModelView {
     modelId: model.modelId,
     displayName: model.displayName,
     kind: model.kind,
-    kindLabel: model.kind === 'image' ? '图片' : '视频',
+    kindLabel: modelKindLabel(model.kind),
     capabilities: model.capabilities,
     capabilitySummary: capabilitySummary(model.kind, model.capabilities),
     capabilitySource: model.capabilitySource,
@@ -149,7 +142,7 @@ function modelView(store: ProviderStoreFile, model: ModelRecord): ModelView {
     verifiedAt: model.verifiedAt,
     note: model.note,
     status,
-    statusLabel: MODEL_STATUS_LABELS[status],
+    statusLabel: modelStatusLabel(status),
     disabled: model.disabled,
     createdAt: model.createdAt,
     updatedAt: model.updatedAt,
@@ -164,7 +157,7 @@ async function providerView(store: ProviderStoreFile, provider: ProviderRecord):
     id: provider.id,
     name: provider.name,
     type: provider.type,
-    typeLabel: TYPE_LABELS[provider.type],
+    typeLabel: providerTypeLabel(provider.type),
     baseUrl: provider.baseUrl,
     baseUrlMasked: maskBaseUrl(provider.baseUrl),
     authType: provider.authType,
@@ -174,7 +167,7 @@ async function providerView(store: ProviderStoreFile, provider: ProviderRecord):
     timeoutMs: provider.timeoutMs,
     extraHeaders: provider.extraHeaders ?? {},
     status,
-    statusLabel: PROVIDER_STATUS_LABELS[status],
+    statusLabel: providerStatusLabel(status),
     modelCount: store.models.filter((m) => m.providerId === provider.id).length,
     lastTest: provider.lastTest,
     credentialStatus,
@@ -212,7 +205,9 @@ function toProviderInput(input: ProviderSaveInput): {
 async function setApiKey(provider: ProviderRecord, apiKey: string | undefined): Promise<void> {
   const value = apiKey?.trim()
   if (!value) return
-  if (provider.authType === 'none') throw new Error('该服务商认证方式为“无需认证”，不保存 API Key')
+  if (provider.authType === 'none') {
+    throw new Error(mainI18n.t('mainProviders.providersApi.noAuthKeySave'))
+  }
   const store = getSecretStore()
   if (!store.has(provider.credentialRef)) {
     // 新建：Key 写失败就把刚建的服务商回滚，避免“配置在、Key 悄悄没了”
@@ -220,7 +215,9 @@ async function setApiKey(provider: ProviderRecord, apiKey: string | undefined): 
       await store.set(provider.credentialRef, value)
     } catch (e) {
       removeProvider(provider.id, { force: true })
-      throw new Error(`API Key 保存失败：${(e as Error).message}`)
+      throw new Error(mainI18n.t('mainProviders.providersApi.apiKeySaveFailed', {
+        error: (e as Error).message,
+      }))
     }
     return
   }
@@ -230,11 +227,18 @@ async function setApiKey(provider: ProviderRecord, apiKey: string | undefined): 
 async function keyForTest(provider: ProviderRecord): Promise<{ key: string | null; error: string | null }> {
   if (provider.authType === 'none') return { key: null, error: null }
   const store = getSecretStore()
-  if (!store.has(provider.credentialRef)) return { key: null, error: '未配置 API Key' }
+  if (!store.has(provider.credentialRef)) {
+    return { key: null, error: mainI18n.t('mainProviders.common.apiKeyNotConfigured') }
+  }
   try {
     return { key: await store.get(provider.credentialRef), error: null }
   } catch (e) {
-    return { key: null, error: `凭据读取失败：${(e as Error).message}` }
+    return {
+      key: null,
+      error: mainI18n.t('mainProviders.common.credentialReadFailed', {
+        error: (e as Error).message,
+      }),
+    }
   }
 }
 
@@ -346,21 +350,21 @@ function pickQuickModel(
 function quickFailureReason(connection: ProviderConnectionView): string {
   switch (connection.category) {
     case 'auth':
-      return 'API Key 不正确或没有权限，请检查后重试'
+      return mainI18n.t('mainProviders.providersApi.quickFailure.auth')
     case 'network':
-      return '连不上这个服务，请检查网络或 API 地址'
+      return mainI18n.t('mainProviders.providersApi.quickFailure.network')
     case 'timeout':
-      return '连接超时，请稍后重试'
+      return mainI18n.t('mainProviders.providersApi.quickFailure.timeout')
     case 'unavailable':
-      return '服务暂时不可用，请稍后重试'
+      return mainI18n.t('mainProviders.providersApi.quickFailure.unavailable')
     case 'rate_limit':
-      return '请求太频繁，请稍后再试'
+      return mainI18n.t('mainProviders.providersApi.quickFailure.rate_limit')
     case 'unsupported':
-      return '这个地址不支持获取模型列表，请检查 API 地址'
+      return mainI18n.t('mainProviders.providersApi.quickFailure.unsupported')
     case 'rejected':
-      return '服务拒绝了这个请求，请检查地址或 Key'
+      return mainI18n.t('mainProviders.providersApi.quickFailure.rejected')
     default:
-      return '连接失败，请检查 API Key 与地址后重试'
+      return mainI18n.t('mainProviders.providersApi.quickFailure.default')
   }
 }
 
@@ -416,8 +420,8 @@ export const providersApi = {
     const saved = getProviderConfig(OPENAI_IMAGE_PROVIDER_ID)
     const baseUrl = req.baseUrl?.trim() || saved?.baseUrl || ''
     const model = req.model?.trim() || saved?.model || ''
-    if (!baseUrl) return { ok: false, message: '先填服务商地址（baseUrl）' }
-    if (!model) return { ok: false, message: '先填模型名（model）' }
+    if (!baseUrl) return { ok: false, message: mainI18n.t('mainProviders.providersApi.draftBaseUrlRequired') }
+    if (!model) return { ok: false, message: mainI18n.t('mainProviders.providersApi.draftModelRequired') }
     let key = req.apiKey?.trim() || null
     if (!key && saved) {
       const store = getSecretStore()
@@ -456,7 +460,11 @@ export const providersApi = {
   async detail(req: { providerId: string }): Promise<{ provider: ProviderView; models: ModelView[] }> {
     const store = readProviderStore()
     const provider = store.providers.find((p) => p.id === req.providerId)
-    if (!provider) throw new Error(`没有这个服务商：${req.providerId}`)
+    if (!provider) {
+      throw new Error(mainI18n.t('mainProviders.common.providerNotFound', {
+        id: req.providerId,
+      }))
+    }
     return {
       provider: await providerView(store, provider),
       models: store.models
@@ -484,7 +492,9 @@ export const providersApi = {
   async listModels(req: { providerId: string }): Promise<ProviderModelListResult> {
     const providerId = String(req.providerId ?? '').trim()
     const provider = getProviderRecord(providerId)
-    if (!provider) throw new Error(`没有这个服务商：${providerId}`)
+    if (!provider) {
+      throw new Error(mainI18n.t('mainProviders.common.providerNotFound', { id: providerId }))
+    }
     const store = readProviderStore()
     const adapter = hasProvider(provider.id)
       ? getProvider(provider.id)
@@ -493,7 +503,7 @@ export const providersApi = {
       return {
         supported: false,
         models: [],
-        message: '该服务商适配器不支持获取模型列表，请手动填写模型 ID',
+        message: mainI18n.t('mainProviders.providersApi.modelListUnsupported'),
       }
     }
 
@@ -503,7 +513,11 @@ export const providersApi = {
     } catch (e) {
       const message = (e as Error)?.message ?? String(e)
       logInfo('models', `获取模型列表失败 ${provider.name}：${message}`)
-      return { supported: true, models: [], message: `获取模型列表失败：${message}` }
+      return {
+        supported: true,
+        models: [],
+        message: mainI18n.t('mainProviders.providersApi.modelListFailed', { error: message }),
+      }
     }
 
     const configured = new Set(
@@ -520,8 +534,8 @@ export const providersApi = {
       supported: true,
       models,
       message: models.length === 0
-        ? '服务商没有返回模型，请手动填写模型 ID'
-        : `获取到 ${models.length} 个模型`,
+        ? mainI18n.t('mainProviders.providersApi.modelListEmpty')
+        : mainI18n.t('mainProviders.providersApi.modelListReceived', { count: models.length }),
     }
   },
 
@@ -537,7 +551,7 @@ export const providersApi = {
   /** 用户点「恢复」：移出暂停列表，之后可继续提交 */
   resume(req: { providerId: string }): PausedProviderView[] {
     const id = String(req.providerId ?? '').trim()
-    if (!id) throw new Error('providerId 不能为空')
+    if (!id) throw new Error(mainI18n.t('mainProviders.providersApi.providerIdRequired'))
     resumeProvider(id)
     logInfo('providers', `恢复服务商 ${id}（余额不足暂停解除）`)
     return pausedProviderViews()
@@ -555,7 +569,7 @@ export const providersApi = {
     logInfo('providers', `新增服务商 ${created.name}`)
     const store = readProviderStore()
     const fresh = store.providers.find((p) => p.id === created.id)
-    if (!fresh) throw new Error('服务商保存后读不回来')
+    if (!fresh) throw new Error(mainI18n.t('mainProviders.providersApi.providerReadBack'))
     return providerView(store, fresh)
   },
 
@@ -568,9 +582,13 @@ export const providersApi = {
    */
   async quickConnect(input: ProviderQuickConnectInput): Promise<ProviderQuickConnectResult> {
     const preset = getProviderPreset(input.presetId)
-    if (!preset) throw new Error(`未知的快速配置预设：${input.presetId}`)
+    if (!preset) {
+      throw new Error(mainI18n.t('mainProviders.providersApi.unknownPreset', {
+        presetId: input.presetId,
+      }))
+    }
     if (preset.advancedOnly) {
-      const err = new Error('自定义服务商需要填写完整配置，请使用高级配置')
+      const err = new Error(mainI18n.t('mainProviders.providersApi.advancedOnly'))
       ;(err as Error & { code?: string }).code = 'providerPresetAdvancedOnly'
       throw err
     }
@@ -579,9 +597,9 @@ export const providersApi = {
     const authType = input.authType ?? preset.authType
     const name = String(input.name ?? '').trim() || preset.defaultName
     const baseUrl = String(input.baseUrl ?? '').trim() || preset.baseUrl
-    if (!baseUrl) throw new Error('这个预设需要先填写 API 地址')
+    if (!baseUrl) throw new Error(mainI18n.t('mainProviders.providersApi.baseUrlRequired'))
     if (authType === 'bearer' && !String(input.apiKey ?? '').trim() && !input.providerId) {
-      throw new Error('请先填写 API Key')
+      throw new Error(mainI18n.t('mainProviders.providersApi.apiKeyRequired'))
     }
     const apiKey = authType === 'bearer' ? String(input.apiKey ?? '').trim() : ''
 
@@ -603,7 +621,7 @@ export const providersApi = {
     const snapshot = async (): Promise<ProviderView> => {
       const store = readProviderStore()
       const record = store.providers.find((p) => p.id === providerId)
-      if (!record) throw new Error('快速配置后读不回服务商')
+      if (!record) throw new Error(mainI18n.t('mainProviders.providersApi.quickReadBack'))
       return providerView(store, record)
     }
 
@@ -633,16 +651,26 @@ export const providersApi = {
     }
 
     // ③ 拉模型列表；失败 / 为空都当空，交给预设兜底
-    let remote: ProviderModelListResult = { supported: false, models: [], message: '适配器不支持获取模型列表' }
+    let remote: ProviderModelListResult = {
+      supported: false,
+      models: [],
+      message: mainI18n.t('mainProviders.providersApi.quickListUnsupported'),
+    }
     try {
       remote = await providersApi.listModels({ providerId })
     } catch (e) {
-      remote = { supported: true, models: [], message: `获取模型列表失败：${(e as Error).message}` }
+      remote = {
+        supported: true,
+        models: [],
+        message: mainI18n.t('mainProviders.providersApi.modelListFailed', {
+          error: (e as Error).message,
+        }),
+      }
     }
 
     const picked = pickQuickModel(preset, remote, input.manualModelId)
     if (!picked) {
-      const reason = '连接成功，但没有识别到图片模型；请到高级配置填写模型 ID'
+      const reason = mainI18n.t('mainProviders.providersApi.noImageModel')
       return {
         ...baseResult,
         ok: false,
@@ -679,7 +707,9 @@ export const providersApi = {
       modelId: picked.modelId,
     })
     if (!verified.ok) {
-      const reason = `图片模型能力自检未通过：${verified.errors.join('；')}`
+      const reason = mainI18n.t('mainProviders.providersApi.capabilityCheckFailed', {
+        errors: verified.errors.join(mainI18n.t('mainProviders.separators.error')),
+      })
       return {
         ...baseResult,
         ok: false,
@@ -713,10 +743,11 @@ export const providersApi = {
 
     const finalStore = readProviderStore()
     const finalProvider = finalStore.providers.find((p) => p.id === providerId)
-    if (!finalProvider) throw new Error('快速配置完成后读不回服务商')
+    if (!finalProvider) throw new Error(mainI18n.t('mainProviders.providersApi.quickFinalReadBack'))
     const defaultsAfter = getDefaults()
-    const message = `连接成功，已添加图片模型 ${picked.displayName}`
-      + (defaultChanged ? '，并设为默认图片模型' : '')
+    const message = mainI18n.t('mainProviders.providersApi.quickSuccess', {
+      model: picked.displayName,
+    }) + (defaultChanged ? mainI18n.t('mainProviders.providersApi.quickSuccessDefaultSuffix') : '')
 
     return {
       ok: true,
@@ -736,7 +767,11 @@ export const providersApi = {
 
   async update(req: { providerId: string; patch: ProviderSaveInput }): Promise<ProviderView> {
     const existing = getProviderRecord(req.providerId)
-    if (!existing) throw new Error(`没有这个服务商：${req.providerId}`)
+    if (!existing) {
+      throw new Error(mainI18n.t('mainProviders.common.providerNotFound', {
+        id: req.providerId,
+      }))
+    }
     const patch = req.patch
     if (patch.baseUrl !== existing.baseUrl) {
       // 明确校验，避免半截状态
@@ -752,7 +787,7 @@ export const providersApi = {
     logInfo('providers', `更新服务商 ${updated.name}`)
     const store = readProviderStore()
     const fresh = store.providers.find((p) => p.id === updated.id)
-    if (!fresh) throw new Error('服务商保存后读不回来')
+    if (!fresh) throw new Error(mainI18n.t('mainProviders.providersApi.providerReadBack'))
     return providerView(store, fresh)
   },
 
@@ -764,9 +799,13 @@ export const providersApi = {
    */
   async clearKey(req: { providerId: string }): Promise<ProviderView> {
     const provider = getProviderRecord(req.providerId)
-    if (!provider) throw new Error(`没有这个服务商：${req.providerId}`)
+    if (!provider) {
+      throw new Error(mainI18n.t('mainProviders.common.providerNotFound', {
+        id: req.providerId,
+      }))
+    }
     if (provider.authType !== 'bearer') {
-      throw new Error('该服务商认证方式为「无需认证」，没有可清空的 API Key')
+      throw new Error(mainI18n.t('mainProviders.providersApi.noAuthClear'))
     }
     const removed = getSecretStore().remove(provider.credentialRef)
     refreshConfiguredProviders()
@@ -776,7 +815,7 @@ export const providersApi = {
     )
     const store = readProviderStore()
     const fresh = store.providers.find((p) => p.id === provider.id)
-    if (!fresh) throw new Error('清空 API Key 后读不回服务商配置')
+    if (!fresh) throw new Error(mainI18n.t('mainProviders.providersApi.clearKeyReadBack'))
     return providerView(store, fresh)
   },
 
@@ -785,10 +824,16 @@ export const providersApi = {
     // UI-13 §11.2 + 任务书：有运行中任务就拒绝删除，并在错误里给出数量
     const usage = countRunningJobs({ providerId: provider.id })
     if (usage.runningJobs > 0) {
-      const where = usage.projects.length > 0 ? `（涉及工程：${usage.projects.join('、')}）` : ''
-      const err = new Error(
-        `服务商「${provider.name}」还有 ${usage.runningJobs} 个运行中的任务（待提交 / 提交中 / 排队中 / 生成中），不能删除${where}。请等待任务结束或先取消任务。`,
-      )
+      const where = usage.projects.length > 0
+        ? mainI18n.t('mainProviders.providersApi.busyProjects', {
+          projects: usage.projects.join(mainI18n.t('mainProviders.separators.list')),
+        })
+        : ''
+      const err = new Error(mainI18n.t('mainProviders.providersApi.providerBusy', {
+        name: provider.name,
+        count: usage.runningJobs,
+        where,
+      }))
       ;(err as Error & { code?: string }).code = 'providerBusy'
       throw err
     }
@@ -801,7 +846,11 @@ export const providersApi = {
 
   async testConnectionById(req: { providerId: string }): Promise<ProviderConnectionView> {
     const provider = getProviderRecord(req.providerId)
-    if (!provider) throw new Error(`没有这个服务商：${req.providerId}`)
+    if (!provider) {
+      throw new Error(mainI18n.t('mainProviders.common.providerNotFound', {
+        id: req.providerId,
+      }))
+    }
     const { key, error } = await keyForTest(provider)
     let result
     if (error) {
@@ -816,7 +865,9 @@ export const providersApi = {
       // 队列协议不走通用 /models + Bearer 探测；用适配器自己的 /openapi/workflows
       const adapter = createAdapterForProvider(provider, readProviderStore())
       const r = await adapter.testConnection()
-      const message = r.message ?? (r.ok ? '连接正常' : '连接失败')
+      const message = r.message ?? (r.ok
+        ? mainI18n.t('mainProviders.providerStatus.connected')
+        : mainI18n.t('mainProviders.providerStatus.failed'))
       result = {
         ok: r.ok,
         category: r.ok ? 'ok' as const : (/401|403|鉴权|认证|token/i.test(message) ? 'auth' as const : 'unknown' as const),
@@ -891,10 +942,17 @@ export const providersApi = {
     // UI-13 §11.1 + 任务书：有运行中任务就拒绝删除，并在错误里给出数量
     const usage = countRunningJobs({ providerId: provider.id, modelId: model.modelId })
     if (usage.runningJobs > 0) {
-      const where = usage.projects.length > 0 ? `（涉及工程：${usage.projects.join('、')}）` : ''
-      const err = new Error(
-        `模型「${model.displayName}」（${model.modelId}）还有 ${usage.runningJobs} 个运行中的任务（待提交 / 提交中 / 排队中 / 生成中），不能删除${where}。请等待任务结束或先取消任务。`,
-      )
+      const where = usage.projects.length > 0
+        ? mainI18n.t('mainProviders.providersApi.busyProjects', {
+          projects: usage.projects.join(mainI18n.t('mainProviders.separators.list')),
+        })
+        : ''
+      const err = new Error(mainI18n.t('mainProviders.providersApi.modelBusy', {
+        name: model.displayName,
+        modelId: model.modelId,
+        count: usage.runningJobs,
+        where,
+      }))
       ;(err as Error & { code?: string }).code = 'modelBusy'
       throw err
     }

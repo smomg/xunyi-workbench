@@ -60,6 +60,7 @@ import { metaOf } from '../doc-edit/meta.ts'
 import { retireId } from '../doc-edit/ids.ts'
 import { readAssetVariantSummary } from './asset-variants.ts'
 import { listAssetReferenceViews } from './asset-relations.ts'
+import mainI18n from '../i18n.ts'
 
 export class MediaAssetError extends Error {
   readonly code: string
@@ -79,8 +80,8 @@ interface AssetSpec {
   dir: string
   /** 界面上可显示的资料字段（角色 / 场景 / 道具直接对齐 EDIT_FIELDS） */
   fields: readonly string[]
-  /** 错误/提示里的中文名 */
-  label: string
+  /** 错误/提示里的类型名（i18n key） */
+  labelKey: string
   /** `asset.create` 的 description 落到哪一列（角色没有 description 列） */
   descriptionField: string
 }
@@ -89,21 +90,21 @@ const ASSETS: Record<AssetType, AssetSpec> = {
   character: {
     table: 'doc_character',
     dir: 'characters',
-    label: '角色',
+    labelKey: 'mainProjectMedia.assetTypes.character',
     descriptionField: 'background',
     fields: EDIT_FIELDS.character.map((f) => f.key),
   },
   scene: {
     table: 'doc_scene',
     dir: 'scenes',
-    label: '场景',
+    labelKey: 'mainProjectMedia.assetTypes.scene',
     descriptionField: 'description',
     fields: EDIT_FIELDS.scene.map((f) => f.key),
   },
   prop: {
     table: 'doc_prop',
     dir: 'props',
-    label: '道具',
+    labelKey: 'mainProjectMedia.assetTypes.prop',
     descriptionField: 'description',
     fields: EDIT_FIELDS.prop.map((f) => f.key),
   },
@@ -111,7 +112,7 @@ const ASSETS: Record<AssetType, AssetSpec> = {
   shot: {
     table: 'doc_shot',
     dir: 'shots',
-    label: '镜头',
+    labelKey: 'mainProjectMedia.assetTypes.shot',
     descriptionField: 'notes',
     fields: ['shot_number', 'shot_size', 'duration', 'shot_description', 'dialogue', 'notes'],
   },
@@ -121,8 +122,17 @@ const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp'])
 
 function specOf(assetType: string): AssetSpec {
   const spec = ASSETS[assetType as AssetType]
-  if (!spec) throw new MediaAssetError('badAssetType', `未知的资产类型：${assetType}`)
+  if (!spec) {
+    throw new MediaAssetError(
+      'badAssetType',
+      mainI18n.t('mainProjectMedia.common.unknownAssetType', { type: assetType }),
+    )
+  }
   return spec
+}
+
+function labelOf(spec: AssetSpec): string {
+  return mainI18n.t(spec.labelKey as never) as string
 }
 
 function mimeOf(ext: string): string {
@@ -224,22 +234,29 @@ function fileHealthOf(
   dbStatus: string,
 ): { status: MediaFileStatus; reason: string | null } {
   if (dbStatus === 'file_invalid') {
-    return { status: 'file_invalid', reason: '登记的文件被标记为异常（为空或不可读）' }
+    return {
+      status: 'file_invalid',
+      reason: mainI18n.t('mainProjectMedia.assets.fileStatus.flaggedInvalid'),
+    }
   }
   if (!root) {
     return dbStatus === 'file_missing'
-      ? { status: 'file_missing', reason: '登记的文件在磁盘上找不到' }
+      ? { status: 'file_missing', reason: mainI18n.t('mainProjectMedia.assets.fileStatus.notFound') }
       : { status: 'ok', reason: null }
   }
   let size = 0
   try {
     const st = statSync(abs(root, relPath))
-    if (!st.isFile()) return { status: 'file_missing', reason: '登记的文件在磁盘上找不到' }
+    if (!st.isFile()) {
+      return { status: 'file_missing', reason: mainI18n.t('mainProjectMedia.assets.fileStatus.notFound') }
+    }
     size = st.size
   } catch {
-    return { status: 'file_missing', reason: '登记的文件在磁盘上找不到' }
+    return { status: 'file_missing', reason: mainI18n.t('mainProjectMedia.assets.fileStatus.notFound') }
   }
-  if (size <= 0) return { status: 'file_invalid', reason: '文件为空，无法作为图片使用' }
+  if (size <= 0) {
+    return { status: 'file_invalid', reason: mainI18n.t('mainProjectMedia.assets.fileStatus.empty') }
+  }
   return { status: 'ok', reason: null }
 }
 
@@ -408,7 +425,12 @@ export function assetDetail(
   const row = db
     .prepare(`SELECT * FROM ${spec.table} WHERE biz_id = ? AND deleted_at IS NULL`)
     .get(req.assetBizId) as Record<string, unknown> | undefined
-  if (!row) throw new MediaAssetError('assetNotFound', `没有这个${spec.label}：${req.assetBizId}`)
+  if (!row) {
+    throw new MediaAssetError(
+      'assetNotFound',
+      mainI18n.t('mainProjectMedia.assets.notFound', { label: labelOf(spec), id: req.assetBizId }),
+    )
+  }
 
   // 生成端要用项目整体视觉定位（doc_project_info.visual_style），详情里一并带出
   const project = db
@@ -488,11 +510,19 @@ export interface CreateAssetInput {
  */
 export function createAsset(db: DatabaseSync, input: CreateAssetInput): DocCreateResult {
   if (!ASSET_TYPES.includes(input.assetType)) {
-    throw new MediaAssetError('badAssetType', '资产中心只能新建角色 / 场景 / 道具；镜头请在分镜工作台建')
+    throw new MediaAssetError(
+      'badAssetType',
+      mainI18n.t('mainProjectMedia.assets.createOnlyThree'),
+    )
   }
   const spec = specOf(input.assetType)
   const name = (input.name ?? '').trim()
-  if (!name) throw new MediaAssetError('nameRequired', `新建${spec.label}必须填名称`)
+  if (!name) {
+    throw new MediaAssetError(
+      'nameRequired',
+      mainI18n.t('mainProjectMedia.assets.nameRequired', { label: labelOf(spec) }),
+    )
+  }
 
   const dup = db
     .prepare(`SELECT biz_id FROM ${spec.table} WHERE name = ? AND deleted_at IS NULL LIMIT 1`)
@@ -500,7 +530,11 @@ export function createAsset(db: DatabaseSync, input: CreateAssetInput): DocCreat
   if (dup) {
     throw new MediaAssetError(
       'duplicateName',
-      `已经有同名${spec.label}：${name}（${String(dup.biz_id ?? '')}）；换个名字再建`,
+      mainI18n.t('mainProjectMedia.assets.duplicateName', {
+        label: labelOf(spec),
+        name,
+        id: String(dup.biz_id ?? ''),
+      }),
     )
   }
 
@@ -573,13 +607,21 @@ export function relatedShots(
   req: { assetType: AssetType; assetBizId: string },
 ): AssetRelatedShot[] {
   if (!ASSET_TYPES.includes(req.assetType)) {
-    throw new MediaAssetError('badAssetType', '镜头不支持「关联镜头」；只有角色 / 场景 / 道具可以查')
+    throw new MediaAssetError(
+      'badAssetType',
+      mainI18n.t('mainProjectMedia.assets.relatedShotUnsupported'),
+    )
   }
   const spec = specOf(req.assetType)
   const owner = db
     .prepare(`SELECT name FROM ${spec.table} WHERE biz_id = ? AND deleted_at IS NULL`)
     .get(req.assetBizId) as { name?: string } | undefined
-  if (!owner) throw new MediaAssetError('assetNotFound', `没有这个${spec.label}：${req.assetBizId}`)
+  if (!owner) {
+    throw new MediaAssetError(
+      'assetNotFound',
+      mainI18n.t('mainProjectMedia.assets.notFound', { label: labelOf(spec), id: req.assetBizId }),
+    )
+  }
   const assetName = String(owner.name ?? '')
 
   const ids = new Set<string>()
@@ -698,17 +740,28 @@ function validateImportTarget(
   const owner = db
     .prepare(`SELECT biz_id FROM ${spec.table} WHERE biz_id = ? AND deleted_at IS NULL`)
     .get(input.assetBizId) as { biz_id?: string } | undefined
-  if (!owner) throw new MediaAssetError('assetNotFound', `没有这个${spec.label}：${input.assetBizId}`)
+  if (!owner) {
+    throw new MediaAssetError(
+      'assetNotFound',
+      mainI18n.t('mainProjectMedia.assets.notFound', { label: labelOf(spec), id: input.assetBizId }),
+    )
+  }
 
   const viewKind = String(input.viewKind ?? '').trim()
   if (viewKind) {
     if (input.assetType === 'shot') {
-      throw new MediaAssetError('badViewKind', '镜头图片没有用途/视图维度；请只给角色 / 场景 / 道具指定视图')
+      throw new MediaAssetError(
+        'badViewKind',
+        mainI18n.t('mainProjectMedia.assets.shotViewUnsupported'),
+      )
     }
     if (!isRegisteredViewKind(viewKind, input.assetType)) {
       throw new MediaAssetError(
         'badViewKind',
-        `${spec.label}没有这个用途/视图：${viewKind}（R-032 只认注册表里的视图）`,
+        mainI18n.t('mainProjectMedia.assets.badViewKind', {
+          label: labelOf(spec),
+          view: viewKind,
+        }),
       )
     }
   }
@@ -752,15 +805,22 @@ function inspectImageFile(
   if (!IMAGE_EXT.has(ext)) {
     return {
       ...base,
-      reason: `不支持的图片类型 ${ext || '（无扩展名）'}，只收 .png / .jpg / .jpeg / .webp`,
+      reason: mainI18n.t('mainProjectMedia.assets.unsupportedImageType', {
+        ext: ext || mainI18n.t('mainProjectMedia.common.noExtension'),
+      }),
     }
   }
-  if (!existsSync(file)) return { ...base, reason: '文件不存在或读不到' }
+  if (!existsSync(file)) {
+    return { ...base, reason: mainI18n.t('mainProjectMedia.assets.fileNotFound') }
+  }
   let buf: Buffer
   try {
     buf = readFileSync(file)
   } catch (e) {
-    return { ...base, reason: `读取失败：${(e as Error).message}` }
+    return {
+      ...base,
+      reason: mainI18n.t('mainProjectMedia.assets.readFailed', { error: (e as Error).message }),
+    }
   }
   const sha256 = sha256Buffer(buf)
   if (seen.has(sha256) || hashExistsForAsset(db, sha256, input.assetType, input.assetBizId)) {
@@ -770,7 +830,7 @@ function inspectImageFile(
       sha256,
       buffer: buf,
       duplicate: true,
-      reason: '与本次选择或该资产已有图片内容相同，导入时会跳过',
+      reason: mainI18n.t('mainProjectMedia.assets.duplicateImage'),
     }
   }
   seen.add(sha256)
@@ -853,7 +913,10 @@ export function importImages(
   let imported = 0
 
   try {
-    withTransaction(db, { actor: 'user', note: `导入${spec.label}图片` }, (tx) => {
+    withTransaction(db, {
+      actor: 'user',
+      note: mainI18n.t('mainProjectMedia.assets.importNote', { label: labelOf(spec) }),
+    }, (tx) => {
       for (const a of accepted) {
         // 身份 = sha256（迁移 48 起全库唯一）：同内容已在别处登记就直接复用，
         // 不再复制第二份、也不新增 doc_media_file 行；版本仍按当前资产独立建。
@@ -925,7 +988,12 @@ export function importImages(
             review_status: 'candidate',
             ...(sourceTool ? { source_tool: sourceTool } : {}),
           },
-          note: sourceTool ? `导入 ${a.fileName}（外部工具：${sourceTool}）` : `导入 ${a.fileName}`,
+          note: sourceTool
+            ? mainI18n.t('mainProjectMedia.assets.importFileToolNote', {
+              file: a.fileName,
+              tool: sourceTool,
+            })
+            : mainI18n.t('mainProjectMedia.assets.importFileNote', { file: a.fileName }),
         })
         imported++
       }
@@ -962,7 +1030,12 @@ function readVersion(db: DatabaseSync, versionBizId: string): VersionDbRow {
        FROM doc_media_version WHERE biz_id = ?`,
     )
     .get(versionBizId) as VersionDbRow | undefined
-  if (!row) throw new MediaAssetError('versionNotFound', `没有这个图片版本：${versionBizId}`)
+  if (!row) {
+    throw new MediaAssetError(
+      'versionNotFound',
+      mainI18n.t('mainProjectMedia.assets.versionNotFound', { id: versionBizId }),
+    )
+  }
   return row
 }
 
@@ -1000,14 +1073,17 @@ function assertVersionFileReadable(db: DatabaseSync, root: string, versionBizId:
   if (!relPath) {
     throw new MediaAssetError(
       'fileMissing',
-      `版本 ${versionBizId} 没有登记文件路径，不能采用`,
+      mainI18n.t('mainProjectMedia.assets.versionNoPath', { id: versionBizId }),
     )
   }
   const diskPath = abs(root, relPath)
   if (!existsSync(diskPath)) {
     throw new MediaAssetError(
       'fileMissing',
-      `版本 ${versionBizId} 对应的文件不存在：${relPath}；请恢复文件或重新导入后再采用`,
+      mainI18n.t('mainProjectMedia.assets.versionFileMissing', {
+        id: versionBizId,
+        path: relPath,
+      }),
     )
   }
   let size = 0
@@ -1016,13 +1092,20 @@ function assertVersionFileReadable(db: DatabaseSync, root: string, versionBizId:
   } catch (e) {
     throw new MediaAssetError(
       'fileUnreadable',
-      `版本 ${versionBizId} 的文件读不到：${relPath}（${(e as Error).message}）`,
+      mainI18n.t('mainProjectMedia.assets.versionFileUnreadable', {
+        id: versionBizId,
+        path: relPath,
+        error: (e as Error).message,
+      }),
     )
   }
   if (size <= 0) {
     throw new MediaAssetError(
       'fileEmpty',
-      `版本 ${versionBizId} 的文件是空的：${relPath}；空的文件不能采用`,
+      mainI18n.t('mainProjectMedia.assets.versionFileEmpty', {
+        id: versionBizId,
+        path: relPath,
+      }),
     )
   }
   try {
@@ -1030,7 +1113,11 @@ function assertVersionFileReadable(db: DatabaseSync, root: string, versionBizId:
   } catch (e) {
     throw new MediaAssetError(
       'fileUnreadable',
-      `版本 ${versionBizId} 的文件不可读：${relPath}（${(e as Error).message}）`,
+      mainI18n.t('mainProjectMedia.assets.versionFileNotReadable', {
+        id: versionBizId,
+        path: relPath,
+        error: (e as Error).message,
+      }),
     )
   }
 }
@@ -1049,26 +1136,35 @@ export function adoptVersion(
   versionBizId: string,
 ): AssetVersionChange {
   if (!String(root ?? '').trim()) {
-    throw new MediaAssetError('badRoot', '工程路径不能为空')
+    throw new MediaAssetError('badRoot', mainI18n.t('mainProjectMedia.common.rootRequired'))
   }
   const v = readVersion(db, versionBizId)
   const current = reviewStatusOf(v.review_status)
   const isVideo = v.media_kind === 'video'
 
   if (isVersionDeleted(v)) {
-    throw new MediaAssetError('versionDeleted', `版本 ${versionBizId} 已删除，不能采用`)
+    throw new MediaAssetError(
+      'versionDeleted',
+      mainI18n.t('mainProjectMedia.assets.versionDeletedAdopt', { id: versionBizId }),
+    )
   }
   if (current !== 'adopted') {
     if (isVideo && current !== 'pending_review') {
       throw new MediaAssetError(
         'badReviewStatus',
-        `视频结果只能从「待审核」采用，${versionBizId} 当前是 ${current}`,
+        mainI18n.t('mainProjectMedia.assets.videoAdoptOnlyPending', {
+          id: versionBizId,
+          status: current,
+        }),
       )
     }
     if (!isVideo && current !== 'candidate') {
       throw new MediaAssetError(
         'badReviewStatus',
-        `图片只能从「候选」采用，${versionBizId} 当前是 ${current}`,
+        mainI18n.t('mainProjectMedia.assets.imageAdoptOnlyCandidate', {
+          id: versionBizId,
+          status: current,
+        }),
       )
     }
   }
@@ -1076,7 +1172,9 @@ export function adoptVersion(
   assertVersionFileReadable(db, root, versionBizId)
 
   const usageTarget = usageTargetTypeOf(v.asset_type)
-  const note = isVideo ? '采用视频结果' : '采用资产图片'
+  const note = isVideo
+    ? mainI18n.t('mainProjectMedia.assets.adoptVideoNote')
+    : mainI18n.t('mainProjectMedia.assets.adoptImageNote')
   withTransaction(db, { actor: 'user', note }, () => {
     // 审核状态只经 transitionReview（R-029 / R-044）
     transitionReview(db, versionBizId, 'adopt', { op: 'media-adopt', note })
@@ -1113,7 +1211,12 @@ export function adoptVersions(
         if (reviewStatusOf(before.review_status) === 'adopted') alreadyAdopted++
         else adopted++
       } else {
-        skipped.push({ versionBizId: id, reason: `当前状态是 ${change.reviewStatus}，没有采用` })
+        skipped.push({
+          versionBizId: id,
+          reason: mainI18n.t('mainProjectMedia.assets.adoptSkipped', {
+            status: change.reviewStatus,
+          }),
+        })
       }
     } catch (e) {
       skipped.push({ versionBizId: id, reason: (e as Error).message })
@@ -1166,14 +1269,19 @@ export function deleteAsset(
   if (!ASSET_TYPES.includes(req.assetType)) {
     throw new MediaAssetError(
       'badAssetType',
-      '资产中心只能删除角色 / 场景 / 道具；镜头请在分镜工作台删除',
+      mainI18n.t('mainProjectMedia.assets.deleteOnlyThree'),
     )
   }
   const spec = specOf(req.assetType)
   const row = db
     .prepare(`SELECT biz_id FROM ${spec.table} WHERE biz_id = ? AND deleted_at IS NULL`)
     .get(req.assetBizId) as { biz_id?: string } | undefined
-  if (!row) throw new MediaAssetError('assetNotFound', `没有这个${spec.label}：${req.assetBizId}`)
+  if (!row) {
+    throw new MediaAssetError(
+      'assetNotFound',
+      mainI18n.t('mainProjectMedia.assets.notFound', { label: labelOf(spec), id: req.assetBizId }),
+    )
+  }
 
   const shotCount = relatedShots(db, req).length
   const versionRow = db
@@ -1186,9 +1294,19 @@ export function deleteAsset(
   const jobCount = countJobsReferencingAsset(db, req.assetType, req.assetBizId)
 
   const refs: AssetDeleteResult['refs'] = []
-  if (shotCount > 0) refs.push({ kind: 'shot', label: '镜头引用', count: shotCount })
-  if (versionCount > 0) refs.push({ kind: 'mediaVersion', label: '媒体版本', count: versionCount })
-  if (jobCount > 0) refs.push({ kind: 'job', label: '历史任务', count: jobCount })
+  if (shotCount > 0) {
+    refs.push({ kind: 'shot', label: mainI18n.t('mainProjectMedia.assets.refShot'), count: shotCount })
+  }
+  if (versionCount > 0) {
+    refs.push({
+      kind: 'mediaVersion',
+      label: mainI18n.t('mainProjectMedia.assets.refMediaVersion'),
+      count: versionCount,
+    })
+  }
+  if (jobCount > 0) {
+    refs.push({ kind: 'job', label: mainI18n.t('mainProjectMedia.assets.refJob'), count: jobCount })
+  }
   const refCount = refs.reduce((n, r) => n + r.count, 0)
 
   if (refCount > 0) {
@@ -1198,15 +1316,25 @@ export function deleteAsset(
       reason: 'referenced',
       refCount,
       refs,
-      message: `这个${spec.label}正在被 ${refCount} 个业务对象引用：${
-        refs.map((r) => `${r.label} ${r.count}`).join(' / ')
-      }。请先解除引用后再删除；本次没有删除任何数据。`,
+      message: mainI18n.t('mainProjectMedia.assets.referencedDeleteBlocked', {
+        label: labelOf(spec),
+        count: refCount,
+        refs: refs.map((r) => `${r.label} ${r.count}`).join(' / '),
+      }),
     }
   }
 
   const meta = metaOf(req.assetType)
-  if (!meta) throw new MediaAssetError('badAssetType', `未知的资产类型：${req.assetType}`)
-  withTransaction(db, { actor: 'user', note: `删除${spec.label}（逻辑删除）` }, (tx) => {
+  if (!meta) {
+    throw new MediaAssetError(
+      'badAssetType',
+      mainI18n.t('mainProjectMedia.common.unknownAssetType', { type: req.assetType }),
+    )
+  }
+  withTransaction(db, {
+    actor: 'user',
+    note: mainI18n.t('mainProjectMedia.assets.deleteAssetNote', { label: labelOf(spec) }),
+  }, (tx) => {
     db.prepare(`UPDATE ${spec.table} SET deleted_at = ? WHERE biz_id = ?`).run(
       Date.now(),
       req.assetBizId,
@@ -1217,7 +1345,10 @@ export function deleteAsset(
       entity: spec.table,
       before: null,
       after: { deleted_at: Date.now() },
-      note: `${spec.label} ${req.assetBizId}（逻辑删除；图片文件 / 版本 / 历史任务保留）`,
+      note: mainI18n.t('mainProjectMedia.assets.deleteAssetRecordNote', {
+        label: labelOf(spec),
+        id: req.assetBizId,
+      }),
     })
   })
   return {
@@ -1225,7 +1356,10 @@ export function deleteAsset(
     deleted: true,
     refCount: 0,
     refs: [],
-    message: `已删除${spec.label} ${req.assetBizId}（逻辑删除：列表隐藏，图片文件与历史保留）`,
+    message: mainI18n.t('mainProjectMedia.assets.deletedMessage', {
+      label: labelOf(spec),
+      id: req.assetBizId,
+    }),
   }
 }
 
@@ -1311,18 +1445,27 @@ export function rejectVersion(
 
   if (isVersionDeleted(v)) {
     if (!isVideo) return changeOf(db, versionBizId)
-    throw new MediaAssetError('versionDeleted', `版本 ${versionBizId} 已删除，不能再标为未采用`)
+    throw new MediaAssetError(
+      'versionDeleted',
+      mainI18n.t('mainProjectMedia.assets.versionDeletedReject', { id: versionBizId }),
+    )
   }
   if (isVideo && current !== 'pending_review' && current !== 'adopted' && current !== 'rejected') {
     throw new MediaAssetError(
       'badReviewStatus',
-      `视频结果只能从「待审核 / 已采用」标为未采用，${versionBizId} 当前是 ${current}`,
+      mainI18n.t('mainProjectMedia.assets.videoRejectInvalid', {
+        id: versionBizId,
+        status: current,
+      }),
     )
   }
   if (!isVideo && current !== 'candidate' && current !== 'adopted') {
     throw new MediaAssetError(
       'badReviewStatus',
-      `图片只能从「候选 / 已采用」删除，${versionBizId} 当前是 ${current}`,
+      mainI18n.t('mainProjectMedia.assets.imageDeleteInvalid', {
+        id: versionBizId,
+        status: current,
+      }),
     )
   }
 
@@ -1331,12 +1474,22 @@ export function rejectVersion(
     const refs = mediaVersionReferences(db, versionBizId)
     if (refs.shots > 0 || refs.jobBizIds.length > 0) {
       const parts: string[] = []
-      if (refs.shots > 0) parts.push(`镜头 ${refs.shots} 个`)
-      if (refs.jobBizIds.length > 0) parts.push(`任务 ${refs.jobBizIds.length} 个（${refs.jobBizIds.slice(0, 3).join('、')}${refs.jobBizIds.length > 3 ? '…' : ''}）`)
+      if (refs.shots > 0) {
+        parts.push(mainI18n.t('mainProjectMedia.assets.refShotCount', { count: refs.shots }))
+      }
+      if (refs.jobBizIds.length > 0) {
+        parts.push(mainI18n.t('mainProjectMedia.assets.refJobCount', {
+          count: refs.jobBizIds.length,
+          ids: refs.jobBizIds.slice(0, 3).join(mainI18n.t('mainProjectMedia.assets.refIdSeparator')),
+          more: refs.jobBizIds.length > 3 ? mainI18n.t('mainProjectMedia.assets.refMore') : '',
+        }))
+      }
       throw new MediaAssetError(
         'versionReferenced',
-        `图片版本 ${versionBizId} 已被 ${parts.join(' / ')} 引用；删除会让历史记录失去来源，` +
-          '确认仍要删除请显式传入 confirmReferenced（仍是逻辑删除，文件与任务记录保留）',
+        mainI18n.t('mainProjectMedia.assets.versionReferenced', {
+          id: versionBizId,
+          refs: parts.join(' / '),
+        }),
       )
     }
   }
@@ -1345,7 +1498,9 @@ export function rejectVersion(
     // 审核状态只经 transitionReview；非 adopted 目标由它一并清默认位
     transitionReview(db, versionBizId, isVideo ? 'reject' : 'delete', {
       op: isVideo ? 'media-reject' : 'media-delete',
-      note: isVideo ? '视频结果标为未采用' : '删除资产图片（逻辑删除）',
+      note: isVideo
+        ? mainI18n.t('mainProjectMedia.assets.rejectVideoNote')
+        : mainI18n.t('mainProjectMedia.assets.deleteImageNote'),
     })
   }
   return changeOf(db, versionBizId)

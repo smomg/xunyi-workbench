@@ -16,6 +16,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { AdapterError, type FailureKind } from './types.ts'
+import mainI18n from '../i18n.ts'
 
 export interface FfmpegPaths {
   ffmpeg: string
@@ -48,7 +49,7 @@ export function resolveFfmpeg(explicit?: string): FfmpegPaths {
     const found = tryDir(dirname(p))
     if (found) return found
     if (existsSync(p)) return { ffmpeg: p, ffprobe: p.replace(/ffmpeg(\.exe)?$/i, (m) => 'ffprobe' + (m.endsWith('.exe') ? '.exe' : '')) }
-    throw new AdapterError({ message: `指定的 ffmpeg 不存在：${explicit}`, kind: 'needs_input', code: 'ffmpegMissing' })
+    throw new AdapterError({ message: mainI18n.t('mainAdapters.ffmpeg.explicitNotFound', { path: explicit }), kind: 'needs_input', code: 'ffmpegMissing' })
   }
   if (envPath && existsSync(envPath)) {
     const found = tryDir(dirname(envPath))
@@ -87,7 +88,11 @@ export interface RunResult {
 function classify(exitCode: number, stderr: string, label: string): AdapterError {
   const tail = stderr.trim().split(/\r?\n/).slice(-6).join(' | ')
   return new AdapterError({
-    message: `${label} 失败（exit ${exitCode}）：${tail || '无输出'}`,
+    message: mainI18n.t('mainAdapters.ffmpeg.runFailed', {
+      label,
+      exitCode,
+      output: tail || mainI18n.t('mainAdapters.ffmpeg.noOutput'),
+    }),
     kind: 'needs_input',
     code: 'ffmpegFailed',
     body: stderr.slice(0, 4000),
@@ -103,7 +108,7 @@ export function run(bin: string, args: string[], opts: { cwd?: string; timeoutMs
       child = spawn(bin, args, { cwd: opts.cwd, windowsHide: true })
     } catch (e) {
       rejectP(new AdapterError({
-        message: `无法启动 ${bin}：${(e as Error).message}`,
+        message: mainI18n.t('mainAdapters.ffmpeg.spawnFailed', { bin, message: (e as Error).message }),
         kind: 'fatal',
         code: 'spawnFailed',
       }))
@@ -123,7 +128,7 @@ export function run(bin: string, args: string[], opts: { cwd?: string; timeoutMs
       clearTimeout(timer)
       const kind: FailureKind = (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'fatal' : 'retryable'
       rejectP(new AdapterError({
-        message: `运行 ${bin} 出错：${e.message}`,
+        message: mainI18n.t('mainAdapters.ffmpeg.runError', { bin, message: e.message }),
         kind,
         code: (e as NodeJS.ErrnoException).code ?? 'spawnError',
       }))
@@ -155,7 +160,7 @@ export class MediaValueError extends AdapterError {}
 export async function probe(file: string, paths: FfmpegPaths = resolveFfmpeg()): Promise<MediaSummary> {
   const abs = resolve(file)
   if (!existsSync(abs)) {
-    throw new MediaMissingError({ message: `文件不存在：${abs}`, kind: 'needs_input', code: 'inputMissing' })
+    throw new MediaMissingError({ message: mainI18n.t('mainAdapters.ffmpeg.fileMissing', { path: abs }), kind: 'needs_input', code: 'inputMissing' })
   }
   const st = statSync(abs)
   const { stdout } = await run(paths.ffprobe, [
@@ -168,7 +173,7 @@ export async function probe(file: string, paths: FfmpegPaths = resolveFfmpeg()):
   try {
     j = JSON.parse(stdout)
   } catch {
-    throw new MediaValueError({ message: 'ffprobe 输出不是 JSON', kind: 'needs_input', code: 'badProbe', body: stdout.slice(0, 500) })
+    throw new MediaValueError({ message: mainI18n.t('mainAdapters.ffmpeg.probeNotJson'), kind: 'needs_input', code: 'badProbe', body: stdout.slice(0, 500) })
   }
 
   const v = (j.streams ?? []).find((s) => s.codec_type === 'video')
@@ -181,7 +186,7 @@ export async function probe(file: string, paths: FfmpegPaths = resolveFfmpeg()):
 
   const durationSec = Number(j.format?.duration ?? 0)
   if (!Number.isFinite(durationSec) || durationSec <= 0) {
-    throw new MediaValueError({ message: `读不出时长：${abs}`, kind: 'needs_input', code: 'noDuration' })
+    throw new MediaValueError({ message: mainI18n.t('mainAdapters.ffmpeg.noDuration', { path: abs }), kind: 'needs_input', code: 'noDuration' })
   }
 
   return {
@@ -218,7 +223,7 @@ export async function extractAudio(
 ): Promise<ExtractAudioResult> {
   const src = await probe(input, paths)
   if (!src.hasAudio) {
-    throw new MediaValueError({ message: `这个文件没有音轨：${src.path}`, kind: 'needs_input', code: 'noAudio' })
+    throw new MediaValueError({ message: mainI18n.t('mainAdapters.ffmpeg.noAudio', { path: src.path }), kind: 'needs_input', code: 'noAudio' })
   }
   mkdirSync(dirname(resolve(output)), { recursive: true })
 
@@ -315,7 +320,7 @@ export async function makeProxy(
   paths: FfmpegPaths = resolveFfmpeg(),
 ): Promise<RunResult & { durationSec: number; count: number }> {
   if (segments.length === 0) {
-    throw new MediaValueError({ message: '没有可拼接的片段', kind: 'needs_input', code: 'noSegments' })
+    throw new MediaValueError({ message: mainI18n.t('mainAdapters.ffmpeg.noSegments'), kind: 'needs_input', code: 'noSegments' })
   }
   for (const s of segments) await probe(s, paths)
 
@@ -336,7 +341,7 @@ export async function makeProxy(
   if (opts.subtitlePath) {
     const stAbs = resolve(opts.subtitlePath)
     if (!existsSync(stAbs)) {
-      throw new MediaMissingError({ message: `字幕不存在：${stAbs}`, kind: 'needs_input', code: 'inputMissing' })
+      throw new MediaMissingError({ message: mainI18n.t('mainAdapters.ffmpeg.subtitleMissing', { path: stAbs }), kind: 'needs_input', code: 'inputMissing' })
     }
     cwd = dirname(stAbs)
     filters.push(subtitleFilter(stAbs.split(/[\\/]/).pop() as string))
@@ -362,7 +367,7 @@ export async function burnSubtitles(
 ): Promise<RunResult> {
   const abs = resolve(subtitlePath)
   if (!existsSync(abs)) {
-    throw new MediaMissingError({ message: `字幕不存在：${abs}`, kind: 'needs_input', code: 'inputMissing' })
+    throw new MediaMissingError({ message: mainI18n.t('mainAdapters.ffmpeg.subtitleMissing', { path: abs }), kind: 'needs_input', code: 'inputMissing' })
   }
   await probe(input, paths)
   mkdirSync(dirname(resolve(output)), { recursive: true })
@@ -395,7 +400,7 @@ export async function makeComparison(
   const a = await probe(left, paths)
   const b = await probe(right, paths)
   if (!a.video || !b.video) {
-    throw new MediaValueError({ message: '对比需要两个都有视频流的文件', kind: 'needs_input', code: 'noVideo' })
+    throw new MediaValueError({ message: mainI18n.t('mainAdapters.ffmpeg.comparisonNeedsVideo'), kind: 'needs_input', code: 'noVideo' })
   }
   mkdirSync(dirname(resolve(output)), { recursive: true })
   const h = opts.height ?? Math.min(a.video.height, b.video.height)

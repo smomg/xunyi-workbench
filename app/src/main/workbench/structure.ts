@@ -23,6 +23,7 @@ import { WorkbenchError } from './shots.ts'
 import { episodeLabel, sceneLabel, shotLabel } from './tree.ts'
 import { isShotDurationMissing } from '../../shared/shot-rules.ts'
 import { normalizeShotDuration } from '../domain/shot-duration.ts'
+import mainI18n from '../i18n.ts'
 
 function pad3(n: number): string {
   return String(n).padStart(3, '0')
@@ -36,20 +37,22 @@ function aliveRow(db: DatabaseSync, table: string, bizId: string, what: string):
   const row = db
     .prepare(`SELECT * FROM ${table} WHERE biz_id = ? AND deleted_at IS NULL LIMIT 1`)
     .get(bizId) as Row | undefined
-  if (!row) throw new WorkbenchError('notFound', `没有这个${what}：${bizId}`)
+  if (!row) {
+    throw new WorkbenchError('notFound', mainI18n.t('mainWorkbenchCore.structure.notFound', { what, id: bizId }))
+  }
   return row
 }
 
 function getEpisode(db: DatabaseSync, bizId: string): Row {
-  return aliveRow(db, 'doc_episode', bizId, '分集')
+  return aliveRow(db, 'doc_episode', bizId, mainI18n.t('mainWorkbenchCore.structure.entity.episode'))
 }
 
 function getScene(db: DatabaseSync, bizId: string): Row {
-  return aliveRow(db, 'doc_scene_occurrence', bizId, '场次')
+  return aliveRow(db, 'doc_scene_occurrence', bizId, mainI18n.t('mainWorkbenchCore.structure.entity.scene'))
 }
 
 function getShot(db: DatabaseSync, bizId: string): Row {
-  return aliveRow(db, 'doc_shot', bizId, '镜头')
+  return aliveRow(db, 'doc_shot', bizId, mainI18n.t('mainWorkbenchCore.structure.entity.shot'))
 }
 
 function maxNumber(db: DatabaseSync, table: string, column: string, where = '', params: string[] = []): number {
@@ -61,7 +64,10 @@ function maxNumber(db: DatabaseSync, table: string, column: string, where = '', 
 function intAtLeast(v: unknown, min: number, label: string, code: string): number {
   const n = Number(v)
   if (!Number.isInteger(n) || n < min) {
-    throw new WorkbenchError(code, `${label}必须是大于等于 ${min} 的整数：${String(v)}`)
+    throw new WorkbenchError(
+      code,
+      mainI18n.t('mainWorkbenchCore.structure.integerAtLeast', { label, min, value: String(v) }),
+    )
   }
   return n
 }
@@ -90,12 +96,20 @@ export function createEpisode(
   const title = String(req.title ?? '').trim()
   const explicit = req.episodeNumber !== undefined && req.episodeNumber !== null
   let num = explicit
-    ? intAtLeast(req.episodeNumber, 1, '分集编号', 'badEpisodeNumber')
+    ? intAtLeast(
+      req.episodeNumber,
+      1,
+      mainI18n.t('mainWorkbenchCore.structure.numberLabels.episode'),
+      'badEpisodeNumber',
+    )
     : maxNumber(db, 'doc_episode', 'episode_number') + 1
 
   if (explicit) {
     if (numConflict(db, num) || bizIdTaken(db, 'doc_episode', `EP${pad3(num)}`)) {
-      throw new WorkbenchError('duplicateEpisodeNumber', `分集编号 ${num} 已被使用（号不复用）`)
+      throw new WorkbenchError(
+        'duplicateEpisodeNumber',
+        mainI18n.t('mainWorkbenchCore.structure.duplicateEpisodeNumber', { number: num }),
+      )
     }
   } else {
     // 号永不复用：包含逻辑删除的分集
@@ -150,7 +164,12 @@ export function createScene(
   if (req.sceneNumber === undefined || req.sceneNumber === null) {
     num = maxNumber(db, 'doc_scene_occurrence', 'scene_number', 'WHERE episode_biz_id = ?', [episodeBizId]) + 1
   } else {
-    num = intAtLeast(req.sceneNumber, 1, '场次编号', 'badSceneNumber')
+    num = intAtLeast(
+      req.sceneNumber,
+      1,
+      mainI18n.t('mainWorkbenchCore.structure.numberLabels.scene'),
+      'badSceneNumber',
+    )
     const dup = db
       .prepare(
         `SELECT 1 AS hit FROM doc_scene_occurrence
@@ -160,7 +179,10 @@ export function createScene(
     if (dup) {
       throw new WorkbenchError(
         'duplicateSceneNumber',
-        `分集 ${episodeLabel(Number(episode.episode_number))} 里已经有场次编号 ${num}`,
+        mainI18n.t('mainWorkbenchCore.structure.duplicateSceneNumber', {
+          episode: episodeLabel(Number(episode.episode_number)),
+          number: num,
+        }),
       )
     }
   }
@@ -232,7 +254,10 @@ export function createShot(
   if (String(scene.episode_biz_id) !== episodeBizId) {
     throw new WorkbenchError(
       'sceneNotInEpisode',
-      `场次 ${String(scene.biz_id)} 不属于分集 ${episodeBizId}`,
+      mainI18n.t('mainWorkbenchCore.structure.sceneNotInEpisode', {
+        scene: String(scene.biz_id),
+        episode: episodeBizId,
+      }),
     )
   }
 
@@ -240,11 +265,19 @@ export function createShot(
   if (req.shotNumber === undefined || req.shotNumber === null) {
     shotNumber = maxNumber(db, 'doc_shot', 'shot_number', 'WHERE episode_biz_id = ?', [episodeBizId]) + 1
   } else {
-    shotNumber = intAtLeast(req.shotNumber, 1, '镜头编号', 'badShotNumber')
+    shotNumber = intAtLeast(
+      req.shotNumber,
+      1,
+      mainI18n.t('mainWorkbenchCore.structure.numberLabels.shot'),
+      'badShotNumber',
+    )
     if (shotNumberTaken(db, episodeBizId, shotNumber)) {
       throw new WorkbenchError(
         'duplicateShotNumber',
-        `分集 ${episodeLabel(Number(episode.episode_number))} 里已经有镜头编号 ${shotNumber}`,
+        mainI18n.t('mainWorkbenchCore.structure.duplicateShotNumber', {
+          episode: episodeLabel(Number(episode.episode_number)),
+          number: shotNumber,
+        }),
       )
     }
   }
@@ -257,7 +290,10 @@ export function createShot(
   // 给了时长就必须合法；没给 = 待补时长（不高报，也不补假值）
   const duration = req.duration === undefined || req.duration === null
     ? null
-    : normalizeShotDuration(req.duration, `镜头 ${shotNumber}`)
+    : normalizeShotDuration(
+      req.duration,
+      mainI18n.t('mainWorkbenchCore.structure.shotRef', { shot: shotNumber }),
+    )
   const t = now()
   withTransaction(db, { actor: 'user', note: '新建镜头' }, (tx) => {
     db.prepare(
@@ -397,7 +433,10 @@ export function updateShot(
   ) {
     throw new WorkbenchError(
       'editConflict',
-      `镜头已被其他操作更新（库 ${String(row.updated_at)}，提交 ${String(req.expectedUpdatedAt)}），请重新载入`,
+      mainI18n.t('mainWorkbenchCore.structure.editConflict', {
+        actual: String(row.updated_at),
+        expected: String(req.expectedUpdatedAt),
+      }),
     )
   }
 
@@ -421,12 +460,15 @@ export function updateShot(
       if (!isShotDurationMissing(row.duration)) {
         throw new WorkbenchError(
           'durationRequired',
-          `镜头 ${shotBizId} 的时长不能清空：台词与时长在拆镜时同时定死，要改请填大于 0 的秒数`,
+          mainI18n.t('mainWorkbenchCore.structure.durationCannotClear', { shot: shotBizId }),
         )
       }
       patch.duration = null
     } else {
-      patch.duration = normalizeShotDuration(f.duration, `镜头 ${shotBizId}`)
+      patch.duration = normalizeShotDuration(
+        f.duration,
+        mainI18n.t('mainWorkbenchCore.structure.shotRef', { shot: shotBizId }),
+      )
     }
   }
 
@@ -436,9 +478,17 @@ export function updateShot(
   }
 
   if (f.shotNumber !== undefined) {
-    const n = intAtLeast(f.shotNumber, 1, '镜头编号', 'badShotNumber')
+    const n = intAtLeast(
+      f.shotNumber,
+      1,
+      mainI18n.t('mainWorkbenchCore.structure.numberLabels.shot'),
+      'badShotNumber',
+    )
     if (shotNumberTaken(db, episodeBizId, n, shotBizId)) {
-      throw new WorkbenchError('duplicateShotNumber', `分集里已经有镜头编号 ${n}`)
+      throw new WorkbenchError(
+        'duplicateShotNumber',
+        mainI18n.t('mainWorkbenchCore.structure.duplicateShotNumberInEpisode', { number: n }),
+      )
     }
     patch.shot_number = n
   }
@@ -452,7 +502,9 @@ export function updateShot(
       if (String(target.episode_biz_id) !== episodeBizId) {
         throw new WorkbenchError(
           'sceneNotInEpisode',
-          `场次 ${String(target.biz_id)} 不属于这个镜头所在的分集`,
+          mainI18n.t('mainWorkbenchCore.structure.sceneNotInSameEpisode', {
+            scene: String(target.biz_id),
+          }),
         )
       }
       patch.scene_occurrence_biz_id = String(target.biz_id)
@@ -511,7 +563,12 @@ export function reorderEpisode(
     )
     .all() as { biz_id: string; episode_number: number }[]
   const idx = rows.findIndex((r) => String(r.biz_id) === req.episodeBizId)
-  if (idx < 0) throw new WorkbenchError('notFound', `没有这个分集：${req.episodeBizId}`)
+  if (idx < 0) {
+    throw new WorkbenchError(
+      'notFound',
+      mainI18n.t('mainWorkbenchCore.structure.episodeNotFound', { id: req.episodeBizId }),
+    )
+  }
   const j = req.direction === 'up' ? idx - 1 : idx + 1
   if (j < 0 || j >= rows.length) return { updated: true }
 
@@ -741,7 +798,7 @@ export function copyShot(
   const episodeBizId = String(src.episode_biz_id)
   const sceneId = src.scene_occurrence_biz_id ? String(src.scene_occurrence_biz_id) : ''
   if (!sceneId) {
-    throw new WorkbenchError('noScene', '这个镜头没有所属场次，先归场再复制')
+    throw new WorkbenchError('noScene', mainI18n.t('mainWorkbenchCore.structure.shotNoScene'))
   }
   const shotNumber = maxNumber(db, 'doc_shot', 'shot_number', 'WHERE episode_biz_id = ?', [episodeBizId]) + 1
   const meta = metaOf('shot')!
@@ -893,7 +950,9 @@ export function deleteInfo(
     return {
       kind: 'scene',
       bizId: String(scene.biz_id),
-      label: label || `场次 ${episodeLabel(Number(episode.episode_number))}`,
+      label: label || mainI18n.t('mainWorkbenchCore.structure.sceneFallbackLabel', {
+        episode: episodeLabel(Number(episode.episode_number)),
+      }),
       sceneCount: 1,
       shotCount: shotIds.length,
       imageCount: media.imageCount,

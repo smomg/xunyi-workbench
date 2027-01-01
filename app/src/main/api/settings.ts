@@ -74,6 +74,7 @@ import { emitSettingsProgress } from '../settings/progress.ts'
 import { refreshConfiguredProviders } from '../providers/configured.ts'
 import { buildZip } from '../util/zip.ts'
 import { redactSecrets } from '../util/redact.ts'
+import mainI18n, { applyMainLanguage } from '../i18n.ts'
 
 function levelOf(raw: unknown): LogLevelView {
   return raw === 'WARN' || raw === 'ERROR' ? raw : 'INFO'
@@ -83,7 +84,12 @@ function levelOf(raw: unknown): LogLevelView {
 function integerInRange(label: string, raw: unknown, min: number, max: number): number {
   const n = Number(raw)
   if (!Number.isFinite(n) || !Number.isInteger(n) || n < min || n > max) {
-    throw new Error(`${label}必须是 ${min}–${max} 的整数，收到 ${String(raw)}`)
+    throw new Error(mainI18n.t('mainSettings.invalidInteger', {
+      label,
+      min,
+      max,
+      raw: String(raw),
+    }))
   }
   return n
 }
@@ -92,9 +98,9 @@ function settingsView(): AppSettingsView {
   const settings = readAppSettings()
   const effective = effectiveDefaultProjectDir()
   return {
-    launchIntoProjects: true,
-    closeAction: settings.closeAction,
-    language: 'zh-CN',
+      launchIntoProjects: true,
+      closeAction: settings.closeAction,
+      language: settings.language,
     defaultProjectDir: effective.isCustom ? effective.path : '',
     defaultProjectDirIsCustom: effective.isCustom,
     documentsDefaultDir: documentsDefaultDir(),
@@ -138,16 +144,14 @@ function dbSummary(): { path: string; exists: boolean; bytes: number; integrity:
   }
 }
 
-const APP_DISPLAY_NAME = '寻意 · 短剧工作台'
-
 function aboutView(): AboutInfoView {
   const meta = getAppMeta()
   return {
-    name: APP_DISPLAY_NAME,
+    name: mainI18n.t('app.name'),
     version: meta.version || '0.0.0',
     // U14-17：构建号来自打包环境变量；本地开发没有构建号时明确留空
     build: String(process.env.WB_BUILD ?? '').trim(),
-    electron: process.versions.electron ?? '（非 Electron 环境）',
+    electron: process.versions.electron ?? mainI18n.t('main.notElectron'),
     chrome: process.versions.chrome ?? '—',
     node: process.versions.node,
     platform: `${process.platform} ${process.arch}`,
@@ -182,41 +186,69 @@ export const settingsApi = {
   save(patch: AppSettingsPatch): AppSettingsView {
     const current = readAppSettings()
     const next = { ...current }
-    if (patch.closeAction !== undefined) {
+      if (patch.closeAction !== undefined) {
       if (patch.closeAction !== 'prompt' && patch.closeAction !== 'quit' && patch.closeAction !== 'tray') {
-        throw new Error(`关闭行为取值不合法：${String(patch.closeAction)}`)
+        throw new Error(mainI18n.t('mainSettings.invalidCloseAction', { value: String(patch.closeAction) }))
       }
-      next.closeAction = patch.closeAction
-    }
+        next.closeAction = patch.closeAction
+      }
+      if (patch.language !== undefined) {
+        if (patch.language !== 'system' && patch.language !== 'zh-CN' && patch.language !== 'en-US') {
+          throw new Error(mainI18n.t('mainSettings.invalidLanguage', { value: String(patch.language) }))
+        }
+        next.language = patch.language
+      }
     if (patch.logLevel !== undefined) {
       const level = levelOf(patch.logLevel)
-      if (level !== patch.logLevel) throw new Error(`日志级别取值不合法：${String(patch.logLevel)}`)
+      if (level !== patch.logLevel) {
+        throw new Error(mainI18n.t('mainSettings.invalidLogLevel', { value: String(patch.logLevel) }))
+      }
       next.logLevel = level
     }
     if (patch.desktopNotifications !== undefined) {
-      if (typeof patch.desktopNotifications !== 'boolean') throw new Error('桌面通知取值必须是布尔值')
+      if (typeof patch.desktopNotifications !== 'boolean') {
+        throw new Error(mainI18n.t('mainSettings.booleanRequired', {
+          field: mainI18n.t('mainSettings.fields.desktopNotifications'),
+        }))
+      }
       next.desktopNotifications = patch.desktopNotifications
     }
     if (patch.notifyTaskComplete !== undefined) {
-      if (typeof patch.notifyTaskComplete !== 'boolean') throw new Error('任务完成通知取值必须是布尔值')
+      if (typeof patch.notifyTaskComplete !== 'boolean') {
+        throw new Error(mainI18n.t('mainSettings.booleanRequired', {
+          field: mainI18n.t('mainSettings.fields.notifyTaskComplete'),
+        }))
+      }
       next.notifyTaskComplete = patch.notifyTaskComplete
     }
     if (patch.notifySystemError !== undefined) {
-      if (typeof patch.notifySystemError !== 'boolean') throw new Error('系统异常通知取值必须是布尔值')
+      if (typeof patch.notifySystemError !== 'boolean') {
+        throw new Error(mainI18n.t('mainSettings.booleanRequired', {
+          field: mainI18n.t('mainSettings.fields.notifySystemError'),
+        }))
+      }
       next.notifySystemError = patch.notifySystemError
     }
     if (patch.checkUnfinishedTasks !== undefined) {
-      if (typeof patch.checkUnfinishedTasks !== 'boolean') throw new Error('启动检查未完成任务取值必须是布尔值')
+      if (typeof patch.checkUnfinishedTasks !== 'boolean') {
+        throw new Error(mainI18n.t('mainSettings.booleanRequired', {
+          field: mainI18n.t('mainSettings.fields.checkUnfinishedTasks'),
+        }))
+      }
       next.checkUnfinishedTasks = patch.checkUnfinishedTasks
     }
     if (patch.updateCheck !== undefined) {
-      if (typeof patch.updateCheck !== 'boolean') throw new Error('启动检查更新取值必须是布尔值')
+      if (typeof patch.updateCheck !== 'boolean') {
+        throw new Error(mainI18n.t('mainSettings.booleanRequired', {
+          field: mainI18n.t('mainSettings.fields.updateCheck'),
+        }))
+      }
       next.updateCheck = patch.updateCheck
     }
     if (patch.updateUrl !== undefined) {
       if (patch.updateUrl !== null && patch.updateUrl.trim() !== '') {
         const url = normalizeUpdateUrl(patch.updateUrl)
-        if (!url) throw new Error('更新服务地址必须是 http(s) URL')
+        if (!url) throw new Error(mainI18n.t('mainSettings.invalidUpdateUrl'))
         next.updateUrl = url
       } else {
         next.updateUrl = null
@@ -230,18 +262,28 @@ export const settingsApi = {
     if (patch.concurrencyImage !== undefined) {
       next.concurrency = {
         ...next.concurrency,
-        image: integerInRange('图片并发池', patch.concurrencyImage, CONCURRENCY_MIN, CONCURRENCY_MAX),
+        image: integerInRange(
+          mainI18n.t('mainSettings.labels.imagePool'),
+          patch.concurrencyImage,
+          CONCURRENCY_MIN,
+          CONCURRENCY_MAX,
+        ),
       }
     }
     if (patch.concurrencyVideo !== undefined) {
       next.concurrency = {
         ...next.concurrency,
-        video: integerInRange('视频并发池', patch.concurrencyVideo, CONCURRENCY_MIN, CONCURRENCY_MAX),
+        video: integerInRange(
+          mainI18n.t('mainSettings.labels.videoPool'),
+          patch.concurrencyVideo,
+          CONCURRENCY_MIN,
+          CONCURRENCY_MAX,
+        ),
       }
     }
     if (patch.jobPollIntervalMs !== undefined) {
       next.jobPollIntervalMs = integerInRange(
-        '任务轮询间隔',
+        mainI18n.t('mainSettings.labels.pollInterval'),
         patch.jobPollIntervalMs,
         JOB_POLL_INTERVAL_MIN_MS,
         JOB_POLL_INTERVAL_MAX_MS,
@@ -249,7 +291,7 @@ export const settingsApi = {
     }
     if (patch.docVersionKeep !== undefined) {
       next.docVersionKeep = integerInRange(
-        '资料版本保留数',
+        mainI18n.t('mainSettings.labels.docVersionKeep'),
         patch.docVersionKeep,
         DOC_VERSION_KEEP_MIN,
         DOC_VERSION_KEEP_MAX,
@@ -258,14 +300,16 @@ export const settingsApi = {
     if (patch.docImportMaxBytes !== undefined) {
       const bytes = Number(patch.docImportMaxBytes)
       if (!Number.isInteger(bytes) || bytes < DOC_IMPORT_MAX_BYTES_MIN || bytes > DOC_IMPORT_MAX_BYTES_MAX) {
-        throw new Error(
-          `资料导入单文件上限必须是 ${formatDocImportMaxBytes(DOC_IMPORT_MAX_BYTES_MIN)}` +
-          `–${formatDocImportMaxBytes(DOC_IMPORT_MAX_BYTES_MAX)}，收到 ${String(patch.docImportMaxBytes)}`,
-        )
+        throw new Error(mainI18n.t('mainSettings.invalidDocImportMaxBytes', {
+          min: formatDocImportMaxBytes(DOC_IMPORT_MAX_BYTES_MIN),
+          max: formatDocImportMaxBytes(DOC_IMPORT_MAX_BYTES_MAX),
+          raw: String(patch.docImportMaxBytes),
+        }))
       }
       next.docImportMaxBytes = bytes
     }
     writeAppSettings(next)
+    applyMainLanguage(next.language)
     // 轮询间隔变更后下一拍生效（不改显式固定间隔的 loop）
     refreshJobLoopIntervals()
     logInfo('settings', `保存应用设置（closeAction=${next.closeAction}, logLevel=${next.logLevel}, desktopNotifications=${next.desktopNotifications}, taskNotify=${next.notifyTaskComplete}, systemNotify=${next.notifySystemError}, checkUnfinished=${next.checkUnfinishedTasks}, imagePool=${next.concurrency.image}, videoPool=${next.concurrency.video}, jobPollIntervalMs=${next.jobPollIntervalMs}）`)
@@ -304,7 +348,7 @@ export const settingsApi = {
         phase: 'failed',
         done: 0,
         total: null,
-        message: `缓存清理失败：${(e as Error)?.message ?? String(e)}`,
+        message: mainI18n.t('mainSettings.cacheCleanFailed', { error: (e as Error)?.message ?? String(e) }),
       })
       throw e
     }
@@ -356,7 +400,7 @@ export const settingsApi = {
         phase: 'failed',
         done: 0,
         total: null,
-        message: `项目备份失败：${(e as Error)?.message ?? String(e)}`,
+        message: mainI18n.t('mainSettings.projectBackupFailed', { error: (e as Error)?.message ?? String(e) }),
       })
       // 项目级日志与全局日志并存：失败也必须留痕（写失败不影响抛错）
       projectLogError(input.root, 'backup', `项目备份失败：${(e as Error)?.message ?? String(e)}`)
@@ -375,7 +419,7 @@ export const settingsApi = {
         phase: 'failed',
         done: 0,
         total: null,
-        message: `全局数据备份失败：${(e as Error)?.message ?? String(e)}`,
+        message: mainI18n.t('mainSettings.globalBackupFailed', { error: (e as Error)?.message ?? String(e) }),
       })
       throw e
     }
@@ -418,7 +462,7 @@ export const settingsApi = {
    */
   exportDiagnostics(input: { targetPath: string }): DiagnosticsExportResult {
     const target = String(input.targetPath ?? '').trim()
-    if (!target) throw new Error('没有给诊断包保存路径')
+    if (!target) throw new Error(mainI18n.t('mainSettings.diagnosticsPathMissing'))
     const dir = logsDir()
     mkdirSync(dir, { recursive: true })
     const about = aboutView()
@@ -441,7 +485,7 @@ export const settingsApi = {
         arch: arch(),
       },
       database: db,
-      redaction: '本诊断包已脱敏：不含 API Key、认证凭据、完整剧本/提示词、项目文件或原始媒体。',
+      redaction: mainI18n.t('mainSettings.diagnosticsRedaction'),
       files: [
         'manifest.json',
         'about.json',
@@ -467,12 +511,12 @@ export const settingsApi = {
     entries.push({
       name: 'README.txt',
       data: [
-        '寻意 · 短剧工作台 · 诊断包',
-        `生成时间：${now.toISOString()}`,
+        mainI18n.t('mainSettings.diagnosticsTitle'),
+        mainI18n.t('mainSettings.diagnosticsGeneratedAt', { time: now.toISOString() }),
         '',
-        '包含：软件版本、运行环境、日志（脱敏）、数据库状态摘要。',
-        '不包含：API Key、Windows 安全凭据、完整剧本 / 提示词、原始图片 / 视频、项目文件。',
-        '日志已在写入与导出时双重脱敏；如仍发现敏感信息，请立即删除本文件。',
+        mainI18n.t('mainSettings.diagnosticsIncludes'),
+        mainI18n.t('mainSettings.diagnosticsExcludes'),
+        mainI18n.t('mainSettings.diagnosticsSensitive'),
         '',
       ].join('\n'),
       mtime: now,
@@ -503,5 +547,5 @@ export const settingsApi = {
 /** 导出路径默认值（界面用） */
 export function defaultDiagnosticsFileName(at = new Date()): string {
   const p = (n: number): string => String(n).padStart(2, '0')
-  return `诊断包_${at.getFullYear()}${p(at.getMonth() + 1)}${p(at.getDate())}_${p(at.getHours())}${p(at.getMinutes())}${p(at.getSeconds())}.zip`
+  return `${mainI18n.t('mainSettings.diagnosticsFilePrefix')}_${at.getFullYear()}${p(at.getMonth() + 1)}${p(at.getDate())}_${p(at.getHours())}${p(at.getMinutes())}${p(at.getSeconds())}.zip`
 }

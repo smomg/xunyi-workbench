@@ -15,6 +15,7 @@ import { getAppMeta } from '../app-meta.ts'
 import { listProjects } from '../registry/store.ts'
 import { documentsDefaultDir, effectiveDefaultProjectDir } from './app-settings.ts'
 import { emitSettingsProgress } from './progress.ts'
+import mainI18n from '../i18n.ts'
 
 export interface CacheStats {
   totalBytes: number
@@ -54,7 +55,7 @@ const AUDIO_EXT = new Set(['.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg', '.op
 
 function dataDirOf(dir?: string): string {
   const base = dir ?? getAppMeta().dataDir
-  if (!base) throw new Error('没有应用数据目录 —— 先 setAppMeta({ dataDir })')
+  if (!base) throw new Error(mainI18n.t('mainStorage.dataDirMissing'))
   return base
 }
 
@@ -167,7 +168,9 @@ export function cleanCache(dir?: string): CacheCleanResult {
     done: 0,
     total,
     failed: 0,
-    message: total > 0 ? `准备清理缓存：共 ${total} 个文件` : '没有可清理的缓存文件',
+    message: total > 0
+      ? mainI18n.t('mainStorage.cleanPrepare', { count: total })
+      : mainI18n.t('mainStorage.cleanEmpty'),
   })
   let freedBytes = 0
   let removed = 0
@@ -187,7 +190,7 @@ export function cleanCache(dir?: string): CacheCleanResult {
         done: removed,
         total,
         failed,
-        message: `已处理 ${removed + failed} / ${total} 个缓存文件`,
+        message: mainI18n.t('mainStorage.cleanProcessed', { done: removed + failed, total }),
       })
     }
   }
@@ -199,8 +202,8 @@ export function cleanCache(dir?: string): CacheCleanResult {
     total,
     failed,
     message: failed === 0
-      ? `缓存清理完成：删除 ${removed} 个文件`
-      : `缓存清理未完全成功：删除 ${removed} 个，失败 ${failed} 个`,
+      ? mainI18n.t('mainStorage.cleanDone', { removed })
+      : mainI18n.t('mainStorage.cleanPartial', { removed, failed }),
   })
   return { freedBytes, removed, failed, cache }
 }
@@ -276,12 +279,12 @@ export function storageInfo(dir?: string): StorageInfo {
   }
 
   const rows: StorageUsageRow[] = [
-    { key: 'project', label: '项目数据', bytes: usage.get('project') ?? 0 },
-    { key: 'image', label: '图片文件', bytes: usage.get('image') ?? 0 },
-    { key: 'video', label: '视频文件', bytes: usage.get('video') ?? 0 },
-    { key: 'audio', label: '音频文件', bytes: usage.get('audio') ?? 0 },
-    { key: 'cache', label: '缓存文件', bytes: usage.get('cache') ?? 0 },
-    { key: 'global', label: '全局数据', bytes: usage.get('global') ?? 0 },
+    { key: 'project', label: mainI18n.t('mainStorage.usage.project'), bytes: usage.get('project') ?? 0 },
+    { key: 'image', label: mainI18n.t('mainStorage.usage.image'), bytes: usage.get('image') ?? 0 },
+    { key: 'video', label: mainI18n.t('mainStorage.usage.video'), bytes: usage.get('video') ?? 0 },
+    { key: 'audio', label: mainI18n.t('mainStorage.usage.audio'), bytes: usage.get('audio') ?? 0 },
+    { key: 'cache', label: mainI18n.t('mainStorage.usage.cache'), bytes: usage.get('cache') ?? 0 },
+    { key: 'global', label: mainI18n.t('mainStorage.usage.global'), bytes: usage.get('global') ?? 0 },
   ]
   const totalBytes = rows.reduce((sum, r) => sum + r.bytes, 0)
 

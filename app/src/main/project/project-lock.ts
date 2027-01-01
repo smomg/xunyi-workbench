@@ -26,13 +26,16 @@ import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { withTransaction } from '../db/change-log.ts'
 import { logWarn } from '../settings/log.ts'
+import mainI18n from '../i18n.ts'
 
 export const PROJECT_LOCK_FILE = '.wb-project.lock'
 /** 24h 内的异地 / 异进程锁才提示；更久视为残留 */
 export const PROJECT_LOCK_TTL_MS = 24 * 60 * 60 * 1000
 /** 原话由任务约定，界面与 open-check 都用这一句 */
-export const PROJECT_LOCK_WARNING =
-  '该工程可能被占用：可能正在另一台电脑打开；同一台电脑的另一个进程也会占用'
+export let PROJECT_LOCK_WARNING = mainI18n.t('mainProjectCore.lock.warning')
+mainI18n.on('languageChanged', () => {
+  PROJECT_LOCK_WARNING = mainI18n.t('mainProjectCore.lock.warning')
+})
 
 export interface ProjectLockInfo {
   pid: number
@@ -181,7 +184,7 @@ export function writeProjectLock(
     entityId: String(entityId ?? ''),
   }
   const dir = String(root ?? '').trim()
-  if (!dir) throw new Error('工程路径为空，不能写工程锁')
+  if (!dir) throw new Error(mainI18n.t('mainProjectCore.lock.rootEmpty'))
   // 已经是本进程的锁就不再重写：打开工程会被 project.info 频繁调用，
   // 反复写会把 createdAt 刷新成"刚打开"，让别的机器看到永远新鲜的锁。
   const current = readProjectLock(dir)
@@ -200,7 +203,9 @@ export function writeProjectLock(
 }
 
 function lockDetail(lock: ProjectLockInfo): string {
-  const at = Number.isFinite(lock.createdAt) ? new Date(lock.createdAt).toISOString() : '未知'
+  const at = Number.isFinite(lock.createdAt)
+    ? new Date(lock.createdAt).toISOString()
+    : mainI18n.t('mainProjectCore.lock.unknownTime')
   return `pid=${lock.pid} host=${lock.hostname} createdAt=${at} entityId=${lock.entityId || '-'}`
 }
 
@@ -227,16 +232,27 @@ export function acquireProjectLock(
     return { forced: false, stale: state.status === 'stale', previous, lock }
   }
   const detail = lockDetail(previous)
-  withTransaction(db, { actor: 'system', note: '工程锁被占用，强制打开' }, (tx) => {
-    tx.record({
-      op: 'project.lock.force_open',
-      entity: 'project_lock',
-      entityId: null,
-      before: previous,
-      after: lock,
-      note: `强制打开工程：原锁 ${detail}（${state.owner === 'other-host' ? '另一台电脑' : '另一个进程'}）`,
-    })
-  })
+  withTransaction(
+    db,
+    { actor: 'system', note: mainI18n.t('mainProjectCore.lock.changeLogNote') },
+    (tx) => {
+      tx.record({
+        op: 'project.lock.force_open',
+        entity: 'project_lock',
+        entityId: null,
+        before: previous,
+        after: lock,
+        note: mainI18n.t('mainProjectCore.lock.forceOpenNote', {
+          detail,
+          owner: mainI18n.t(
+            state.owner === 'other-host'
+              ? 'mainProjectCore.lock.ownerOtherHost'
+              : 'mainProjectCore.lock.ownerOtherProcess',
+          ),
+        }),
+      })
+    },
+  )
   logWarn('project-lock', `强制打开工程 ${root}：原锁 ${detail}`)
   return { forced: true, stale: false, previous, lock }
 }

@@ -22,11 +22,14 @@ import type { ProjectRegistryRow } from '@shared/ipc-contract'
 import { FILES } from '../project/layout.ts'
 import { readManifest } from '../project/manifest.ts'
 import { getProject, relocateProject } from './store.ts'
+import mainI18n from '../i18n.ts'
 
 function requireAbsolute(p: unknown, what: string): string {
   const v = typeof p === 'string' ? p.trim() : ''
-  if (!v) throw new Error(what + '不能为空')
-  if (!isAbsolute(v)) throw new Error(what + '必须是绝对路径：' + v)
+  if (!v) throw new Error(mainI18n.t('mainRegistry.errors.pathLabelRequired', { label: what }))
+  if (!isAbsolute(v)) {
+    throw new Error(mainI18n.t('mainRegistry.errors.pathNotAbsolute', { label: what, path: v }))
+  }
   return v
 }
 
@@ -42,24 +45,26 @@ export function readProjectIdentity(root: string): { entityId: string } {
     // 权限不足 / 盘符不可达：与「不存在」同样处理，理由照实说
     isDir = false
   }
-  if (!isDir) throw new Error('选中的位置不是可访问的文件夹：' + root)
+  if (!isDir) throw new Error(mainI18n.t('mainRegistry.errors.pathNotAccessible', { path: root }))
   const dbPath = join(root, FILES.db)
   if (!existsSync(dbPath)) {
-    throw new Error('选中的文件夹不是工程目录（找不到 project.db）：' + root)
+    throw new Error(mainI18n.t('mainRegistry.errors.notProjectMissingDb', { path: root }))
   }
 
   let db: DatabaseSync | null = null
+  let missingProjectTable = false
   try {
     db = new DatabaseSync(dbPath, { readOnly: true })
     const hit = db.prepare(
       `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'project'`,
     ).get() as { name?: string } | undefined
     if (hit?.name !== 'project') {
-      throw new Error('选中的文件夹不是工程目录（数据库里没有工程表）：' + root)
+      missingProjectTable = true
+      throw new Error(mainI18n.t('mainRegistry.errors.notProjectMissingTable', { path: root }))
     }
   } catch (e) {
-    if (e instanceof Error && e.message.startsWith('选中的')) throw e
-    throw new Error('选中的文件夹不是工程目录（数据库无法读取）：' + root)
+    if (missingProjectTable) throw e
+    throw new Error(mainI18n.t('mainRegistry.errors.notProjectDbUnreadable', { path: root }))
   } finally {
     try { db?.close() } catch { /* 已关闭 */ }
   }
@@ -68,11 +73,16 @@ export function readProjectIdentity(root: string): { entityId: string } {
   try {
     manifest = readManifest(root)
   } catch (e) {
-    throw new Error('选中的文件夹无法确认工程身份：' + (e as Error).message)
+    throw new Error(mainI18n.t('mainRegistry.errors.identityUnreadable', { error: (e as Error).message }))
   }
-  if (!manifest) throw new Error('选中的文件夹不是工程目录（找不到 manifest.json）：' + root)
+  if (!manifest) {
+    throw new Error(mainI18n.t('mainRegistry.errors.notProjectMissingManifest', { path: root }))
+  }
   if (manifest.kind !== 'project') {
-    throw new Error('选中的是工程内的子目录（manifest kind = ' + manifest.kind + '），请选择工程根目录：' + root)
+    throw new Error(mainI18n.t('mainRegistry.errors.notProjectRoot', {
+      kind: manifest.kind,
+      path: root,
+    }))
   }
   return { entityId: manifest.entityId }
 }
@@ -92,24 +102,21 @@ function identityOfOldPath(path: string): string {
  * 重新定位：校验通过才改注册表路径；任何一步失败都抛错，原记录保持不动。
  */
 export function relocate(input: { path: string; newRoot: string }): ProjectRegistryRow {
-  const from = requireAbsolute(input.path, '原项目路径')
-  const to = requireAbsolute(input.newRoot, '新的项目位置')
-  if (from === to) throw new Error('新的项目位置与原位置相同')
+  const from = requireAbsolute(input.path, mainI18n.t('mainRegistry.labels.oldProjectPath'))
+  const to = requireAbsolute(input.newRoot, mainI18n.t('mainRegistry.labels.newProjectLocation'))
+  if (from === to) throw new Error(mainI18n.t('mainRegistry.errors.sameLocation'))
 
   const row = getProject(from)
-  if (!row) throw new Error('注册表里没有这个项目：' + from)
+  if (!row) throw new Error(mainI18n.t('mainRegistry.errors.projectNotFound', { path: from }))
 
   // 先判「是不是工程目录」，再比身份 —— 顺序决定错误原因是否可读
   const next = readProjectIdentity(to)
   const prev = row.entityId?.trim() || identityOfOldPath(from)
   if (!prev) {
-    throw new Error(
-      '注册表没有记录原项目的身份（entityId），无法确认新位置是同一个工程。'
-      + '请先回到原位置打开一次项目，再重新定位。',
-    )
+    throw new Error(mainI18n.t('mainRegistry.errors.oldIdentityMissing'))
   }
   if (prev !== next.entityId) {
-    throw new Error('新位置的项目身份与原项目不一致，已拒绝重新定位（原记录未改动）。')
+    throw new Error(mainI18n.t('mainRegistry.errors.identityMismatch'))
   }
 
   return relocateProject(from, to)

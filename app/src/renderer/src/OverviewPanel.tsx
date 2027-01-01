@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type {
   ProjectOverview,
   ProjectOverviewStats,
@@ -11,6 +12,7 @@ import PageTitleBar from './PageTitleBar'
 import { Icon, type IconName } from './icons'
 import { Button, Tooltip } from './ui'
 import { copyText } from './clipboard'
+import i18n from './i18n'
 import './project-panels.css'
 
 /**
@@ -32,15 +34,15 @@ export type OverviewTarget =
 
 const STAT_ITEMS: {
   key: keyof ProjectOverview['stats']
-  label: string
-  hint: string
+  labelKey: string
+  hintKey: string
   target: OverviewTarget
 }[] = [
-  { key: 'materials', label: '资料', hint: '已导入的有效资料', target: 'docs' },
-  { key: 'assets', label: '资产', hint: '已建立的资产主体', target: 'assets' },
-  { key: 'shots', label: '分镜', hint: '当前镜头总数', target: 'workbench' },
-  { key: 'savedVideos', label: '视频', hint: '已保存到本地', target: 'workbench' },
-  { key: 'pendingTasks', label: '待处理任务', hint: '需要你处理的任务', target: 'tasks' },
+  { key: 'materials', labelKey: 'overview.stats.materials', hintKey: 'overview.stats.materialsHint', target: 'docs' },
+  { key: 'assets', labelKey: 'overview.stats.assets', hintKey: 'overview.stats.assetsHint', target: 'assets' },
+  { key: 'shots', labelKey: 'overview.stats.shots', hintKey: 'overview.stats.shotsHint', target: 'workbench' },
+  { key: 'savedVideos', labelKey: 'overview.stats.savedVideos', hintKey: 'overview.stats.savedVideosHint', target: 'workbench' },
+  { key: 'pendingTasks', labelKey: 'overview.stats.pendingTasks', hintKey: 'overview.stats.pendingTasksHint', target: 'tasks' },
 ]
 
 /** 概览里可单独重试的模块：五项统计各算一个，其它分区各算一个（A-16） */
@@ -105,99 +107,109 @@ function mergeRetriedModule(
 const ENTRY_CARDS: {
   target: OverviewTarget
   icon: IconName
-  title: string
-  desc: string
-  action: string
+  titleKey: string
+  descKey: string
+  actionKey: string
 }[] = [
   {
     target: 'docs',
     icon: 'docs',
-    title: '资料管理',
-    desc: '导入和检查剧本、角色、场景、道具及分镜资料。',
-    action: '进入资料管理',
+    titleKey: 'overview.entries.docs.title',
+    descKey: 'overview.entries.docs.desc',
+    actionKey: 'overview.entries.docs.action',
   },
   {
     target: 'assets',
     icon: 'image',
-    title: '资产工作台',
-    desc: '管理角色、场景、道具资产及其图片版本。',
-    action: '进入资产工作台',
+    titleKey: 'overview.entries.assets.title',
+    descKey: 'overview.entries.assets.desc',
+    actionKey: 'overview.entries.assets.action',
   },
   {
     target: 'workbench',
     icon: 'storyboard',
-    title: '分镜工作台',
-    desc: '管理分镜、镜头图片，审核并组织镜头素材。',
-    action: '进入分镜工作台',
+    titleKey: 'overview.entries.workbench.title',
+    descKey: 'overview.entries.workbench.desc',
+    actionKey: 'overview.entries.workbench.action',
   },
   {
     target: 'exports',
     icon: 'delivery',
-    title: '交付中心',
-    desc: '整理和导出已经确认的视频及相关素材。',
-    action: '进入交付中心',
+    titleKey: 'overview.entries.exports.title',
+    descKey: 'overview.entries.exports.desc',
+    actionKey: 'overview.entries.exports.action',
   },
 ]
 
 /** change_log 的 op → 用户能看懂的操作名；没登记的原样显示（不猜） */
-const OP_LABEL: Record<string, string> = {
-  'doc-create': '新增资料',
-  'doc-update': '编辑资料',
-  'doc-delete': '删除资料',
-  'doc-import-confirm': '导入资料',
-  'media-import': '导入图片',
-  'media-adopt': '采用素材',
-  'media-set-default': '设为默认',
-  'media-view-kind': '设置视图',
-  'shot-create': '创建镜头',
-  'shot-update': '编辑镜头',
-  'shot-paste': '粘贴镜头',
-  'split-plan-create': '创建拆镜方案',
-  'episode-create': '创建分集',
-  'script-import': '导入剧本',
-  'script-clear': '清空剧本',
-  'segment-update': '编辑段落',
-  'asset-pack': '打包素材',
-  'artifact-create': '创建交付',
-  'export-start': '开始导出',
-  'export-finish': '导出完成',
-  'mark-create': '标记问题',
-  'mark-resolve': '标记已修',
-  'style-save': '保存风格',
-  'subtitle-align': '字幕对齐',
-  'subtitle-update': '校对字幕',
-  'subtitle-export': '导出字幕',
-  'subtitle-import': '导入字幕',
-  adopt: '对账采用',
-  trash: '移入回收站',
-  'candidate-create': '创建候选',
-  'candidate-choose': '采用候选',
-  'candidate-reject': '淘汰候选',
-  'candidate-unchoose': '取消采用',
-  'import-script-pack': '导入剧本包',
+const OP_LABEL_KEYS: Record<string, string> = {
+  'doc-create': 'overview.activity.ops.doc-create',
+  'doc-update': 'overview.activity.ops.doc-update',
+  'doc-delete': 'overview.activity.ops.doc-delete',
+  'doc-import-confirm': 'overview.activity.ops.doc-import-confirm',
+  'media-import': 'overview.activity.ops.media-import',
+  'media-adopt': 'overview.activity.ops.media-adopt',
+  'media-set-default': 'overview.activity.ops.media-set-default',
+  'media-view-kind': 'overview.activity.ops.media-view-kind',
+  'shot-create': 'overview.activity.ops.shot-create',
+  'shot-update': 'overview.activity.ops.shot-update',
+  'shot-paste': 'overview.activity.ops.shot-paste',
+  'split-plan-create': 'overview.activity.ops.split-plan-create',
+  'episode-create': 'overview.activity.ops.episode-create',
+  'script-import': 'overview.activity.ops.script-import',
+  'script-clear': 'overview.activity.ops.script-clear',
+  'segment-update': 'overview.activity.ops.segment-update',
+  'asset-pack': 'overview.activity.ops.asset-pack',
+  'artifact-create': 'overview.activity.ops.artifact-create',
+  'export-start': 'overview.activity.ops.export-start',
+  'export-finish': 'overview.activity.ops.export-finish',
+  'mark-create': 'overview.activity.ops.mark-create',
+  'mark-resolve': 'overview.activity.ops.mark-resolve',
+  'style-save': 'overview.activity.ops.style-save',
+  'subtitle-align': 'overview.activity.ops.subtitle-align',
+  'subtitle-update': 'overview.activity.ops.subtitle-update',
+  'subtitle-export': 'overview.activity.ops.subtitle-export',
+  'subtitle-import': 'overview.activity.ops.subtitle-import',
+  adopt: 'overview.activity.ops.adopt',
+  trash: 'overview.activity.ops.trash',
+  'candidate-create': 'overview.activity.ops.candidate-create',
+  'candidate-choose': 'overview.activity.ops.candidate-choose',
+  'candidate-reject': 'overview.activity.ops.candidate-reject',
+  'candidate-unchoose': 'overview.activity.ops.candidate-unchoose',
+  'import-script-pack': 'overview.activity.ops.import-script-pack',
 }
 
 /** change_log 的 entity → 对象的用户叫法 */
-const ENTITY_LABEL: Record<string, string> = {
-  doc_episode: '分集',
-  doc_script: '剧本',
-  doc_scene_occurrence: '场次',
-  doc_character: '角色',
-  doc_scene: '场景',
-  doc_prop: '道具',
-  doc_prompt: '提示词',
-  doc_shot: '镜头',
-  doc_import_package: '导入包',
-  doc_media_file: '媒体文件',
-  doc_media_version: '媒体版本',
-  doc_export: '交付',
-  doc_project_info: '项目信息',
-  episode: '分集',
-  shot: '镜头',
-  candidate: '候选',
-  mark: '标记',
-  task: '任务',
-  project: '项目',
+const ENTITY_LABEL_KEYS: Record<string, string> = {
+  doc_episode: 'overview.activity.entities.doc_episode',
+  doc_script: 'overview.activity.entities.doc_script',
+  doc_scene_occurrence: 'overview.activity.entities.doc_scene_occurrence',
+  doc_character: 'overview.activity.entities.doc_character',
+  doc_scene: 'overview.activity.entities.doc_scene',
+  doc_prop: 'overview.activity.entities.doc_prop',
+  doc_prompt: 'overview.activity.entities.doc_prompt',
+  doc_shot: 'overview.activity.entities.doc_shot',
+  doc_import_package: 'overview.activity.entities.doc_import_package',
+  doc_media_file: 'overview.activity.entities.doc_media_file',
+  doc_media_version: 'overview.activity.entities.doc_media_version',
+  doc_export: 'overview.activity.entities.doc_export',
+  doc_project_info: 'overview.activity.entities.doc_project_info',
+  episode: 'overview.activity.entities.episode',
+  shot: 'overview.activity.entities.shot',
+  candidate: 'overview.activity.entities.candidate',
+  mark: 'overview.activity.entities.mark',
+  task: 'overview.activity.entities.task',
+  project: 'overview.activity.entities.project',
+}
+
+function opLabel(op: string): string {
+  const key = OP_LABEL_KEYS[op]
+  return key ? i18n.t(key) : op
+}
+
+function entityLabel(entity: string): string {
+  const key = ENTITY_LABEL_KEYS[entity]
+  return key ? i18n.t(key) : entity
 }
 
 function entityIcon(entity: string): IconName {
@@ -224,18 +236,22 @@ function pendingIcon(kind: ProjectPendingItem['kind']): IconName {
   return 'overview'
 }
 
-const PENDING_ACTION_LABEL: Record<ProjectPendingItem['action'], string> = {
-  docs: '查看详情',
-  assets: '前往审核',
-  shots: '前往审核',
-  tasks: '查看任务',
-  recheck: '重新检查',
+const PENDING_ACTION_LABEL_KEYS: Record<ProjectPendingItem['action'], string> = {
+  docs: 'overview.pendingActions.docs',
+  assets: 'overview.pendingActions.assets',
+  shots: 'overview.pendingActions.shots',
+  tasks: 'overview.pendingActions.tasks',
+  recheck: 'overview.pendingActions.recheck',
 }
 
-function fmtDateTime(ts: number | null | undefined): string {
+function pendingActionLabel(action: ProjectPendingItem['action']): string {
+  return i18n.t(PENDING_ACTION_LABEL_KEYS[action])
+}
+
+function fmtDateTime(ts: number | null | undefined, locale: string): string {
   if (!ts) return '—'
   try {
-    return new Intl.DateTimeFormat('zh-CN', {
+    return new Intl.DateTimeFormat(locale, {
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
@@ -270,7 +286,7 @@ function CoverThumb({ root, relPath }: {
   // 读图失败按「没有封面」处理：不拿占位图冒充封面（UI-04 §4.2）
   if (failed) return <></>
   if (!url) return <div className="ov-cover ov-cover-loading" aria-hidden="true" />
-  return <img className="ov-cover" src={url} alt="项目封面缩略图" />
+  return <img className="ov-cover" src={url} alt={i18n.t('overview.info.coverAlt')} />
 }
 
 /** 单模块「暂不可用」占位：说明 + 单独重试（A-16 / UI-04 §9.3） */
@@ -285,13 +301,13 @@ function UnavailableBlock({
 }): React.JSX.Element {
   return (
     <div className="ov-unavailable" role="status">
-      <span className="ov-unavailable-title">暂不可用</span>
+      <span className="ov-unavailable-title">{i18n.t('overview.unavailable')}</span>
       {error && <span className="ov-unavailable-error" title={error}>{error}</span>}
       <Button className="ov-unavailable-retry"
         disabled={retrying}
         onClick={onRetry}
       >
-        {retrying ? '重试中…' : '重试'}
+        {retrying ? i18n.t('overview.retrying') : i18n.t('common.retry')}
       </Button>
     </div>
   )
@@ -314,6 +330,7 @@ export default function OverviewPanel({
   /** A-14：「视频」统计卡 → 素材库视频筛选（视频生成页需要镜头上下文） */
   onOpenVideoLibrary?: () => void
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const { root, projName, setProjName } = useProject()
   const { notify } = useAppState()
   const [data, setData] = useState<ProjectOverview | null>(null)
@@ -355,7 +372,17 @@ export default function OverviewPanel({
       setData((cur) => (cur ? mergeRetriedModule(cur, fresh, key) : fresh))
       setError(null)
     } catch (e) {
-      notify(`「${key === 'pendingItems' ? '待处理事项' : key === 'recentActivity' ? '最近活动' : key === 'episodes' ? '分集概况' : '统计'}」重试失败：${errText(e)}`, 'bad')
+      const moduleKey = key === 'pendingItems'
+        ? 'overview.modules.pendingItems'
+        : key === 'recentActivity'
+          ? 'overview.modules.recentActivity'
+          : key === 'episodes'
+            ? 'overview.modules.episodes'
+            : 'overview.modules.stats'
+      notify(i18n.t('overview.notifications.retryModuleFailed', {
+        module: i18n.t(moduleKey),
+        error: errText(e),
+      }), 'bad')
     } finally {
       setRetrying((cur) => (cur === key ? null : cur))
     }
@@ -412,9 +439,9 @@ export default function OverviewPanel({
     setMenuOpen(false)
     try {
       const res = await window.api.cmd('system.openPath', { path: r })
-      if (!res.ok) notify(res.error ?? '无法打开项目位置', 'bad')
+      if (!res.ok) notify(res.error ?? i18n.t('overview.notifications.cannotOpenLocation'), 'bad')
     } catch (e) {
-      notify('无法打开项目位置：' + errText(e), 'bad')
+      notify(i18n.t('overview.notifications.cannotOpenLocationWithError', { error: errText(e) }), 'bad')
     }
   }
 
@@ -422,7 +449,9 @@ export default function OverviewPanel({
   async function copyPath(): Promise<void> {
     setMenuOpen(false)
     const ok = await copyText(data?.path || root)
-    notify(ok ? '项目位置已复制' : '复制失败：当前环境不允许访问剪贴板', ok ? 'good' : 'bad')
+    notify(ok
+      ? i18n.t('overview.notifications.locationCopied')
+      : i18n.t('overview.notifications.clipboardDenied'), ok ? 'good' : 'bad')
   }
 
   function startRename(): void {
@@ -440,10 +469,10 @@ export default function OverviewPanel({
       await window.api.cmd('registry.rename', { path: root, name: next })
       setProjName(next)
       setRenaming(false)
-      notify('项目已重命名', 'good')
+      notify(i18n.t('overview.notifications.renamed'), 'good')
       await refresh()
     } catch (e) {
-      notify('重命名失败：' + errText(e), 'bad')
+      notify(i18n.t('overview.notifications.renameFailed', { error: errText(e) }), 'bad')
     } finally {
       setRenameBusy(false)
     }
@@ -452,9 +481,10 @@ export default function OverviewPanel({
   const pendingItems = data?.pendingItems ?? []
 
   // 显示名以「外壳当前项目名」优先：重命名后立刻生效（工程库里的 name 不在本页改写）
-  const name = projName || data?.name || '（未命名项目）'
+  const name = projName || data?.name || t('overview.unnamedProject')
   // 状态来自本页的真实读取结果，不是另算的进度（UI-04 §4.3 / §9.2）
-  const status = error ? '数据异常' : loading ? '加载中' : '正常'
+  const status = error ? t('overview.status.error') : loading ? t('overview.status.loading') : t('overview.status.normal')
+  const locale = i18n.language === 'en-US' ? 'en-US' : 'zh-CN'
 
   const stats = data?.stats
   // A-16：某项统计没读出来时不拿 0 假装「项目是空的」，也就不能弹空态引导
@@ -467,20 +497,20 @@ export default function OverviewPanel({
   return (
     <>
       <PageTitleBar
-        title="项目概览"
-        subtitle={`${name} · 状态：${status}`}
+        title={t('overview.title')}
+        subtitle={t('overview.subtitle', { name, status })}
         actions={
           <>
             <Button className="w-88"
               onClick={() => onNavigate('project-settings')}
             >
-              项目设置
+              {t('overview.actions.projectSettings')}
             </Button>
             <div className="ov-more-anchor">
-              <Tooltip content="更多操作">
+              <Tooltip content={t('overview.actions.more')}>
                 <button
                   className={`icon-btn${menuOpen ? ' on' : ''}`}
-                  aria-label="更多操作"
+                  aria-label={t('overview.actions.more')}
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
                   onClick={() => setMenuOpen((v) => !v)}
@@ -491,13 +521,13 @@ export default function OverviewPanel({
               {menuOpen && (
                 <div className="popover right" role="menu">
                   <button className="popover-item" role="menuitem" onClick={() => void openFolder()}>
-                    <Icon name="folder" size={16} />查看项目位置
+                    <Icon name="folder" size={16} />{t('overview.actions.viewLocation')}
                   </button>
                   <button className="popover-item" role="menuitem" onClick={() => void copyPath()}>
-                    <Icon name="copy" size={16} />复制项目位置
+                    <Icon name="copy" size={16} />{t('overview.actions.copyLocation')}
                   </button>
                   <button className="popover-item" role="menuitem" onClick={startRename}>
-                    <Icon name="pencil" size={16} />重命名项目
+                    <Icon name="pencil" size={16} />{t('overview.actions.renameProject')}
                   </button>
                   <div className="popover-sep" />
                   <button
@@ -505,7 +535,7 @@ export default function OverviewPanel({
                     role="menuitem"
                     onClick={() => { setMenuOpen(false); onReturnToProjects() }}
                   >
-                    <Icon name="back" size={16} />返回我的项目
+                    <Icon name="back" size={16} />{t('overview.actions.backToProjects')}
                   </button>
                 </div>
               )}
@@ -518,21 +548,21 @@ export default function OverviewPanel({
         <div className="overview-page">
           {error ? (
             <section className="card ov-error" role="alert">
-              <h2>无法读取项目数据。</h2>
+              <h2>{t('overview.error.title')}</h2>
               <p className="ov-error-msg">{error}</p>
               <div className="ov-error-actions">
-                <Button onClick={() => void refresh()}>重试</Button>
+                <Button onClick={() => void refresh()}>{t('common.retry')}</Button>
                 <Button onClick={() => setShowErrorDetail((v) => !v)}>
-                  {showErrorDetail ? '收起错误详情' : '查看错误详情'}
+                  {showErrorDetail ? t('overview.error.hideDetail') : t('overview.error.showDetail')}
                 </Button>
-                <Button onClick={onReturnToProjects}>返回我的项目</Button>
+                <Button onClick={onReturnToProjects}>{t('overview.actions.backToProjects')}</Button>
               </div>
               {showErrorDetail && <pre className="err-detail">{error}</pre>}
             </section>
           ) : null}
 
           {/* 基本信息区（UI-04 §4.1 / §4.2）：左侧名称 / 简介 / 创建时间，右侧最近打开 / 存储位置 */}
-          <section className="card ov-info" aria-label="项目基本信息">
+          <section className="card ov-info" aria-label={t('overview.info.aria')}>
             <div className="ov-info-top">
               {data?.coverRelPath
                 ? <CoverThumb root={data.path || root} relPath={data.coverRelPath} />
@@ -541,16 +571,20 @@ export default function OverviewPanel({
                 <div className="ov-info-left">
                   <h2 className="ov-project-name" title={name}>{name}</h2>
                   <p className="ov-project-desc">
-                    {data?.description?.trim() || '尚未添加项目简介。'}
+                    {data?.description?.trim() || t('overview.info.noDescription')}
                   </p>
-                  <span className="ov-meta">创建时间：{fmtDateTime(data?.createdAt)}</span>
+                  <span className="ov-meta">
+                    {t('overview.info.createdAt', { time: fmtDateTime(data?.createdAt, locale) })}
+                  </span>
                 </div>
                 <div className="ov-info-right">
                   <span className="ov-meta">
-                    最近打开：{data?.lastOpenedAt ? fmtDateTime(data.lastOpenedAt) : '从未打开'}
+                    {data?.lastOpenedAt
+                      ? t('overview.info.lastOpened', { time: fmtDateTime(data.lastOpenedAt, locale) })
+                      : t('overview.info.neverOpened')}
                   </span>
                   <Button onClick={() => void openFolder()}>
-                    <Icon name="folder" size={16} />打开项目文件夹
+                    <Icon name="folder" size={16} />{t('overview.actions.openFolder')}
                   </Button>
                   <span className="ov-info-path mono" title={data?.path || root}>
                     {data?.path || root || '—'}
@@ -561,7 +595,7 @@ export default function OverviewPanel({
             {/* 读不到数据时不出分集概况：避免把「读取失败」显示成「暂无分集」（§9.2） */}
             {!error && (
               <div className="ov-info-row ov-episodes-row">
-                <span className="ov-info-label">分集概况</span>
+                <span className="ov-info-label">{t('overview.modules.episodes')}</span>
                 <span className="ov-info-value">
                   {data && !data.modules.episodes.ok ? (
                     <UnavailableBlock
@@ -574,37 +608,37 @@ export default function OverviewPanel({
                       {data.episodes.map((ep) => (
                         <span className="ov-ep" key={ep.bizId} title={ep.title ?? ep.bizId}>
                           <span className="ov-ep-id">{ep.bizId}</span>
-                          <span className="ov-ep-title">{ep.title?.trim() || '（未命名分集）'}</span>
-                          <span className="ov-ep-count">{ep.shotCount} 镜</span>
+                          <span className="ov-ep-title">{ep.title?.trim() || t('overview.episodes.unnamed')}</span>
+                          <span className="ov-ep-count">{t('overview.episodes.shotCount', { count: ep.shotCount })}</span>
                         </span>
                       ))}
                     </span>
                   ) : (
-                    <span className="muted">暂无分集</span>
+                    <span className="muted">{t('overview.episodes.empty')}</span>
                   )}
                 </span>
               </div>
             )}
           </section>
 
-          <section className="ov-stats" aria-label="项目统计">
+          <section className="ov-stats" aria-label={t('overview.stats.aria')}>
             {STAT_ITEMS.map((item) => {
               const moduleStatus = moduleStatusOf(data, item.key)
               // A-16：单卡读取失败 → 本卡「暂不可用」+ 重试，其它卡照常显示
               if (data && moduleStatus && !moduleStatus.ok) {
                 return (
                   <div className="ov-stat ov-stat-unavailable" key={item.key} title={moduleStatus.error ?? undefined}>
-                    <span className="ov-stat-label">{item.label}</span>
-                    <span className="ov-stat-num">暂不可用</span>
+                    <span className="ov-stat-label">{t(item.labelKey)}</span>
+                    <span className="ov-stat-num">{t('overview.unavailable')}</span>
                     <span className="ov-stat-hint">
                       <button
                         className="ov-stat-retry"
                         disabled={retrying === item.key}
                         onClick={() => void retryModule(item.key)}
                       >
-                        {retrying === item.key ? '重试中…' : '重试'}
+                        {retrying === item.key ? t('overview.retrying') : t('common.retry')}
                       </button>
-                      <span className="ov-stat-hint-text">{item.hint}</span>
+                      <span className="ov-stat-hint-text">{t(item.hintKey)}</span>
                     </span>
                   </div>
                 )
@@ -613,7 +647,7 @@ export default function OverviewPanel({
                 <button
                   key={item.key}
                   className="ov-stat"
-                  title={`${item.label}：${item.hint}`}
+                  title={t('overview.stats.tooltip', { label: t(item.labelKey), hint: t(item.hintKey) })}
                   onClick={() => {
                     // A-15：「待处理任务」统计卡也带待处理筛选进入任务中心，而不是只看全部任务
                     if (item.key === 'pendingTasks' && onOpenPendingTasks) {
@@ -628,9 +662,9 @@ export default function OverviewPanel({
                     onNavigate(item.target)
                   }}
                 >
-                  <span className="ov-stat-label">{item.label}</span>
+                  <span className="ov-stat-label">{t(item.labelKey)}</span>
                   <span className="ov-stat-num">{stats ? stats[item.key] ?? '—' : '—'}</span>
-                  <span className="ov-stat-hint">{item.hint}</span>
+                  <span className="ov-stat-hint">{t(item.hintKey)}</span>
                 </button>
               )
             })}
@@ -640,28 +674,28 @@ export default function OverviewPanel({
             <section className="ov-empty">
               <p className="ov-empty-text">
                 {stats?.materials === 0
-                  ? '还没有导入资料。先到资料管理导入剧本、角色、场景和道具，再开始拆镜。'
-                  : '资料已就绪，还没有分镜。到资料管理核对资料后，去分镜工作台完成拆镜。'}
+                  ? t('overview.empty.noMaterials')
+                  : t('overview.empty.noShots')}
               </p>
-              <Button onClick={() => onNavigate('docs')}>前往资料管理</Button>
+              <Button onClick={() => onNavigate('docs')}>{t('overview.empty.goDocs')}</Button>
             </section>
           )}
 
           {/* 核心工作入口（UI-04 §6）：两列，每卡 116 高；不因前置模块未完成而禁用 */}
-          <section className="ov-entries" aria-label="核心工作入口">
+          <section className="ov-entries" aria-label={t('overview.entries.title')}>
             <div className="ov-section-head">
-              <h2>核心工作入口</h2>
+              <h2>{t('overview.entries.title')}</h2>
             </div>
             <div className="ov-entry-grid">
               {ENTRY_CARDS.map((card) => (
                 <article className="ov-entry" key={card.target}>
                   <span className="ov-entry-icon"><Icon name={card.icon} size={20} /></span>
                   <div className="ov-entry-text">
-                    <h3 className="ov-entry-title">{card.title}</h3>
-                    <p className="ov-entry-desc">{card.desc}</p>
+                    <h3 className="ov-entry-title">{t(card.titleKey)}</h3>
+                    <p className="ov-entry-desc">{t(card.descKey)}</p>
                   </div>
                   <Button className="ov-entry-btn" onClick={() => onNavigate(card.target)}>
-                    {card.action}
+                    {t(card.actionKey)}
                   </Button>
                 </article>
               ))}
@@ -672,11 +706,11 @@ export default function OverviewPanel({
           {data && (
             <section className="card ov-pending-card">
               <div className="ov-section-head">
-                <h2>待处理事项</h2>
+                <h2>{t('overview.modules.pendingItems')}</h2>
                 <Button
                   onClick={() => (onOpenPendingTasks ? onOpenPendingTasks() : onNavigate('tasks'))}
                 >
-                  查看全部
+                  {t('overview.pending.viewAll')}
                 </Button>
               </div>
               {!data.modules.pendingItems.ok ? (
@@ -694,17 +728,17 @@ export default function OverviewPanel({
                         <span className="ov-pending-title">{item.title}</span>
                         {item.detail && <span className="ov-pending-detail" title={item.detail}>{item.detail}</span>}
                       </button>
-                      <span className="ov-pending-time">{fmtDateTime(item.at)}</span>
+                      <span className="ov-pending-time">{fmtDateTime(item.at, locale)}</span>
                       <button className="ov-pending-action" onClick={() => openPending(item)}>
-                        {PENDING_ACTION_LABEL[item.action]}
+                        {pendingActionLabel(item.action)}
                       </button>
                     </li>
                   ))}
                 </ul>
               ) : (
                 <div className="ov-pending-empty">
-                  <p>目前没有待处理事项</p>
-                  <p className="muted">项目运行正常，可以继续你的制作工作。</p>
+                  <p>{t('overview.pending.emptyTitle')}</p>
+                  <p className="muted">{t('overview.pending.emptyDesc')}</p>
                 </div>
               )}
             </section>
@@ -712,8 +746,8 @@ export default function OverviewPanel({
 
           <section className="card ov-activity-card">
             <div className="ov-section-head">
-              <h2>最近活动</h2>
-              <span className="muted">最多显示最近 8 条</span>
+              <h2>{t('overview.modules.recentActivity')}</h2>
+              <span className="muted">{t('overview.activity.limit')}</span>
             </div>
             {data && !data.modules.recentActivity.ok ? (
               <UnavailableBlock
@@ -727,19 +761,19 @@ export default function OverviewPanel({
                   <li className="ov-activity-row" key={`${a.at}-${a.op}-${i}`}>
                     <span className="ov-activity-icon"><Icon name={entityIcon(a.entity)} size={20} /></span>
                     <span className="ov-activity-main">
-                      <span className="ov-activity-op">{OP_LABEL[a.op] ?? a.op}</span>
+                      <span className="ov-activity-op">{opLabel(a.op)}</span>
                       <span className="ov-activity-entity">
-                        {ENTITY_LABEL[a.entity] ?? a.entity}
+                        {entityLabel(a.entity)}
                       </span>
                       {a.note && <span className="ov-activity-note">{a.note}</span>}
                     </span>
-                    <span className="ov-activity-time">{fmtDateTime(a.at)}</span>
+                    <span className="ov-activity-time">{fmtDateTime(a.at, locale)}</span>
                   </li>
                 ))}
               </ul>
             ) : (
               <p className="muted ov-activity-empty">
-                {loading ? '正在加载…' : '暂无项目活动记录'}
+                {loading ? t('overview.activity.loading') : t('overview.activity.empty')}
               </p>
             )}
           </section>
@@ -750,11 +784,11 @@ export default function OverviewPanel({
         <div className="dialog-overlay" role="presentation">
           <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="ov-rename-title">
             <div className="dialog-header">
-              <h2 className="dialog-title" id="ov-rename-title">重命名项目</h2>
-              <Tooltip content="关闭">
+              <h2 className="dialog-title" id="ov-rename-title">{t('overview.actions.renameProject')}</h2>
+              <Tooltip content={t('common.close')}>
                 <button
                   className="dialog-close"
-                  aria-label="关闭"
+                  aria-label={t('common.close')}
                   onClick={() => setRenaming(false)}
                   disabled={renameBusy}
                 >
@@ -767,7 +801,7 @@ export default function OverviewPanel({
                 className="ui-input"
                 value={renameDraft}
                 autoFocus
-                aria-label="项目名称"
+                aria-label={t('overview.rename.nameAria')}
                 onChange={(e) => setRenameDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') { e.preventDefault(); void saveRename() }
@@ -777,13 +811,13 @@ export default function OverviewPanel({
             </div>
             <div className="dialog-footer">
               <Button className="w-88" onClick={() => setRenaming(false)} disabled={renameBusy}>
-                取消
+                {t('common.cancel')}
               </Button>
               <Button variant="primary" className="w-88"
                 onClick={() => void saveRename()}
                 disabled={renameBusy || !renameDraft.trim()}
               >
-                {renameBusy ? '保存中…' : '保存'}
+                {renameBusy ? t('overview.rename.saving') : t('overview.rename.save')}
               </Button>
             </div>
           </div>

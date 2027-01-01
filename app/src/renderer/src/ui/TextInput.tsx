@@ -4,6 +4,7 @@
  */
 
 import type { InputHTMLAttributes } from 'react'
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export interface TextInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> {
@@ -22,6 +23,7 @@ export default function TextInput({
   value,
   ...rest
 }: TextInputProps): React.JSX.Element {
+  const { t } = useTranslation()
   const hasValue = value !== undefined && value !== null && String(value).length > 0
   const input = (
     <input
@@ -39,7 +41,7 @@ export default function TextInput({
         <button
           type="button"
           className="ui-input-clear"
-          aria-label="清空"
+          aria-label={t('ui.input.clear')}
           tabIndex={-1}
           onClick={onClear}
         >

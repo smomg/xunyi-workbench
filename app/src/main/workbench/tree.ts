@@ -9,6 +9,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { isShotDurationMissing } from '../../shared/shot-rules.ts'
 import { failedGenerationKeys } from '../project/generation-failures.ts'
+import mainI18n from '../i18n.ts'
 import type {
   AssetDefaultVersion,
   WorkbenchImageStatus,
@@ -269,7 +270,7 @@ export function workbenchTree(
       sceneNodes.push({
         sceneOccurrenceBizId: null,
         sceneNumber: null,
-        name: '未分场',
+        name: mainI18n.t('mainWorkbenchCore.tree.unassignedScene'),
         locationDescription: null,
         shotCount: orphans.length,
         shots: orphans.map(treeShot),
@@ -290,12 +291,14 @@ export function workbenchTree(
 
 /** 集显示名：第01集（标题另外显示） */
 export function episodeLabel(episodeNumber: number): string {
-  return `第${pad(Number(episodeNumber) || 0, 2)}集`
+  return mainI18n.t('mainWorkbenchCore.tree.episodeLabel', { number: pad(Number(episodeNumber) || 0, 2) })
 }
 
 /** 场次显示名：第01场 */
 export function sceneLabel(sceneNumber: number | null): string {
-  return sceneNumber === null ? '未编号场次' : `第${pad(sceneNumber, 2)}场`
+  return sceneNumber === null
+    ? mainI18n.t('mainWorkbenchCore.tree.unnumberedScene')
+    : mainI18n.t('mainWorkbenchCore.tree.sceneLabel', { number: pad(sceneNumber, 2) })
 }
 
 /** 镜头显示编号：01-001（分集号 + 镜号） */

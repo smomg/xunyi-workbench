@@ -6,6 +6,7 @@
  * StatusChip 只负责视觉呈现；业务状态名称由页面传入，不合并状态字段。
  */
 
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export type StatusValue =
@@ -42,6 +43,17 @@ export const STATUS_LABEL: Record<StatusValue, string> = {
   disabled: '已停用',
 }
 
+const STATUS_LABEL_KEY: Record<StatusValue, string> = {
+  pending: 'ui.status.pending',
+  running: 'ui.status.running',
+  success: 'ui.status.success',
+  failed: 'ui.status.failed',
+  warning: 'ui.status.warning',
+  unknown: 'ui.status.unknown',
+  cancelled: 'ui.status.cancelled',
+  disabled: 'ui.status.disabled',
+}
+
 export interface StatusChipProps {
   status?: StatusValue
   /** 业务状态文字（如「已采用」「文件缺失」）；缺省用基础状态名 */
@@ -59,6 +71,7 @@ export default function StatusChip({
   className,
   title,
 }: StatusChipProps): React.JSX.Element {
+  const { t } = useTranslation()
   const resolvedTone = tone ?? STATUS_TONE[status]
   return (
     <span
@@ -68,7 +81,7 @@ export default function StatusChip({
       title={title}
     >
       <span className="ui-status-dot" aria-hidden="true" />
-      {label ?? STATUS_LABEL[status]}
+      {label ?? t(STATUS_LABEL_KEY[status])}
     </span>
   )
 }

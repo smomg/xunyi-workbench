@@ -7,9 +7,10 @@
  */
 
 import type { DatabaseSync } from 'node:sqlite'
-import { DURATION_MISSING_LABEL, isShotDurationMissing } from '../../shared/shot-rules.ts'
+import { isShotDurationMissing } from '../../shared/shot-rules.ts'
 import type { DocCategory, DocListRow } from '@shared/ipc-contract'
 import {
+  OBJECT_TYPE_LABEL,
   OWNER_TYPE_LABEL,
   RELATION_KIND_LABEL,
   cut,
@@ -20,6 +21,7 @@ import {
   promptTypeLabel,
   relationTypeLabel,
   renderValue,
+  summaryLabel,
 } from './labels.ts'
 import {
   categoryOfObjectType,
@@ -28,6 +30,7 @@ import {
   nameIn,
   relationEndCategory,
 } from './names.ts'
+import mainI18n from '../i18n.ts'
 
 const LIMIT = 1000
 
@@ -53,9 +56,9 @@ function query(db: DatabaseSync, sql: string): Record<string, unknown>[] {
 
 function projectRows(db: DatabaseSync): DocListRow[] {
   return query(db, `SELECT biz_id, name, project_type, description, updated_at
-                    FROM doc_project_info WHERE deleted_at IS NULL ORDER BY id LIMIT ${LIMIT}`).map((r) => ({
+    FROM doc_project_info WHERE deleted_at IS NULL ORDER BY id LIMIT ${LIMIT}`).map((r) => ({
     id: text(r.biz_id),
-    type: '项目',
+    type: OBJECT_TYPE_LABEL.Project,
     name: text(r.name) || text(r.biz_id),
     sub: joinParts([text(r.project_type), cut(text(r.description), 50)]),
     updatedAt: num(r.updated_at),
@@ -69,7 +72,7 @@ function episodeRows(db: DatabaseSync): DocListRow[] {
     const ep = `EP${pad3(num(r.episode_number))}`
     return {
       id: text(r.biz_id),
-      type: '分集',
+      type: OBJECT_TYPE_LABEL.Episode,
       name: text(r.title) || ep,
       sub: joinParts([ep, cut(text(r.summary), 50)]),
       updatedAt: num(r.updated_at),
@@ -108,8 +111,10 @@ function sceneOccurrenceRows(db: DatabaseSync): DocListRow[] {
     const desc = cut(text(r.name), 30) || cut(text(r.location_description), 30)
     return {
       id: text(r.biz_id),
-      type: '场次',
-      name: desc || (no > 0 ? `第${no}场` : text(r.biz_id)),
+      type: OBJECT_TYPE_LABEL.SceneOccurrence,
+      name: desc || (no > 0
+        ? mainI18n.t('mainDocEdit.list.sceneOccurrenceName', { number: no })
+        : text(r.biz_id)),
       sub: joinParts([
         nameIn(maps, 'episode', text(r.episode_biz_id)),
         text(r.scene_name),
@@ -121,10 +126,10 @@ function sceneOccurrenceRows(db: DatabaseSync): DocListRow[] {
 
 function characterRows(db: DatabaseSync): DocListRow[] {
   return query(db, `SELECT biz_id, name, aliases, gender, identity, updated_at
-                    FROM doc_character WHERE deleted_at IS NULL
+    FROM doc_character WHERE deleted_at IS NULL
                     ORDER BY name COLLATE NOCASE LIMIT ${LIMIT}`).map((r) => ({
     id: text(r.biz_id),
-    type: '角色',
+    type: OBJECT_TYPE_LABEL.Character,
     name: text(r.name) || text(r.biz_id),
     sub: joinParts([
       text(r.identity),
@@ -137,10 +142,10 @@ function characterRows(db: DatabaseSync): DocListRow[] {
 
 function sceneRows(db: DatabaseSync): DocListRow[] {
   return query(db, `SELECT biz_id, name, location_type, description, updated_at
-                    FROM doc_scene WHERE deleted_at IS NULL
+    FROM doc_scene WHERE deleted_at IS NULL
                     ORDER BY name COLLATE NOCASE LIMIT ${LIMIT}`).map((r) => ({
     id: text(r.biz_id),
-    type: '场景',
+    type: OBJECT_TYPE_LABEL.Scene,
     name: text(r.name) || text(r.biz_id),
     sub: joinParts([text(r.location_type), cut(text(r.description), 50)]),
     updatedAt: num(r.updated_at),
@@ -149,10 +154,10 @@ function sceneRows(db: DatabaseSync): DocListRow[] {
 
 function propRows(db: DatabaseSync): DocListRow[] {
   return query(db, `SELECT biz_id, name, category, description, updated_at
-                    FROM doc_prop WHERE deleted_at IS NULL
+    FROM doc_prop WHERE deleted_at IS NULL
                     ORDER BY name COLLATE NOCASE LIMIT ${LIMIT}`).map((r) => ({
     id: text(r.biz_id),
-    type: '道具',
+    type: OBJECT_TYPE_LABEL.Prop,
     name: text(r.name) || text(r.biz_id),
     sub: joinParts([text(r.category), cut(text(r.description), 50)]),
     updatedAt: num(r.updated_at),
@@ -172,14 +177,14 @@ function shotRows(db: DatabaseSync): DocListRow[] {
     const desc = cut(text(r.shot_description), 30)
     return {
       id: text(r.biz_id),
-      type: text(r.shot_size) || '镜头',
+      type: text(r.shot_size) || OBJECT_TYPE_LABEL.Shot,
       name: desc ? `${code} ${desc}` : code,
       sub: joinParts([
         nameIn(maps, 'episode', text(r.episode_biz_id)),
         // 硬约束 1：历史 null / 0 不装成「有时长」，按「待补时长」标出来
         isShotDurationMissing(r.duration)
-          ? DURATION_MISSING_LABEL
-          : `${text(r.duration)} 秒`,
+          ? mainI18n.t('mainDocEdit.list.durationMissing')
+          : mainI18n.t('mainDocEdit.list.durationSeconds', { seconds: text(r.duration) }),
       ]),
       updatedAt: num(r.updated_at),
     }
@@ -214,7 +219,7 @@ function relationshipRows(db: DatabaseSync): DocListRow[] {
     const arrow = `${source || text(r.source_biz_id)} → ${target || text(r.target_biz_id)}`
     return {
       id: text(r.biz_id),
-      type: RELATION_KIND_LABEL[kind] ?? '关系',
+      type: RELATION_KIND_LABEL[kind] ?? OBJECT_TYPE_LABEL.Relationship,
       name: relationTypeLabel(kind || null, text(r.relation_type)),
       sub: joinParts([arrow, cut(text(r.description), 40)]),
       updatedAt: num(r.created_at),
@@ -249,15 +254,9 @@ function summaryText(raw: string): string {
   try {
     const o = JSON.parse(raw) as Record<string, unknown>
     const parts: string[] = []
-    for (const [key, label] of [
-      ['create', '新增'],
-      ['update', '更新'],
-      ['skip', '跳过'],
-      ['conflict', '冲突'],
-      ['error', '错误'],
-    ] as const) {
+    for (const key of ['create', 'update', 'skip', 'conflict', 'error'] as const) {
       const n = Number(o[key])
-      if (Number.isFinite(n) && n !== 0) parts.push(`${label} ${n}`)
+      if (Number.isFinite(n) && n !== 0) parts.push(`${summaryLabel(key)} ${n}`)
     }
     return parts.join(' · ')
   } catch {
@@ -300,7 +299,9 @@ export function listDocs(
   opts: { category: DocCategory; keyword?: string },
 ): DocListRow[] {
   const builder = BUILDERS[opts.category]
-  if (!builder) throw new Error(`未知资料分类：${opts.category}`)
+  if (!builder) {
+    throw new Error(mainI18n.t('mainDocEdit.list.unknownCategory', { category: opts.category }))
+  }
   const rows = builder(db)
   const keyword = (opts.keyword ?? '').trim().toLowerCase()
   if (!keyword) return rows

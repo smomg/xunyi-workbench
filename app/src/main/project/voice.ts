@@ -25,6 +25,7 @@ import { sha256Buffer } from './hash.ts'
 import { withTransaction } from '../db/change-log.ts'
 import { allocateReadableId } from '../domain/readable-id.ts'
 import { relPathTaken } from '../domain/media-file-identity.ts'
+import mainI18n from '../i18n.ts'
 
 export class VoiceReferenceError extends Error {
   readonly code: string
@@ -62,7 +63,12 @@ function assertCharacter(db: DatabaseSync, characterBizId: string): void {
   const row = db
     .prepare(`SELECT biz_id FROM doc_character WHERE biz_id = ? AND deleted_at IS NULL`)
     .get(characterBizId) as { biz_id?: string } | undefined
-  if (!row) throw new VoiceReferenceError('characterNotFound', `没有这个角色：${characterBizId}`)
+  if (!row) {
+    throw new VoiceReferenceError(
+      'characterNotFound',
+      mainI18n.t('mainProjectMedia.voice.characterNotFound', { id: characterBizId }),
+    )
+  }
 }
 
 interface VoiceFileRow {
@@ -174,7 +180,12 @@ function parseVoiceProfileJson(raw: string | null | undefined): {
  */
 export function getVoiceProfile(db: DatabaseSync, characterBizId: string): VoiceProfile | null {
   const row = readCharacterRow(db, characterBizId)
-  if (!row) throw new VoiceReferenceError('characterNotFound', `没有这个角色：${characterBizId}`)
+  if (!row) {
+    throw new VoiceReferenceError(
+      'characterNotFound',
+      mainI18n.t('mainProjectMedia.voice.characterNotFound', { id: characterBizId }),
+    )
+  }
   const profile = parseVoiceProfileJson(row.voice_profile_json)
   const fileRow = readVoiceFileRow(db, characterBizId)
   if (!profile && !fileRow) return null
@@ -201,7 +212,12 @@ export function setVoiceProfile(
 ): VoiceProfile | null {
   const characterBizId = String(input.characterBizId ?? '').trim()
   const row = readCharacterRow(db, characterBizId)
-  if (!row) throw new VoiceReferenceError('characterNotFound', `没有这个角色：${characterBizId}`)
+  if (!row) {
+    throw new VoiceReferenceError(
+      'characterNotFound',
+      mainI18n.t('mainProjectMedia.voice.characterNotFound', { id: characterBizId }),
+    )
+  }
   const description = String(input.description ?? '').trim()
   const before = row.voice_profile_json
   const next = description
@@ -212,7 +228,10 @@ export function setVoiceProfile(
     })
     : null
   if ((before ?? null) === next) return getVoiceProfile(db, characterBizId)
-  withTransaction(db, { actor: 'user', note: '设置角色音色设定' }, (tx) => {
+  withTransaction(db, {
+    actor: 'user',
+    note: mainI18n.t('mainProjectMedia.voice.profileSetNote'),
+  }, (tx) => {
     db.prepare(`UPDATE doc_character SET voice_profile_json = ?, updated_at = ? WHERE biz_id = ?`)
       .run(next, Date.now(), characterBizId)
     tx.record({
@@ -220,7 +239,9 @@ export function setVoiceProfile(
       entity: 'doc_character',
       before: { biz_id: characterBizId, voice_profile_json: before ?? null },
       after: { biz_id: characterBizId, voice_profile_json: next },
-      note: description ? '设置角色音色设定（拆镜输入）' : '清空角色音色设定',
+      note: description
+        ? mainI18n.t('mainProjectMedia.voice.profileSetRecordNote')
+        : mainI18n.t('mainProjectMedia.voice.profileClearRecordNote'),
     })
   })
   return getVoiceProfile(db, characterBizId)
@@ -279,7 +300,7 @@ export function serializeShotVoiceOverride(
     if (!refs.some((r) => r.bizId === characterBizId)) {
       throw new VoiceReferenceError(
         'voiceCharacterNotInShot',
-        `音色覆盖指定的角色 ${characterBizId} 没有关联在这个镜头上（可先添加角色引用）`,
+        mainI18n.t('mainProjectMedia.voice.overrideCharacterNotInShot', { id: characterBizId }),
       )
     }
   }
@@ -299,7 +320,10 @@ export function resolveShotVoice(db: DatabaseSync, shotBizId: string): ShotVoice
     .prepare(`SELECT 1 AS hit FROM doc_shot WHERE biz_id = ? AND deleted_at IS NULL`)
     .get(shotBizId) as { hit?: number } | undefined
   if (exists?.hit !== 1) {
-    throw new VoiceReferenceError('shotNotFound', `没有这个镜头：${shotBizId}`)
+    throw new VoiceReferenceError(
+      'shotNotFound',
+      mainI18n.t('mainProjectMedia.voice.shotNotFound', { id: shotBizId }),
+    )
   }
   const override = readShotVoiceOverride(db, shotBizId)
   const refs = shotCharacters(db, shotBizId)
@@ -361,30 +385,57 @@ export function importVoiceReference(
   input: { characterBizId: string; file: string },
 ): VoiceReferenceDetail {
   const characterBizId = String(input.characterBizId ?? '').trim()
-  if (!characterBizId) throw new VoiceReferenceError('badCharacter', 'characterBizId 不能为空')
+  if (!characterBizId) {
+    throw new VoiceReferenceError(
+      'badCharacter',
+      mainI18n.t('mainProjectMedia.voice.characterIdRequired'),
+    )
+  }
   assertCharacter(db, characterBizId)
 
   const src = String(input.file ?? '').trim()
-  if (!src) throw new VoiceReferenceError('noFile', '没有选择音频文件')
+  if (!src) {
+    throw new VoiceReferenceError('noFile', mainI18n.t('mainProjectMedia.voice.noFile'))
+  }
   const name = basename(src)
   const ext = extname(src).toLowerCase()
   const mime = AUDIO_MIME[ext]
   if (!mime) {
     throw new VoiceReferenceError(
       'unsupportedAudio',
-      `不是支持的音频格式（${ext || '无扩展名'}）：只收 .wav / .mp3 / .m4a`,
+      mainI18n.t('mainProjectMedia.voice.unsupportedAudio', {
+        ext: ext || mainI18n.t('mainProjectMedia.common.noExtensionPlain'),
+      }),
     )
   }
-  if (!existsSync(src)) throw new VoiceReferenceError('missingFile', `文件不存在或读不到：${name}`)
+  if (!existsSync(src)) {
+    throw new VoiceReferenceError(
+      'missingFile',
+      mainI18n.t('mainProjectMedia.voice.missingFile', { file: name }),
+    )
+  }
   const st = statSync(src)
-  if (!st.isFile()) throw new VoiceReferenceError('notFile', `不是文件：${name}`)
-  if (st.size <= 0) throw new VoiceReferenceError('emptyFile', `文件是空的：${name}`)
+  if (!st.isFile()) {
+    throw new VoiceReferenceError(
+      'notFile',
+      mainI18n.t('mainProjectMedia.voice.notFile', { file: name }),
+    )
+  }
+  if (st.size <= 0) {
+    throw new VoiceReferenceError(
+      'emptyFile',
+      mainI18n.t('mainProjectMedia.voice.emptyFile', { file: name }),
+    )
+  }
 
   let buf: Buffer
   try {
     buf = readFileSync(src)
   } catch (e) {
-    throw new VoiceReferenceError('unreadable', `读取失败：${(e as Error).message}`)
+    throw new VoiceReferenceError(
+      'unreadable',
+      mainI18n.t('mainProjectMedia.voice.readFailed', { error: (e as Error).message }),
+    )
   }
   const sha256 = sha256Buffer(buf)
 
@@ -425,7 +476,10 @@ export function importVoiceReference(
 
   try {
     if (copyFromSrc) copyFileSync(src, destAbs)
-    withTransaction(db, { actor: 'user', note: '设置角色音色参考' }, (tx) => {
+    withTransaction(db, {
+      actor: 'user',
+      note: mainI18n.t('mainProjectMedia.voice.setNote'),
+    }, (tx) => {
       if (copyFromSrc) {
         db.prepare(
           `INSERT INTO doc_media_file(
@@ -462,7 +516,9 @@ export function importVoiceReference(
           rel_path: relPath,
           sha256,
         },
-        note: existing ? `替换音色参考为 ${name}（旧文件保留）` : `导入音色参考 ${name}`,
+        note: existing
+          ? mainI18n.t('mainProjectMedia.voice.replaceNote', { file: name })
+          : mainI18n.t('mainProjectMedia.voice.importNote', { file: name }),
       })
     })
   } catch (e) {
@@ -491,7 +547,10 @@ export function removeVoiceReference(
     | undefined
   if (!row) return { removed: false }
 
-  withTransaction(db, { actor: 'user', note: '移除角色音色参考' }, (tx) => {
+  withTransaction(db, {
+    actor: 'user',
+    note: mainI18n.t('mainProjectMedia.voice.removeNote'),
+  }, (tx) => {
     db.prepare(`DELETE FROM doc_voice_reference WHERE character_biz_id = ?`).run(characterBizId)
     tx.record({
       op: 'voice-remove',

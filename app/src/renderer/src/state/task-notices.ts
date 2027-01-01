@@ -45,7 +45,7 @@ export function isTaskRunning(status: JobStatus): boolean {
 
 export function taskNoticeSubject(row: TaskCenterRow): string {
   const s = row.content.summary
-  return s && s !== '未关联资产 / 镜头' ? s : row.jobBizId
+  return s && s !== '未关联资产 / 镜头' && s !== 'Unlinked asset / shot' ? s : row.jobBizId
 }
 
 export function taskKindText(kind: TaskCenterRow['type']): string {

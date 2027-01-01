@@ -25,6 +25,7 @@ import { WorkbenchError } from './shots.ts'
 import { listShotVideos } from './shots.ts'
 import { isMediaVersionDeleted } from '../project/media-default.ts'
 import { assertShotDurationReady } from '../domain/shot-duration.ts'
+import mainI18n from '../i18n.ts'
 
 interface DocShotBrief {
   biz_id: string
@@ -72,7 +73,11 @@ export function resolveVideoTarget(req: {
   if (wanted && !hasProvider(wanted)) {
     throw new WorkbenchError(
       'provider_not_found',
-      `没有注册这个视频服务商：${wanted}（当前已注册：${listProviders().map((p) => p.providerId).join(', ') || '无'}）`,
+      mainI18n.t('mainWorkbenchCore.video.providerNotFound', {
+        provider: wanted,
+        providers: listProviders().map((p) => p.providerId).join(', ')
+          || mainI18n.t('mainWorkbenchCore.common.none'),
+      }),
     )
   }
 
@@ -93,7 +98,10 @@ export function resolveVideoTarget(req: {
       if (wanted) {
         throw new WorkbenchError(
           'noVideoModel',
-          `服务商 ${providerId} 没有可用的视频模型${req.modelId ? ` ${req.modelId}` : ''}`,
+          mainI18n.t('mainWorkbenchCore.video.noVideoModel', {
+            provider: providerId,
+            model: req.modelId ? ` ${req.modelId}` : '',
+          }),
         )
       }
       continue
@@ -106,7 +114,11 @@ export function resolveVideoTarget(req: {
     if (duration !== null && !cap.durationsSec.includes(duration)) {
       throw new WorkbenchError(
         'badDuration',
-        `模型 ${cap.modelId} 不支持时长 ${String(req.duration)}s（支持 ${cap.durationsSec.join('/') || '无'}s）`,
+        mainI18n.t('mainWorkbenchCore.common.badDuration', {
+          model: cap.modelId,
+          duration: String(req.duration),
+          supported: cap.durationsSec.join('/') || mainI18n.t('mainWorkbenchCore.common.none'),
+        }),
       )
     }
     const aspectRatio = req.aspectRatio?.trim()
@@ -115,7 +127,11 @@ export function resolveVideoTarget(req: {
     if (aspectRatio && !cap.aspectRatios.includes(aspectRatio)) {
       throw new WorkbenchError(
         'badAspect',
-        `模型 ${cap.modelId} 不支持比例 ${aspectRatio}（支持 ${cap.aspectRatios.join('/') || '无'}）`,
+        mainI18n.t('mainWorkbenchCore.common.badAspect', {
+          model: cap.modelId,
+          aspect: aspectRatio,
+          supported: cap.aspectRatios.join('/') || mainI18n.t('mainWorkbenchCore.common.none'),
+        }),
       )
     }
 
@@ -124,7 +140,7 @@ export function resolveVideoTarget(req: {
 
   throw new WorkbenchError(
     'noVideoProvider',
-    '没有可用的视频服务商：先在设置里配置，或显式传 providerId / modelId',
+    mainI18n.t('mainWorkbenchCore.video.noVideoProvider'),
   )
 }
 
@@ -140,36 +156,56 @@ function readInputVersion(db: DatabaseSync, shotBizId: string, versionBizId: str
     )
     .get(versionBizId) as InputVersionRow | undefined
   if (!row) {
-    throw new WorkbenchError('inputVersionNotFound', `输入图片版本不存在：${versionBizId}`)
+    throw new WorkbenchError(
+      'inputVersionNotFound',
+      mainI18n.t('mainWorkbenchCore.common.inputVersionNotFound', { version: versionBizId }),
+    )
   }
   if (row.asset_type !== 'shot' || row.asset_biz_id !== shotBizId) {
     throw new WorkbenchError(
       'inputVersionNotShot',
-      `输入图片版本 ${versionBizId} 不属于镜头 ${shotBizId}（实际挂在 ${row.asset_type}/${row.asset_biz_id}）`,
+      mainI18n.t('mainWorkbenchCore.video.inputVersionNotShot', {
+        version: versionBizId,
+        shot: shotBizId,
+        assetType: row.asset_type,
+        assetBizId: row.asset_biz_id,
+      }),
     )
   }
   if (!String(row.mime).startsWith('image/')) {
     throw new WorkbenchError(
       'inputVersionNotImage',
-      `输入版本 ${versionBizId} 不是图片（${row.mime}）—— 视频生成要一张首帧图`,
+      mainI18n.t('mainWorkbenchCore.video.inputVersionNotImage', {
+        version: versionBizId,
+        mime: row.mime,
+      }),
     )
   }
   if (row.file_lifecycle !== 'active') {
     throw new WorkbenchError(
       'inputVersionFileDeleted',
-      `输入图片版本 ${versionBizId} 的文件已删除（lifecycle=${row.file_lifecycle ?? '缺失'}），不能用来生成视频`,
+      mainI18n.t('mainWorkbenchCore.video.inputVersionFileDeleted', {
+        version: versionBizId,
+        lifecycle: row.file_lifecycle ?? mainI18n.t('mainWorkbenchCore.common.missing'),
+      }),
     )
   }
   if (isMediaVersionDeleted(row)) {
     throw new WorkbenchError(
       'inputVersionRejected',
-      `输入图片版本 ${versionBizId} 已删除（${row.review_status}），不能用来生成视频`,
+      mainI18n.t('mainWorkbenchCore.video.inputVersionRejected', {
+        version: versionBizId,
+        status: row.review_status,
+      }),
     )
   }
   if (row.review_status !== 'adopted') {
     throw new WorkbenchError(
       'inputVersionNotAdopted',
-      `输入图片版本 ${versionBizId} 还没采用（${row.review_status}）—— 视频生成只接受这一镜的已采用首帧图`,
+      mainI18n.t('mainWorkbenchCore.common.inputVersionNotAdopted', {
+        version: versionBizId,
+        status: row.review_status,
+      }),
     )
   }
   return row
@@ -189,14 +225,20 @@ export async function generateVideo(
     aspectRatio?: string
   },
 ): Promise<WorkbenchGenerateResult> {
-  if (!String(root ?? '').trim()) throw new WorkbenchError('badRoot', '工程路径不能为空')
+  if (!String(root ?? '').trim()) {
+    throw new WorkbenchError('badRoot', mainI18n.t('mainWorkbenchCore.common.rootRequired'))
+  }
   const prompt = String(req.prompt ?? '').trim()
-  if (!prompt) throw new WorkbenchError('emptyPrompt', '提示词不能为空')
+  if (!prompt) throw new WorkbenchError('emptyPrompt', mainI18n.t('mainWorkbenchCore.video.promptRequired'))
 
   const shotBizId = String(req.shotBizId ?? '').trim()
-  if (!shotBizId) throw new WorkbenchError('badShot', 'shotBizId 不能为空')
+  if (!shotBizId) {
+    throw new WorkbenchError('badShot', mainI18n.t('mainWorkbenchCore.common.shotBizIdRequired'))
+  }
   const inputVersionBizId = String(req.inputMediaVersionBizId ?? '').trim()
-  if (!inputVersionBizId) throw new WorkbenchError('badInputVersion', 'inputMediaVersionBizId 不能为空')
+  if (!inputVersionBizId) {
+    throw new WorkbenchError('badInputVersion', mainI18n.t('mainWorkbenchCore.video.inputMediaVersionRequired'))
+  }
 
   const shot = db
     .prepare(
@@ -205,13 +247,18 @@ export async function generateVideo(
        FROM doc_shot WHERE biz_id = ? AND deleted_at IS NULL`,
     )
     .get(shotBizId) as DocShotBrief | undefined
-  if (!shot) throw new WorkbenchError('shotNotFound', `没有这个镜头：${shotBizId}`)
+  if (!shot) {
+    throw new WorkbenchError('shotNotFound', mainI18n.t('mainWorkbenchCore.common.shotNotFound', { shot: shotBizId }))
+  }
 
   // 硬约束 1（E-05）：时长待补的镜头不得出视频（否则时长/排轴没有依据）
   assertShotDurationReady(
     shot.duration,
-    `镜头 ${String(shot.biz_id)}（第 ${Number(shot.shot_number)} 镜）`,
-    '生成视频',
+    mainI18n.t('mainWorkbenchCore.common.shotDurationLabel', {
+      shot: String(shot.biz_id),
+      number: Number(shot.shot_number),
+    }),
+    mainI18n.t('mainWorkbenchCore.common.generateVideoAction'),
   )
 
   const input = readInputVersion(db, shotBizId, inputVersionBizId)
@@ -269,6 +316,8 @@ export function listVideos(
   const exists = db
     .prepare(`SELECT 1 AS hit FROM doc_shot WHERE biz_id = ? AND deleted_at IS NULL`)
     .get(shotBizId) as { hit?: number } | undefined
-  if (exists?.hit !== 1) throw new WorkbenchError('shotNotFound', `没有这个镜头：${shotBizId}`)
+  if (exists?.hit !== 1) {
+    throw new WorkbenchError('shotNotFound', mainI18n.t('mainWorkbenchCore.common.shotNotFound', { shot: shotBizId }))
+  }
   return listShotVideos(db, shotBizId, root)
 }

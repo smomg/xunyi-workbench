@@ -20,6 +20,7 @@ import {
   type AlignedLine,
   type ForcedAligner,
 } from './types.ts'
+import mainI18n from '../../i18n.ts'
 
 /** 语言代码可用环境变量覆盖；aeneas 默认用 zho（中文） */
 function languageOf(req: AlignRequest): string {
@@ -43,11 +44,11 @@ interface AeneasJson {
 export function createAeneasAligner(bin: string): ForcedAligner {
   return {
     name: 'aeneas',
-    label: 'aeneas（强制对齐）',
-    requires: '本机安装 aeneas，并把 aeneas 可执行文件加入 PATH',
+    get label() { return mainI18n.t('mainAdapters.alignment.aeneas.label') },
+    get requires() { return mainI18n.t('mainAdapters.alignment.aeneas.requires') },
     async align(req: AlignRequest): Promise<AlignResult> {
       if (req.lines.length === 0) {
-        throw new AlignError({ message: '没有台词行，无法对齐', code: 'alignFailed' })
+        throw new AlignError({ message: mainI18n.t('mainAdapters.alignment.noLines'), code: 'alignFailed' })
       }
       const dir = mkdtempSync(join(tmpdir(), 'dsw-align-aeneas-'))
       const textFile = join(dir, 'lines.txt')
@@ -65,14 +66,14 @@ export function createAeneasAligner(bin: string): ForcedAligner {
           parsed = JSON.parse(readFileSync(outFile, 'utf8')) as AeneasJson
         } catch (e) {
           throw new AlignError({
-            message: `aeneas 没有产出可解析的对齐结果：${(e as Error).message}`,
+            message: mainI18n.t('mainAdapters.alignment.aeneas.unparseable', { message: (e as Error).message }),
             detail: (e as Error).message,
           })
         }
 
         const fragments = Array.isArray(parsed.fragments) ? parsed.fragments : []
         if (fragments.length === 0) {
-          throw new AlignError({ message: 'aeneas 返回的 fragments 为空 —— 音频里没找到可对齐的语音' })
+          throw new AlignError({ message: mainI18n.t('mainAdapters.alignment.aeneas.emptyFragments') })
         }
         const produced: AlignedLine[] = fragments.map((f) => ({
           startMs: Number(f.begin) * 1000,

@@ -30,6 +30,7 @@ import {
   type SubmitResult,
   type ValidationResult,
 } from './types.ts'
+import mainI18n from '../i18n.ts'
 
 export type MockBehavior =
   | 'success'
@@ -132,7 +133,12 @@ export class MockAdapter implements ProviderAdapter {
   private stats: MockStats = { submits: 0, queries: 0, fetches: 0, cancels: 0, maxConcurrent: 0 }
 
   setBehavior(behavior: MockBehavior): void {
-    if (!isBehavior(behavior)) throw new ProviderError({ message: `未知的 mock 行为：${behavior}`, errorCode: 'badBehavior' })
+    if (!isBehavior(behavior)) {
+      throw new ProviderError({
+        message: mainI18n.t('mainProviderState.mock.unknownBehavior', { behavior }),
+        errorCode: 'badBehavior',
+      })
+    }
     this.behavior = behavior
   }
 
@@ -181,7 +187,7 @@ export class MockAdapter implements ProviderAdapter {
   getProviderInfo(): ProviderInfo {
     return {
       providerId: MOCK_PROVIDER_ID,
-      name: 'Mock 服务商（仅测试）',
+      name: mainI18n.t('mainProviderState.mock.providerName'),
       protocol: 'mock',
       taskCapability: {
         asyncJob: true,
@@ -249,30 +255,69 @@ export class MockAdapter implements ProviderAdapter {
   /** 能力不足 → 明确 unsupported（9.3：不支持的参数必须提示，禁止悄悄丢弃） */
   validateRequest(req: JobRequest): ValidationResult {
     if (req.providerId !== MOCK_PROVIDER_ID) {
-      return { ok: false, code: 'unsupported', message: `MockAdapter 只接 provider=${MOCK_PROVIDER_ID}，收到 ${req.providerId}` }
+      return {
+        ok: false,
+        code: 'unsupported',
+        message: mainI18n.t('mainProviderState.mock.providerMismatch', {
+          expected: MOCK_PROVIDER_ID,
+          received: req.providerId,
+        }),
+      }
     }
     const cap = this.capabilityOf(req.modelId)
     if (!cap) {
-      return { ok: false, code: 'unsupported', message: `没有这个模型：${req.modelId}` }
+      return {
+        ok: false,
+        code: 'unsupported',
+        message: mainI18n.t('mainProviderState.mock.modelNotFound', { model: req.modelId }),
+      }
     }
     if (cap.kind !== req.kind) {
-      return { ok: false, code: 'unsupported', message: `模型 ${req.modelId} 是 ${cap.kind} 模型，接不了 ${req.kind} 任务` }
+      return {
+        ok: false,
+        code: 'unsupported',
+        message: mainI18n.t('mainProviderState.mock.kindMismatch', {
+          model: req.modelId,
+          kind: cap.kind,
+          taskKind: req.kind,
+        }),
+      }
     }
 
     const r = req.request
     const aspect = r.aspectRatio
     if (aspect !== undefined && aspect !== null && !cap.aspectRatios.includes(String(aspect))) {
-      return { ok: false, code: 'unsupported', message: `模型 ${req.modelId} 不支持比例 ${String(aspect)}（支持 ${cap.aspectRatios.join('/')}）` }
+      return {
+        ok: false,
+        code: 'unsupported',
+        message: mainI18n.t('mainProviderState.mock.aspectUnsupported', {
+          model: req.modelId,
+          ratio: String(aspect),
+          supported: cap.aspectRatios.join('/'),
+        }),
+      }
     }
 
     if (req.kind === 'image') {
       const size = r.size
       if (size !== undefined && size !== null && !cap.sizes.includes(String(size))) {
-        return { ok: false, code: 'unsupported', message: `模型 ${req.modelId} 不支持尺寸 ${String(size)}（支持 ${cap.sizes.join('/')}）` }
+        return {
+          ok: false,
+          code: 'unsupported',
+          message: mainI18n.t('mainProviderState.mock.sizeUnsupported', {
+            model: req.modelId,
+            size: String(size),
+            supported: cap.sizes.join('/'),
+          }),
+        }
       }
       const refs = r.referenceImages
       if (Array.isArray(refs) && refs.length > 1 && !cap.multiReference) {
-        return { ok: false, code: 'unsupported', message: `模型 ${req.modelId} 不支持多参考图` }
+        return {
+          ok: false,
+          code: 'unsupported',
+          message: mainI18n.t('mainProviderState.mock.multiReferenceUnsupported', { model: req.modelId }),
+        }
       }
       // 局部优化（inpaint）：能力不足就明确拒绝，不悄悄退化成整图重绘
       const wantsInpaint = r.inpaint === true
@@ -283,24 +328,39 @@ export class MockAdapter implements ProviderAdapter {
           return {
             ok: false,
             code: 'unsupported',
-            message: `模型 ${req.modelId} 不支持局部优化（inpaint）`,
+            message: mainI18n.t('mainProviderState.mock.inpaintUnsupported', { model: req.modelId }),
           }
         }
         if (typeof r.imageBase64 !== 'string' || !r.imageBase64.trim()) {
-          return { ok: false, code: 'missingImage', message: '局部优化需要原图（imageBase64）' }
+          return { ok: false, code: 'missingImage', message: mainI18n.t('mainProviders.openaiImage.inpaintNeedsImage') }
         }
         if (typeof r.maskPngBase64 !== 'string' || !r.maskPngBase64.trim()) {
-          return { ok: false, code: 'missingMask', message: '局部优化需要遮罩（maskPngBase64）' }
+          return { ok: false, code: 'missingMask', message: mainI18n.t('mainProviders.openaiImage.inpaintNeedsMask') }
         }
       }
     } else {
       const duration = r.duration
       if (duration !== undefined && duration !== null && !cap.durationsSec.includes(Number(duration))) {
-        return { ok: false, code: 'unsupported', message: `模型 ${req.modelId} 不支持时长 ${String(duration)}s（支持 ${cap.durationsSec.join('/')}s）` }
+        return {
+          ok: false,
+          code: 'unsupported',
+          message: mainI18n.t('mainProviderState.mock.durationUnsupported', {
+            model: req.modelId,
+            duration: String(duration),
+            supported: cap.durationsSec.join('/'),
+          }),
+        }
       }
       const resolution = r.resolution
       if (resolution !== undefined && resolution !== null && !cap.resolutions.includes(String(resolution))) {
-        return { ok: false, code: 'unsupported', message: `模型 ${req.modelId} 不支持分辨率 ${String(resolution)}` }
+        return {
+          ok: false,
+          code: 'unsupported',
+          message: mainI18n.t('mainProviderState.mock.resolutionUnsupported', {
+            model: req.modelId,
+            resolution: String(resolution),
+          }),
+        }
       }
     }
 
@@ -324,12 +384,12 @@ export class MockAdapter implements ProviderAdapter {
         return {
           accepted: 'unknown',
           providerJobId: null,
-          note: '提交超时，无法确认服务商是否接受',
+          note: mainI18n.t('mainProviderState.mock.submitTimeoutNote'),
         }
       }
       if (behavior === 'rate_limited') {
         throw new ProviderError({
-          message: '服务商限流，提交未接受',
+          message: mainI18n.t('mainProviderState.mock.rateLimited'),
           errorCode: 'rate_limited',
           errorType: 'rate_limited',
           retryable: true,
@@ -342,7 +402,11 @@ export class MockAdapter implements ProviderAdapter {
       // 局部优化用一个独立的远端 ID 前缀，fetchResult 才能不看进程内状态就返回 b64 图
       const kindToken = req.request.inpaint === true ? 'edit' : req.kind
       const providerJobId = `mock-${kindToken}-${behavior}-${this.seq}`
-      return { accepted: 'accepted', providerJobId, note: `已受理（${behavior}）` }
+      return {
+        accepted: 'accepted',
+        providerJobId,
+        note: mainI18n.t('mainProviderState.mock.acceptedNote', { behavior }),
+      }
     } finally {
       this.end()
     }
@@ -360,7 +424,7 @@ export class MockAdapter implements ProviderAdapter {
       if (id.behavior === 'generation_failed') {
         state = 'failed'
         error = new ProviderError({
-          message: '云端生成失败（mock）',
+          message: mainI18n.t('mainProviderState.mock.generationFailed'),
           errorCode: 'generation_failed',
           errorType: 'generation_failed',
           retryable: true,
@@ -376,7 +440,7 @@ export class MockAdapter implements ProviderAdapter {
           this.flakyFailuresLeft -= 1
           state = 'failed'
           error = new ProviderError({
-            message: '云端生成失败（mock 5xx，可重试）',
+            message: mainI18n.t('mainProviderState.mock.generationFailedRetryable'),
             errorCode: 'provider_error',
             errorType: 'provider_error',
             retryable: true,
@@ -388,7 +452,7 @@ export class MockAdapter implements ProviderAdapter {
         // 不可重试：内容被拒绝
         state = 'failed'
         error = new ProviderError({
-          message: '云端生成失败：内容被拒绝',
+          message: mainI18n.t('mainProviderState.mock.generationContentRejected'),
           errorCode: 'content_rejected',
           errorType: 'content_rejected',
           retryable: false,
@@ -418,7 +482,10 @@ export class MockAdapter implements ProviderAdapter {
     try {
       this.stats.cancels += 1
       await sleep(this.latencyMs)
-      return { cancelled: true, note: `已取消 ${providerJobId}（mock）` }
+      return {
+        cancelled: true,
+        note: mainI18n.t('mainProviderState.mock.cancelledNote', { providerJobId }),
+      }
     } finally {
       this.end()
     }
@@ -477,6 +544,6 @@ export class MockAdapter implements ProviderAdapter {
   }
 
   async testConnection(): Promise<ConnectionResult> {
-    return { ok: true, message: 'mock 永远在线', latencyMs: 0 }
+    return { ok: true, message: mainI18n.t('mainProviderState.mock.testConnectionOk'), latencyMs: 0 }
   }
 }

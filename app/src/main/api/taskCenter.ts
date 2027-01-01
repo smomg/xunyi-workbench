@@ -40,11 +40,12 @@ import {
 } from '../workbench/task-center.ts'
 import { FILES } from '../project/layout.ts'
 import { sessionDb, withSession } from './session.ts'
+import mainI18n from '../i18n.ts'
 
 /** 写动作前先确认是真工程：别让 openDb 在随便一个目录里造出空库 */
 function assertProject(root: string): void {
   if (!root || !existsSync(join(root, FILES.db))) {
-    throw new TaskCenterError('projectUnavailable', '所属项目当前不可访问。')
+    throw new TaskCenterError('projectUnavailable', mainI18n.t('mainApi.taskCenter.projectUnavailable'))
   }
 }
 

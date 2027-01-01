@@ -7,7 +7,7 @@
 
 import type { DatabaseSync } from 'node:sqlite'
 import type { DocCategory, DocDetailField, DocDetailResult } from '@shared/ipc-contract'
-import { CONTAINS_PERSON_LABEL, SUBJECT_TYPE_LABEL } from '../../shared/doc-fields.ts'
+import mainI18n from '../i18n.ts'
 import {
   CATEGORY_LABEL,
   FIELD_LABELS,
@@ -15,9 +15,16 @@ import {
   OWNER_TYPE_LABEL,
   PROMPT_TYPE_LABEL,
   RELATION_KIND_LABEL,
+  containsPersonLabel,
+  docTypeLabel,
+  fieldLabel,
   formatLabel,
+  importModeLabel,
+  listSeparator,
   objectTypeLabel,
   renderValue,
+  subjectTypeLabel,
+  summaryLabel,
 } from './labels.ts'
 import {
   categoryOfObjectType,
@@ -31,21 +38,6 @@ import { docUiMeta } from './center.ts'
 import type { DocUiCategory } from '@shared/ipc-contract'
 
 const UI_CATEGORIES = new Set<string>(['script', 'character', 'scene', 'prop', 'shot', 'prompt'])
-
-const DETAIL_TYPE: Record<DocCategory, string> = {
-  project: '项目',
-  episode: '分集',
-  script: '剧本',
-  scene_occurrence: '场次',
-  character: '角色',
-  scene: '场景',
-  prop: '道具',
-  shot: '镜头',
-  prompt: '提示词',
-  relationship: '关系',
-  issue: '待确认',
-  import: '导入记录',
-}
 
 const TABLE: Record<DocCategory, string> = {
   project: 'doc_project_info',
@@ -102,15 +94,15 @@ function enumValue(category: DocCategory, key: string, row: Record<string, unkno
   if (key === 'file_format') return formatLabel(String(row.file_format ?? ''))
   if (key === 'contains_person') {
     const v = String(row.contains_person ?? '')
-    return CONTAINS_PERSON_LABEL[v] ?? v
+    return containsPersonLabel(v)
   }
   if (key === 'subject_type') {
     const v = String(row.subject_type ?? '')
-    return SUBJECT_TYPE_LABEL[v] ?? v
+    return subjectTypeLabel(v)
   }
   if (key === 'import_mode') {
     const v = String(row.import_mode ?? '')
-    return v === 'full' ? '完整导入' : v === 'incremental' ? '增量导入' : v
+    return importModeLabel(v)
   }
   if (key === 'status' && category === 'import') {
     return IMPORT_STATUS_LABEL[String(row.status ?? '')] ?? String(row.status ?? '')
@@ -124,17 +116,9 @@ function summaryValue(raw: unknown): string {
   try {
     const o = JSON.parse(s) as Record<string, unknown>
     const parts: string[] = []
-    for (const [key, label] of [
-      ['total', '共'],
-      ['create', '新增'],
-      ['update', '更新'],
-      ['skip', '跳过'],
-      ['conflict', '冲突'],
-      ['clear', '清空'],
-      ['error', '错误'],
-    ] as const) {
+    for (const key of ['total', 'create', 'update', 'skip', 'conflict', 'clear', 'error'] as const) {
       const n = Number(o[key])
-      if (Number.isFinite(n)) parts.push(`${label} ${n}`)
+      if (Number.isFinite(n)) parts.push(`${summaryLabel(key)} ${n}`)
     }
     return parts.join(' · ')
   } catch {
@@ -145,7 +129,7 @@ function summaryValue(raw: unknown): string {
 function refValue(maps: NameMaps, category: DocCategory, bizId: string): string {
   const name = nameIn(maps, category, bizId)
   if (!name || name === bizId) return bizId
-  return `${name}（${bizId}）`
+  return mainI18n.language === 'en-US' ? `${name} (${bizId})` : `${name}（${bizId}）`
 }
 
 /** 库里以 JSON 数组文本存的列：编辑表单按「、」分隔的正文本回填 */
@@ -161,7 +145,7 @@ function rawValue(key: string, raw: unknown, ref: DocCategory | null): string {
   if (ref) return raw.trim()
   if (LIST_COLUMNS.has(key)) {
     const parsed = tryParseJsonArray(raw)
-    if (parsed) return parsed.join('、')
+    if (parsed) return parsed.join(listSeparator())
   }
   return raw
 }
@@ -187,12 +171,15 @@ function buildFields(
   const bizId = String(row.biz_id ?? '')
   fields.push({
     key: 'biz_id',
-    label: category === 'import' ? '导入包 ID' : '业务 ID',
+    label: category === 'import'
+      ? mainI18n.t('docLabels.importPackageId')
+      : mainI18n.t('docLabels.bizId'),
     value: bizId,
     raw: bizId,
   })
 
-  for (const [key, label] of FIELD_LABELS[category]) {
+  for (const [key] of FIELD_LABELS[category]) {
+    const label = fieldLabel(category, key)
     const raw = row[key]
     if (raw === null || raw === undefined || raw === '') continue
     let value = ''
@@ -257,17 +244,20 @@ export function docDetail(
       const value = rels.map((r) => {
         const otherId = r.source_biz_id === bizId ? r.target_biz_id : r.source_biz_id
         const other = nameIn(maps, 'character', otherId)
-        const kind = (r.relation_type ?? '').trim() || '关系'
-        return `${other}（${kind}）${r.description ? '：' + r.description : ''}`
+        const kind = (r.relation_type ?? '').trim() || mainI18n.t('docLabels.defaults.relationship')
+        const text = mainI18n.language === 'en-US'
+          ? `${other} (${kind})${r.description ? ': ' + r.description : ''}`
+          : `${other}（${kind}）${r.description ? '：' + r.description : ''}`
+        return text
       }).join('\n')
-      fields.push({ key: 'relationships', label: '人物关系', value, raw: value })
+      fields.push({ key: 'relationships', label: mainI18n.t('docLabels.relationships'), value, raw: value })
     }
   }
   const extra = UI_CATEGORIES.has(opts.category)
     ? docUiMeta(db, opts.category as Exclude<DocUiCategory, 'all'>, bizId)
     : null
   return {
-    type: DETAIL_TYPE[opts.category] ?? opts.category,
+    type: docTypeLabel(opts.category),
     fields,
     updatedAt: docUpdatedAt(opts.category, row),
     ...(extra

@@ -39,6 +39,7 @@ import { abs } from '../project/layout.ts'
 import { sha256Buffer } from '../project/hash.ts'
 import { WorkbenchError } from './shots.ts'
 import { listImageModels } from './asset-gen.ts'
+import mainI18n from '../i18n.ts'
 
 /** 测试专用服务商不进界面模型清单（仍可由显式 providerId 提交，供自检） */
 const HIDDEN_PROVIDERS = new Set(['mock'])
@@ -51,20 +52,27 @@ const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/
 /** 去掉 data URL 前缀；只认 png / 无 mime。其它 mime 明确拒绝（不是 PNG 就别装） */
 function decodeMaskBase64(raw: string): string {
   const value = String(raw ?? '').trim()
-  if (!value) throw new WorkbenchError('badMask', '遮罩不能为空（mask 必须是合法 PNG）')
+  if (!value) {
+    throw new WorkbenchError('badMask', mainI18n.t('mainWorkbenchOps.imageEdit.maskEmpty'))
+  }
   let b64 = value
   const m = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(value)
   if (m) {
     const mime = m[1].toLowerCase()
     if (mime && mime !== 'image/png') {
-      throw new WorkbenchError('badMask', `遮罩必须是 PNG（收到 ${mime}）`)
+      throw new WorkbenchError(
+        'badMask',
+        mainI18n.t('mainWorkbenchOps.imageEdit.maskMustBePng', { mime }),
+      )
     }
     b64 = m[3]
   }
   b64 = b64.replace(/\s+/g, '')
-  if (!b64) throw new WorkbenchError('badMask', '遮罩内容为空')
+  if (!b64) {
+    throw new WorkbenchError('badMask', mainI18n.t('mainWorkbenchOps.imageEdit.maskContentEmpty'))
+  }
   if (b64.length % 4 !== 0 || !BASE64_RE.test(b64)) {
-    throw new WorkbenchError('badMask', '遮罩不是合法的 base64')
+    throw new WorkbenchError('badMask', mainI18n.t('mainWorkbenchOps.imageEdit.maskBadBase64'))
   }
   return b64
 }
@@ -77,17 +85,22 @@ interface PngInfo {
 
 /** 校验 PNG：签名 + IHDR 宽高。返回信息给快照记遮罩尺寸 */
 function parsePng(buf: Buffer): PngInfo {
-  if (buf.length < 33) throw new WorkbenchError('badMask', '遮罩不是合法的 PNG（文件太短）')
+  if (buf.length < 33) {
+    throw new WorkbenchError('badMask', mainI18n.t('mainWorkbenchOps.imageEdit.maskTooShort'))
+  }
   if (!buf.subarray(0, 8).equals(PNG_SIGNATURE)) {
-    throw new WorkbenchError('badMask', '遮罩不是合法的 PNG（签名不对）')
+    throw new WorkbenchError('badMask', mainI18n.t('mainWorkbenchOps.imageEdit.maskBadSignature'))
   }
   if (buf.readUInt32BE(8) !== 13 || buf.toString('ascii', 12, 16) !== 'IHDR') {
-    throw new WorkbenchError('badMask', '遮罩不是合法的 PNG（缺少 IHDR）')
+    throw new WorkbenchError('badMask', mainI18n.t('mainWorkbenchOps.imageEdit.maskNoIhdr'))
   }
   const width = buf.readUInt32BE(16)
   const height = buf.readUInt32BE(20)
   if (!width || !height || width > 20_000 || height > 20_000) {
-    throw new WorkbenchError('badMask', `遮罩尺寸不合法：${width}x${height}`)
+    throw new WorkbenchError(
+      'badMask',
+      mainI18n.t('mainWorkbenchOps.imageEdit.maskBadSize', { width, height }),
+    )
   }
   return { width, height, byteLength: buf.length }
 }
@@ -107,10 +120,13 @@ function normalizeRegion(raw: unknown): ImageEditRegion {
   const w = Number(o.w)
   const h = Number(o.h)
   if (![x, y, w, h].every((n) => Number.isFinite(n) && Number.isInteger(n))) {
-    throw new WorkbenchError('badRegion', '修改区域必须是整数像素坐标（x / y / w / h）')
+    throw new WorkbenchError('badRegion', mainI18n.t('mainWorkbenchOps.imageEdit.regionMustBeInts'))
   }
   if (x < 0 || y < 0 || w <= 0 || h <= 0) {
-    throw new WorkbenchError('badRegion', `修改区域不合法：x=${x} y=${y} w=${w} h=${h}`)
+    throw new WorkbenchError(
+      'badRegion',
+      mainI18n.t('mainWorkbenchOps.imageEdit.regionInvalid', { x, y, w, h }),
+    )
   }
   return { x, y, w, h }
 }
@@ -145,28 +161,58 @@ function loadBaseVersion(db: DatabaseSync, root: string, versionBizId: string): 
        WHERE v.biz_id = ?`,
     )
     .get(versionBizId) as BaseVersionRow | undefined
-  if (!row) throw new WorkbenchError('baseVersionNotFound', `基础版本不存在：${versionBizId}`)
+  if (!row) {
+    throw new WorkbenchError(
+      'baseVersionNotFound',
+      mainI18n.t('mainWorkbenchOps.imageEdit.baseVersionNotFound', { versionBizId }),
+    )
+  }
   if (row.media_kind !== 'image' || !String(row.mime).startsWith('image/')) {
-    throw new WorkbenchError('baseNotImage', `基础版本不是图片（${row.mime}）：${versionBizId}`)
+    throw new WorkbenchError(
+      'baseNotImage',
+      mainI18n.t('mainWorkbenchOps.imageEdit.baseNotImage', { mime: row.mime, versionBizId }),
+    )
   }
   if (row.lifecycle !== 'active') {
-    throw new WorkbenchError('baseFileDeleted', `基础版本文件已删除（lifecycle=${row.lifecycle}）：${versionBizId}`)
+    throw new WorkbenchError(
+      'baseFileDeleted',
+      mainI18n.t('mainWorkbenchOps.imageEdit.baseFileDeleted', {
+        lifecycle: row.lifecycle,
+        versionBizId,
+      }),
+    )
   }
   const absPath = abs(root, row.rel_path)
   if (!existsSync(absPath)) {
-    throw new WorkbenchError('baseFileMissing', `基础版本文件在磁盘上找不到：${row.rel_path}`)
+    throw new WorkbenchError(
+      'baseFileMissing',
+      mainI18n.t('mainWorkbenchOps.imageEdit.baseFileMissing', { relPath: row.rel_path }),
+    )
   }
   const size = statSync(absPath).size
-  if (size <= 0) throw new WorkbenchError('baseFileInvalid', `基础版本文件是空的：${row.rel_path}`)
+  if (size <= 0) {
+    throw new WorkbenchError(
+      'baseFileInvalid',
+      mainI18n.t('mainWorkbenchOps.imageEdit.baseFileEmpty', { relPath: row.rel_path }),
+    )
+  }
   let bytes: Buffer
   try {
     bytes = readFileSync(absPath)
   } catch (e) {
-    throw new WorkbenchError('baseFileUnreadable', `基础版本文件读不到：${(e as Error)?.message ?? String(e)}`)
+    throw new WorkbenchError(
+      'baseFileUnreadable',
+      mainI18n.t('mainWorkbenchOps.imageEdit.baseFileUnreadable', {
+        error: (e as Error)?.message ?? String(e),
+      }),
+    )
   }
   const sha256 = sha256Buffer(bytes)
   if (sha256 !== row.sha256) {
-    throw new WorkbenchError('baseFileInvalid', `基础版本文件内容与登记哈希不一致：${row.rel_path}`)
+    throw new WorkbenchError(
+      'baseFileInvalid',
+      mainI18n.t('mainWorkbenchOps.imageEdit.baseFileHashMismatch', { relPath: row.rel_path }),
+    )
   }
   return { row, bytes, sha256 }
 }
@@ -201,7 +247,7 @@ function resolveInpaintTarget(req: { providerId?: string; modelId?: string }): I
       if (wantedProvider) {
         throw new WorkbenchError(
           'provider_not_found',
-          `没有可用的图片服务商 ${providerId} —— 先在「模型与 API 设置」里配置`,
+          mainI18n.t('mainWorkbenchOps.imageEdit.providerUnavailable', { providerId }),
         )
       }
       continue
@@ -212,7 +258,10 @@ function resolveInpaintTarget(req: { providerId?: string; modelId?: string }): I
       if (wantedProvider) {
         throw new WorkbenchError(
           'modelUnavailable',
-          `服务商 ${providerId} 没有可用的图片模型 ${wantedModel || ''}`.trim(),
+          mainI18n.t('mainWorkbenchOps.imageEdit.providerNoImageModel', {
+            providerId,
+            modelId: wantedModel || '',
+          }).trim(),
         )
       }
       continue
@@ -220,7 +269,7 @@ function resolveInpaintTarget(req: { providerId?: string; modelId?: string }): I
     if (cap.inpaint !== true) {
       throw new WorkbenchError(
         'modelNoInpaint',
-        `模型 ${cap.modelId} 不支持局部优化（inpaint）—— 不能提交局部编辑`,
+        mainI18n.t('mainWorkbenchOps.imageEdit.modelNoInpaint', { modelId: cap.modelId }),
       )
     }
     return { providerId, modelId: cap.modelId, capability: cap }
@@ -229,8 +278,8 @@ function resolveInpaintTarget(req: { providerId?: string; modelId?: string }): I
   throw new WorkbenchError(
     'noInpaintModel',
     wantedProvider
-      ? `服务商 ${wantedProvider} 当前没有支持局部优化（inpaint）的图片模型`
-      : '尚未配置支持局部优化（inpaint）的图片模型 —— 先去「模型与 API 设置」配置并声明 supportsInpaint',
+      ? mainI18n.t('mainWorkbenchOps.imageEdit.providerNoInpaintModel', { providerId: wantedProvider })
+      : mainI18n.t('mainWorkbenchOps.imageEdit.noInpaintModelConfigured'),
   )
 }
 
@@ -244,7 +293,10 @@ function assertApiConfigured(providerId: string): void {
     config = null
   }
   if (!config) {
-    throw new WorkbenchError('apiNotConfigured', `服务商 ${providerId} 还没有配置地址与模型 —— 先去设置`)
+    throw new WorkbenchError(
+      'apiNotConfigured',
+      mainI18n.t('mainWorkbenchOps.imageEdit.apiNotConfigured', { providerId }),
+    )
   }
   let hasKey = false
   try {
@@ -255,7 +307,7 @@ function assertApiConfigured(providerId: string): void {
   if (!hasKey) {
     throw new WorkbenchError(
       'apiKeyMissing',
-      `服务商 ${providerId} 还没有可用的 API Key —— 先去「模型与 API 设置」填写`,
+      mainI18n.t('mainWorkbenchOps.imageEdit.apiKeyMissing', { providerId }),
     )
   }
 }
@@ -279,20 +331,35 @@ export async function createImageEdit(
   root: string,
   input: ImageEditCreateInput,
 ): Promise<WorkbenchGenerateResult> {
-  if (!String(root ?? '').trim()) throw new WorkbenchError('badRoot', '工程路径不能为空')
+  if (!String(root ?? '').trim()) {
+    throw new WorkbenchError('badRoot', mainI18n.t('mainWorkbenchOps.shared.badRoot'))
+  }
 
   const baseVersionBizId = String(input.baseVersionBizId ?? '').trim()
-  if (!baseVersionBizId) throw new WorkbenchError('badBaseVersion', 'baseVersionBizId 不能为空')
+  if (!baseVersionBizId) {
+    throw new WorkbenchError(
+      'badBaseVersion',
+      mainI18n.t('mainWorkbenchOps.imageEdit.baseVersionIdRequired'),
+    )
+  }
 
   const requirement = String(input.requirement ?? '').trim()
-  if (!requirement) throw new WorkbenchError('emptyRequirement', '修改要求不能为空')
+  if (!requirement) {
+    throw new WorkbenchError(
+      'emptyRequirement',
+      mainI18n.t('mainWorkbenchOps.imageEdit.requirementRequired'),
+    )
+  }
 
   const region = normalizeRegion(input.region)
   const mask = decodeMaskPng(input.maskPngBase64)
 
   const { row: base, bytes, sha256 } = loadBaseVersion(db, root, baseVersionBizId)
   if (!ASSET_TYPES.includes(base.asset_type as AssetType)) {
-    throw new WorkbenchError('badAssetType', `未知的资产类型：${base.asset_type}`)
+    throw new WorkbenchError(
+      'badAssetType',
+      mainI18n.t('mainWorkbenchOps.imageEdit.unknownAssetType', { assetType: base.asset_type }),
+    )
   }
   const assetType = base.asset_type as AssetType
 
@@ -303,7 +370,11 @@ export async function createImageEdit(
   if (size && !target.capability.sizes.includes(size)) {
     throw new WorkbenchError(
       'badSize',
-      `模型 ${target.modelId} 不支持尺寸 ${size}（支持 ${target.capability.sizes.join('/') || '无'}）`,
+      mainI18n.t('mainWorkbenchOps.imageEdit.badSize', {
+        modelId: target.modelId,
+        size,
+        supported: target.capability.sizes.join('/') || mainI18n.t('mainWorkbenchOps.shared.none'),
+      }),
     )
   }
 
@@ -399,9 +470,14 @@ export function listImageEdits(
   req: { assetType: AssetType; assetBizId: string },
 ): ImageEditHistoryRow[] {
   const assetBizId = String(req.assetBizId ?? '').trim()
-  if (!assetBizId) throw new WorkbenchError('badAsset', 'assetBizId 不能为空')
+  if (!assetBizId) {
+    throw new WorkbenchError('badAsset', mainI18n.t('mainWorkbenchOps.shared.assetBizIdRequired'))
+  }
   if (!ASSET_TYPES.includes(req.assetType)) {
-    throw new WorkbenchError('badAssetType', `未知的资产类型：${req.assetType}`)
+    throw new WorkbenchError(
+      'badAssetType',
+      mainI18n.t('mainWorkbenchOps.imageEdit.unknownAssetType', { assetType: req.assetType }),
+    )
   }
 
   const jobs = db

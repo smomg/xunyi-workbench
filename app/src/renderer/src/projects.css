@@ -758,13 +758,14 @@
 }
 
 .np-header {
-  flex: 0 0 76px;
-  height: 76px;
+  flex: 0 0 auto;
+  min-height: 76px;
+  height: auto;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 32px 0;
+  padding: 16px 32px 8px;
 }
 
 .np-title {
@@ -936,7 +937,7 @@
 /* ---------- 紧凑窗口 ---------- */
 
 @media (max-height: 559px) {
-  .np-header { flex-basis: 68px; height: 68px; padding-top: 12px; }
+  .np-header { min-height: 68px; height: auto; padding-top: 12px; padding-bottom: 6px; }
   .np-form { gap: 14px; }
   .np-footer { flex-basis: 64px; height: 64px; }
 }

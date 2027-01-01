@@ -18,10 +18,11 @@ import type {
 import { withSession } from './session.ts'
 import { docDetail, listCenter, listDocs, relatedPrompts } from '../doc-query/index.ts'
 import { listVersions } from '../doc-version/index.ts'
+import mainI18n from '../i18n.ts'
 
 /** 版本来查看只支持真实资料分类 */
 function versionCategory(category: DocCategory): Exclude<DocCategory, 'import'> {
-  if (category === 'import') throw new Error('导入记录没有资料版本')
+  if (category === 'import') throw new Error(mainI18n.t('mainApi.docQuery.importHasNoVersions'))
   return category
 }
 
@@ -49,7 +50,7 @@ export const docQueryApi = {
   }): Promise<DocVersionRow[]> {
     const category = versionCategory(req.category)
     const bizId = (req.bizId ?? '').trim()
-    if (!bizId) throw new Error('缺少资料 ID')
+    if (!bizId) throw new Error(mainI18n.t('mainApi.docQuery.missingDocId'))
     return withSession(req.root, (db) => listVersions(db, { category, objectBizId: bizId }))
   },
 

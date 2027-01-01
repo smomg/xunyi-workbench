@@ -6,6 +6,7 @@
  */
 
 import type { CSSProperties, ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export interface CardProps {
@@ -38,6 +39,7 @@ export default function Card({
   style,
   ariaLabel,
 }: CardProps): React.JSX.Element {
+  const { t } = useTranslation()
   const clickable = typeof onClick === 'function'
   return (
     <section
@@ -72,7 +74,7 @@ export default function Card({
             {title !== undefined && <h3 className="ui-card-title">{title}</h3>}
             {subtitle !== undefined && <span className="ui-card-sub">{subtitle}</span>}
           </div>
-          {selected && <span className="ui-card-selected" aria-label="已选中">✓</span>}
+          {selected && <span className="ui-card-selected" aria-label={t('ui.card.selected')}>✓</span>}
           {extra !== undefined && <div className="ui-card-extra">{extra}</div>}
         </header>
       )}

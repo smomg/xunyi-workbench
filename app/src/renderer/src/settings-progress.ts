@@ -16,6 +16,21 @@ export const SETTINGS_PROGRESS_PHASE_LABEL: Record<SettingsProgressPhase, string
   failed: '未完成',
 }
 
+/**
+ * 进度阶段对应的 i18n key。
+ * 纯逻辑文件不直接依赖 i18n 初始化（测试会直接导入本模块）；界面用 t() 解析这些 key。
+ * 上面的中文常量保留给既有测试 / 兼容调用，界面不再直接使用。
+ */
+export const SETTINGS_PROGRESS_PHASE_LABEL_KEYS: Record<SettingsProgressPhase, string> = {
+  prepare: 'settings.progress.phase.prepare',
+  snapshot: 'settings.progress.phase.snapshot',
+  copy: 'settings.progress.phase.copy',
+  finalize: 'settings.progress.phase.finalize',
+  delete: 'settings.progress.phase.delete',
+  done: 'settings.progress.phase.done',
+  failed: 'settings.progress.phase.failed',
+}
+
 /** 进度百分比：总数未知 / 为 0 时返回 null（界面用不确定进度，不伪造百分比） */
 export function settingsProgressPercent(p: SettingsProgress): number | null {
   if (p.total === null || !Number.isFinite(p.total) || p.total <= 0) return null

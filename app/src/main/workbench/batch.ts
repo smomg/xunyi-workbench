@@ -25,6 +25,12 @@ import { newBatchGroupId } from './job-batch.ts'
 import { shotAssetRefs } from './images.ts'
 import { buildShotImageRequest, shotAssetSnapshot } from './shot-prepare.ts'
 import { withNoWatermark } from '../../shared/prompt-draft.ts'
+import mainI18n from '../i18n.ts'
+
+/** 自动提示词脚手架语言：跟随主进程当前界面语言，非英文一律回退简体中文。 */
+function promptLanguage(): 'zh-CN' | 'en-US' {
+  return mainI18n.language === 'en-US' ? 'en-US' : 'zh-CN'
+}
 
 interface BatchShotConfigInput {
   prompt?: string
@@ -179,6 +185,7 @@ function promptFor(
     String(shot.shot_description ?? '').trim()
     || String(shot.dialogue ?? '').trim()
     || '',
+    promptLanguage(),
   )
 }
 
@@ -199,7 +206,7 @@ function batchInputImageOf(
     )
     .all(String(shot.biz_id)) as unknown as AdoptedImageRow[]
   if (rows.length === 0) {
-    return { reason: '没有已采用图片（批量出视频要求每镜至少一张已采用图片）' }
+    return { reason: mainI18n.t('mainWorkbenchOps.batch.videoNoAdoptedImage') }
   }
   const currentId = String(shot.current_use_media_version_biz_id ?? '').trim()
   const current = currentId ? rows.find((r) => r.biz_id === currentId) : undefined
@@ -209,7 +216,7 @@ function batchInputImageOf(
   // 多张已采用但没有任何指针：不静默挑一张（UI-08 文档：多张时必须明确选择）
   if (rows.length === 1) return { image: rows[0]! }
   return {
-    reason: `有 ${rows.length} 张已采用图片但没有指定当前使用图片，请先在分镜工作台指定一张`,
+    reason: mainI18n.t('mainWorkbenchOps.batch.videoCurrentUseMissing', { count: rows.length }),
   }
 }
 
@@ -259,18 +266,23 @@ export function batchGenerateImages(db: DatabaseSync, req: BatchImageInput): Bat
     try {
       const shot = readShot(db, shotBizId)
       if (!shot) {
-        skipped.push({ shotBizId, reason: '没有这个镜头' })
+        skipped.push({ shotBizId, reason: mainI18n.t('mainWorkbenchOps.batch.shotMissing') })
         continue
       }
       const cfg = req.shotConfigs?.[shotBizId]
         const assetRefs = shotAssetRefs(db, shotBizId, cfg?.assetRefs)
       const basePrompt = promptFor(db, shot, cfg?.prompt ?? req.promptOverride, ['image'], ['shot_image'])
       const refNames = assetRefs.map((r) => r.name).filter(Boolean)
-      const prompt = refNames.length > 0 && !basePrompt.includes('参考资产：')
-        ? `${basePrompt}\n参考资产：${refNames.join('、')}`
+      const referenceAssetsPrefix = mainI18n.t('workbench.prompt.referenceAssetsPrefix')
+      const prompt = refNames.length > 0
+        && !basePrompt.includes(referenceAssetsPrefix)
+        && !basePrompt.includes('参考资产：')
+        ? `${basePrompt}\n${mainI18n.t('workbench.prompt.referenceAssetsLine', {
+          names: refNames.join(mainI18n.t('workbench.prompt.listSeparator')),
+        })}`
         : basePrompt
       if (!prompt) {
-        skipped.push({ shotBizId, reason: '没有可用提示词（提示词 / 描述 / 台词都为空）' })
+        skipped.push({ shotBizId, reason: mainI18n.t('mainWorkbenchOps.batch.promptMissing') })
         continue
       }
         // 每个镜头单独解析：没有显式比例时，按本镜最终提示词里的比例选画幅；
@@ -340,7 +352,7 @@ export function batchGenerateVideos(db: DatabaseSync, req: BatchVideoInput): Bat
     try {
       const shot = readShot(db, shotBizId)
       if (!shot) {
-        skipped.push({ shotBizId, reason: '没有这个镜头' })
+        skipped.push({ shotBizId, reason: mainI18n.t('mainWorkbenchOps.batch.shotMissing') })
         continue
       }
       const picked = batchInputImageOf(db, shot)
@@ -361,7 +373,7 @@ export function batchGenerateVideos(db: DatabaseSync, req: BatchVideoInput): Bat
       const assetRefs = shotAssetRefs(db, shotBizId, cfg?.assetRefs)
       const prompt = promptFor(db, shot, cfg?.prompt ?? req.promptOverride, ['video', 'image'], ['shot_video', 'shot_image'])
       if (!prompt) {
-        skipped.push({ shotBizId, reason: '没有可用提示词（提示词 / 描述 / 台词都为空）' })
+        skipped.push({ shotBizId, reason: mainI18n.t('mainWorkbenchOps.batch.promptMissing') })
         continue
       }
           // 未显式指定比例时，视频任务按最终提示词中的比例选画幅；模型不支持则回退默认比例。

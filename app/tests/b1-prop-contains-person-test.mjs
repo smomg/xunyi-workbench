@@ -55,6 +55,9 @@ function ok(cond, name, detail = '') {
 }
 const head = (t) => console.log(`\n${t}`)
 const read = (rel) => readFileSync(join(APP, rel), 'utf8')
+/** 产品中文文案已迁入语言包；源码只检查 i18n key，中文值单独核对。 */
+const zhCN = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
+const tr = (key) => key.split('.').reduce((obj, part) => (obj == null ? undefined : obj[part]), zhCN)
 const T = Date.now()
 
 /** 造旧库（只跑到 maxVersion） */
@@ -391,13 +394,18 @@ try {
   ok(gen.includes("containsPerson === 'unnamed'") && gen.includes("containsPerson === 'character'"),
     'AssetGenPage 识别 unnamed / character')
   ok(gen.includes('画面内人物为无名者'), 'AssetGenPage 旧 notes 标记兜底仍在')
-  ok(gen.includes('contains_person=character') && gen.includes('asset_reference') &&
-    gen.includes('autoReferenceRows.length === 0'),
+  ok(gen.includes("containsPerson === 'character'") &&
+    gen.includes('autoReferenceRows.length === 0') &&
+    gen.includes("t('assetGen.right.propMissingRefAria')") &&
+    gen.includes("t('assetGen.right.propMissingRefNote')") &&
+    String(tr('assetGen.right.propMissingRefNote')).includes('contains_person=character') &&
+    String(tr('assetGen.right.propMissingRefNote')).includes('asset_reference'),
   'AssetGenPage：character 但无 references 时显示缺失提示')
   ok(gen.includes('containsPerson === \'none\''), 'AssetGenPage：none 不当作有人物')
 
   const panel = read('src/renderer/src/AssetPanel.tsx')
-  ok(panel.includes("contains_person") && panel.includes("'画面人物'"),
+  ok(panel.includes("{ key: 'contains_person', labelKey: 'assets.profileFields.containsPerson' }")
+    && tr('assets.profileFields.containsPerson') === '画面人物',
     'AssetPanel 展示 contains_person 当前值（PROFILE_FIELDS）')
   ok(panel.includes('f.options && f.options.length > 0') && panel.includes('optionLabels'),
     'AssetPanel 编辑弹窗按 options 渲染选择入口（允许改）')

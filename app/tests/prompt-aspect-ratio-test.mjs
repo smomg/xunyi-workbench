@@ -29,6 +29,7 @@ import { resolveVideoTarget } from '../src/main/workbench/video.ts'
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const read = (rel) => readFileSync(join(APP, rel), 'utf8')
+const zh = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
 const STAMP = new Date().toISOString().replace(/[:.]/g, '-')
 const ROOT = join(APP, '.cache', `prompt-aspect-ratio-${STAMP}`)
 
@@ -277,7 +278,8 @@ const jobsApi = read('src/main/api/jobs.ts')
 ok(jobsApi.includes('aspectRatio: req.aspectRatio') && jobsApi.includes('batchGenerateImages'),
   '批量任务 API 透传显式比例')
 const shotModal = read('src/renderer/src/ShotGenModal.tsx')
-ok(shotModal.includes("useState('')") && shotModal.includes('自动（按提示词比例）')
+ok(shotModal.includes("useState('')") && shotModal.includes("t('shotGen.options.autoAspect')")
+  && zh.shotGen.options.autoAspect === '自动（按提示词比例）'
   && shotModal.includes('aspectRatio}'), '首帧生成弹窗：比例可自动/手选，尺寸默认留空')
 const assetModal = read('src/renderer/src/AssetGenModal.tsx')
 ok(assetModal.includes('inferAspectRatioFromText(prompt, currentModel.aspectRatios)'),
@@ -285,7 +287,8 @@ ok(assetModal.includes('inferAspectRatioFromText(prompt, currentModel.aspectRati
 const videoModal = read('src/renderer/src/VideoGenModal.tsx')
 ok(videoModal.includes('inferAspectRatioFromText(prompt, currentModel.aspectRatios)')
   && videoModal.includes('aspectTouched'), '视频弹窗：未手选时自动跟随提示词比例，手选后保持')
-ok(read('src/renderer/src/AssetPanel.tsx').includes('自动（按提示词比例，缺省按模型）'),
+ok(read('src/renderer/src/AssetPanel.tsx').includes("t('assets.batch.aspectAuto')")
+  && zh.assets.batch.aspectAuto === '自动（按提示词比例，缺省按模型）',
   '资产批量画面比例标注自动识别')
 const wb = read('src/renderer/src/WorkbenchPanel.tsx')
 ok(wb.includes("batch.kind === 'image' && batchParams.size.trim()")

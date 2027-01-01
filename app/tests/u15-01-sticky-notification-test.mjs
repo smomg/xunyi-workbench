@@ -35,6 +35,7 @@ const ok = (cond, name, detail) => {
 }
 const head = (t) => console.log('\n' + t)
 const read = (p) => readFileSync(p, 'utf8')
+const zh = JSON.parse(read(join(APP, 'src', 'shared', 'i18n', 'locales', 'zh-CN.json')))
 
 head('① 纯逻辑：写入 / 合并 / 关闭 / 持续')
 const {
@@ -97,24 +98,41 @@ ok(/ToastStack/.test(appState), 'ToastStack 由 AppStateProvider 渲染')
 ok(/dismissNotification/.test(appState), '提供手动关闭入口')
 
 const tasks = read(join(SRC, 'state', 'tasks.tsx'))
-ok(/notifySticky\(n\.message/.test(tasks), '任务失败/状态未知/下载失败走 notifySticky', '')
-ok(/notifyToast\(n\.message, n\.kind, \{[\s\S]{0,120}action[\s\S]{0,160}mergeKey/.test(tasks), '任务完成用普通通知（带 action / 合并键，不刷持续条）')
+ok(/if \(n\.kind === 'success'\)[\s\S]{0,300}notifyToast\(message, n\.kind,/.test(tasks)
+  && /\} else \{[\s\S]{0,200}notifySticky\(message, n\.kind,/.test(tasks),
+  '任务失败/状态未知/下载失败走 notifySticky', '')
+ok(/notifyToast\(message, n\.kind, \{[\s\S]{0,160}action[\s\S]{0,160}mergeKey/.test(tasks),
+  '任务完成用普通通知（带 action / 合并键，不刷持续条）')
 ok(/mergeKey: `task:/.test(tasks), '任务通知同类合并')
 ok(/if \(!document\.hasFocus\(\)\)/.test(tasks) && /system\.notify/.test(tasks),
   'Windows 通知只在窗口未聚焦时发（并存不重复）')
 
 const backup = read(join(SRC, 'StorageBackupSettings.tsx'))
 ok(/notifySticky\(/.test(backup), '备份/恢复/校验失败走 notifySticky')
-ok(/备份失败|备份校验失败/.test(backup) && /部分一致/.test(backup), '备份失败与「部分一致」都明确提示')
+ok(/settings\.storage\.notify\.backupFailed/.test(backup)
+  && /settings\.storage\.notify\.verificationFailed/.test(backup)
+  && /settings\.storage\.backupResult\.labelPartial/.test(backup)
+  && /备份失败/.test(zh.settings?.storage?.notify?.backupFailed ?? '')
+  && /备份校验失败/.test(zh.settings?.storage?.notify?.verificationFailed ?? '')
+  && /部分一致/.test(zh.settings?.storage?.backupResult?.labelPartial ?? ''),
+  '备份失败与「部分一致」都明确提示')
 ok(/notifySystem\(/.test(backup), '保留 Windows 系统通知（并存）')
 
 const exportPanel = read(join(SRC, 'ExportPanel.tsx'))
-ok(/notifySticky\(/.test(exportPanel) && /导出失败/.test(exportPanel), '交付导出失败走 notifySticky')
-ok(/导出部分失败/.test(exportPanel) || /仍有 \$\{rep\.failed\} 个文件失败/.test(exportPanel),
+ok(/notifySticky\(t\('exports\.notifications\.runFailed'/.test(exportPanel)
+  && /导出失败/.test(zh.exports?.notifications?.runFailed ?? ''),
+  '交付导出失败走 notifySticky')
+ok(/if \(r\.failed > 0\)\s*\{\s*notifySticky\(\s*t\('exports\.notifications\.partialFailed'/.test(exportPanel)
+  && /if \(rep\.failed > 0\)\s*\{\s*notifySticky\(\s*t\('exports\.notifications\.resumeStillFailed'/.test(exportPanel)
+  && /导出部分失败/.test(zh.exports?.notifications?.partialFailed ?? '')
+  && /仍有 \{\{failed\}\} 个文件失败/.test(zh.exports?.notifications?.resumeStillFailed ?? ''),
   '部分失败也产生持续通知')
 
 const mediaLib = read(join(SRC, 'MediaLibraryPage.tsx'))
-ok(/notifySticky\(/.test(mediaLib) && /素材导出失败/.test(mediaLib), '素材导出失败走 notifySticky')
+ok(/notifySticky\(t\('mediaLibrary\.notifications\.exportNotifyFailed'/.test(mediaLib)
+  && /notifySticky\(t\('mediaLibrary\.notifications\.batchExportNotify'/.test(mediaLib)
+  && /素材导出失败/.test(zh.mediaLibrary?.notifications?.exportNotifyFailed ?? ''),
+  '素材导出失败走 notifySticky')
 
 const shell = read(join(SRC, 'Shell.tsx'))
 ok(/notifySticky\(/.test(shell), '项目路径 / 数据库异常走 notifySticky')

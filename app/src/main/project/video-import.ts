@@ -40,6 +40,7 @@ import { abs } from './layout.ts'
 import { createMediaVersion } from './media-version.ts'
 import { transitionReview } from './media-review.ts'
 import { VIDEO_REVIEW_STATUSES } from '../../shared/status.ts'
+import mainI18n from '../i18n.ts'
 
 export class VideoImportError extends Error {
   readonly code: string
@@ -73,7 +74,12 @@ function readShot(db: DatabaseSync, shotBizId: string): ShotRow {
        WHERE biz_id = ? AND deleted_at IS NULL LIMIT 1`,
     )
     .get(shotBizId) as ShotRow | undefined
-  if (!row) throw new VideoImportError('shotNotFound', `没有这个镜头：${shotBizId}`)
+  if (!row) {
+    throw new VideoImportError(
+      'shotNotFound',
+      mainI18n.t('mainProjectMedia.videoImport.shotNotFound', { id: shotBizId }),
+    )
+  }
   return row
 }
 
@@ -81,7 +87,12 @@ function assertEpisode(db: DatabaseSync, episodeBizId: string): void {
   const row = db
     .prepare(`SELECT 1 AS hit FROM doc_episode WHERE biz_id = ? AND deleted_at IS NULL LIMIT 1`)
     .get(episodeBizId) as { hit?: number } | undefined
-  if (!row) throw new VideoImportError('episodeNotFound', `没有这个分集：${episodeBizId}`)
+  if (!row) {
+    throw new VideoImportError(
+      'episodeNotFound',
+      mainI18n.t('mainProjectMedia.videoImport.episodeNotFound', { id: episodeBizId }),
+    )
+  }
 }
 
 /**
@@ -179,24 +190,40 @@ export async function importVideos(
   root: string,
   input: ImportVideosInput,
 ): Promise<VideoImportResult> {
-  if (!String(root ?? '').trim()) throw new VideoImportError('badRoot', '工程路径不能为空')
+  if (!String(root ?? '').trim()) {
+    throw new VideoImportError('badRoot', mainI18n.t('mainProjectMedia.common.rootRequired'))
+  }
   const episodeBizId = String(input.episodeBizId ?? '').trim()
   const shotBizId = String(input.shotBizId ?? '').trim()
-  if (!episodeBizId) throw new VideoImportError('badEpisode', 'episodeBizId 不能为空')
-  if (!shotBizId) throw new VideoImportError('badShot', 'shotBizId 不能为空')
+  if (!episodeBizId) {
+    throw new VideoImportError(
+      'badEpisode',
+      mainI18n.t('mainProjectMedia.videoImport.episodeIdRequired'),
+    )
+  }
+  if (!shotBizId) {
+    throw new VideoImportError(
+      'badShot',
+      mainI18n.t('mainProjectMedia.videoImport.shotIdRequired'),
+    )
+  }
 
   assertEpisode(db, episodeBizId)
   const shot = readShot(db, shotBizId)
   if (String(shot.episode_biz_id) !== episodeBizId) {
     throw new VideoImportError(
       'shotNotInEpisode',
-      `镜头 ${shotBizId} 不属于分集 ${episodeBizId}（实际属于 ${String(shot.episode_biz_id)}）`,
+      mainI18n.t('mainProjectMedia.videoImport.shotNotInEpisode', {
+        shot: shotBizId,
+        episode: episodeBizId,
+        actual: String(shot.episode_biz_id),
+      }),
     )
   }
 
   const files = (input.files ?? []).map((f) => String(f ?? '').trim()).filter(Boolean)
   if (files.length === 0) {
-    throw new VideoImportError('noFiles', '没有选择任何视频文件')
+    throw new VideoImportError('noFiles', mainI18n.t('mainProjectMedia.videoImport.noFiles'))
   }
 
   const outcomes: (VideoImportFileOutcome | null)[] = new Array(files.length).fill(null)
@@ -212,7 +239,9 @@ export async function importVideos(
       outcomes[i] = {
         file: name,
         status: 'rejected',
-        reason: `不支持的视频格式 ${ext || '（无扩展名）'}，只收 .mp4 / .mov`,
+        reason: mainI18n.t('mainProjectMedia.videoImport.unsupportedFormat', {
+          ext: ext || mainI18n.t('mainProjectMedia.common.noExtension'),
+        }),
         versionBizId: null,
       }
       continue
@@ -221,7 +250,7 @@ export async function importVideos(
       outcomes[i] = {
         file: name,
         status: 'rejected',
-        reason: '文件不存在或读不到',
+        reason: mainI18n.t('mainProjectMedia.videoImport.fileNotFound'),
         versionBizId: null,
       }
       continue
@@ -230,7 +259,12 @@ export async function importVideos(
     try {
       const st = statSync(src)
       if (!st.isFile()) {
-        outcomes[i] = { file: name, status: 'rejected', reason: '不是文件', versionBizId: null }
+        outcomes[i] = {
+          file: name,
+          status: 'rejected',
+          reason: mainI18n.t('mainProjectMedia.videoImport.notFile'),
+          versionBizId: null,
+        }
         continue
       }
       size = st.size
@@ -238,13 +272,20 @@ export async function importVideos(
       outcomes[i] = {
         file: name,
         status: 'rejected',
-        reason: `读取失败：${(e as Error).message}`,
+        reason: mainI18n.t('mainProjectMedia.videoImport.readFailed', {
+          error: (e as Error).message,
+        }),
         versionBizId: null,
       }
       continue
     }
     if (size <= 0) {
-      outcomes[i] = { file: name, status: 'rejected', reason: '文件为空', versionBizId: null }
+      outcomes[i] = {
+        file: name,
+        status: 'rejected',
+        reason: mainI18n.t('mainProjectMedia.videoImport.emptyFile'),
+        versionBizId: null,
+      }
       continue
     }
 
@@ -255,7 +296,9 @@ export async function importVideos(
       outcomes[i] = {
         file: name,
         status: 'rejected',
-        reason: `读取失败：${(e as Error).message}`,
+        reason: mainI18n.t('mainProjectMedia.videoImport.readFailed', {
+          error: (e as Error).message,
+        }),
         versionBizId: null,
       }
       continue
@@ -266,7 +309,9 @@ export async function importVideos(
       outcomes[i] = {
         file: name,
         status: 'skipped',
-        reason: `与本批「${firstSame}」内容完全相同（sha256 相同）`,
+        reason: mainI18n.t('mainProjectMedia.videoImport.duplicateInBatch', {
+          name: firstSame,
+        }),
         versionBizId: null,
       }
       continue
@@ -277,7 +322,7 @@ export async function importVideos(
       outcomes[i] = {
         file: name,
         status: 'skipped',
-        reason: '当前镜头已有相同内容的视频（sha256 相同），不重复导入',
+        reason: mainI18n.t('mainProjectMedia.videoImport.duplicateForShot'),
         versionBizId: null,
       }
       continue
@@ -328,7 +373,10 @@ export async function importVideos(
         const now = Date.now()
         let created = { versionBizId: '', versionNo: 0 }
 
-        withTransaction(db, { actor: 'user', note: '导入外部视频' }, (tx) => {
+        withTransaction(db, {
+          actor: 'user',
+          note: mainI18n.t('mainProjectMedia.videoImport.importNote'),
+        }, (tx) => {
           if (copiedNow) {
             db.prepare(
               `INSERT INTO doc_media_file(
@@ -364,7 +412,7 @@ export async function importVideos(
           if (adoptDirectly) {
             transitionReview(db, versionBizId, 'adopt', {
               op: 'media-adopt',
-              note: '导入外部视频即采用（R-027：不自动设默认）',
+              note: mainI18n.t('mainProjectMedia.videoImport.adoptNote'),
             })
           }
 
@@ -390,7 +438,7 @@ export async function importVideos(
               review_status: adoptDirectly ? 'adopted' : 'pending_review',
               adopt_directly: adoptDirectly,
             },
-            note: `外部导入视频 ${p.fileName}（9.6）`,
+            note: mainI18n.t('mainProjectMedia.videoImport.recordNote', { file: p.fileName }),
           })
         })
 
@@ -406,7 +454,9 @@ export async function importVideos(
         outcomes[p.index] = {
           file: p.fileName,
           status: 'rejected',
-          reason: `导入失败：${(e as Error).message}`,
+          reason: mainI18n.t('mainProjectMedia.videoImport.importFailed', {
+            error: (e as Error).message,
+          }),
           versionBizId: null,
         }
       }
@@ -416,7 +466,10 @@ export async function importVideos(
   const files2 = outcomes.filter((o): o is VideoImportFileOutcome => o !== null)
   const rejected = files2
     .filter((o) => o.status === 'rejected')
-    .map((o) => ({ file: o.file, reason: o.reason ?? '未知原因' }))
+    .map((o) => ({
+      file: o.file,
+      reason: o.reason ?? mainI18n.t('mainProjectMedia.videoImport.unknownReason'),
+    }))
   return {
     imported: files2.filter((o) => o.status === 'imported').length,
     skipped: files2.filter((o) => o.status === 'skipped').length,

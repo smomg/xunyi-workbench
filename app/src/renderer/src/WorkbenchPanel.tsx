@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type {
     AssetSummary,
     AssetPendingResult,
@@ -26,15 +27,15 @@ import type {
   } from '@shared/ipc-contract'
   import {
     findShotPrompt,
+    localizedPromptEnum,
     resolveShotImagePromptDraft,
     withNoWatermark,
   } from '@shared/prompt-draft'
-  import { defaultViewKind, viewKindTagLabel } from '@shared/view-kind'
-  import { zhId } from '@shared/display-id'
+  import { defaultViewKind } from '@shared/view-kind'
+import { localizedId as zhId } from './display-id-text'
   import ShotGenModal from './ShotGenModal'
   import VideoGenModal from './VideoGenModal'
-  import { JOB_STATUS_LABEL, MEDIA_FILE_STATUS_LABEL } from '@shared/status'
-import { DURATION_MISSING_LABEL, isShotDurationMissing } from '@shared/shot-rules'
+  import { isShotDurationMissing } from '@shared/shot-rules'
 import { useProject } from './project-context'
 import { useUnsavedChanges } from './unsaved'
 import {
@@ -64,6 +65,7 @@ import {
   } from './asset-preview'
   import { AssetCompareDialog, AssetPreviewModal } from './AssetPanel'
   import './workbench-panel.css'
+  import i18n from './i18n'
 
 /**
  * UI-08 分镜工作台（V1.0，界面设计讨论9.txt）。
@@ -80,6 +82,105 @@ import {
 const SHOT_SIZES = ['远景', '大远景', '全景', '中全景', '中景', '中近景', '近景', '特写', '大特写', '空镜']
 const CAMERA_ANGLES = ['平视', '俯视', '仰视', '斜视']
 const CAMERA_MOVEMENTS = ['固定', '推进', '拉远', '横移', '跟拍', '摇镜', '环绕']
+
+const SHOT_SIZE_KEYS: Record<string, string> = {
+  远景: 'workbench.options.shotSizes.far',
+  大远景: 'workbench.options.shotSizes.extremeFar',
+  全景: 'workbench.options.shotSizes.full',
+  中全景: 'workbench.options.shotSizes.mediumFull',
+  中景: 'workbench.options.shotSizes.medium',
+  中近景: 'workbench.options.shotSizes.mediumClose',
+  近景: 'workbench.options.shotSizes.close',
+  特写: 'workbench.options.shotSizes.closeUp',
+  大特写: 'workbench.options.shotSizes.extremeCloseUp',
+  空镜: 'workbench.options.shotSizes.empty',
+}
+
+const CAMERA_ANGLE_KEYS: Record<string, string> = {
+  平视: 'workbench.options.cameraAngles.eye',
+  俯视: 'workbench.options.cameraAngles.high',
+  仰视: 'workbench.options.cameraAngles.low',
+  斜视: 'workbench.options.cameraAngles.dutch',
+}
+
+const CAMERA_MOVEMENT_KEYS: Record<string, string> = {
+  固定: 'workbench.options.cameraMovements.static',
+  推进: 'workbench.options.cameraMovements.pushIn',
+  拉远: 'workbench.options.cameraMovements.pullOut',
+  横移: 'workbench.options.cameraMovements.truck',
+  跟拍: 'workbench.options.cameraMovements.follow',
+  摇镜: 'workbench.options.cameraMovements.pan',
+  环绕: 'workbench.options.cameraMovements.orbit',
+}
+
+const IMAGE_STATUS_KEYS: Record<string, string> = {
+  未准备: 'workbench.imageStatus.notReady',
+  生成中: 'workbench.imageStatus.generating',
+  有候选: 'workbench.imageStatus.hasCandidates',
+  已采用: 'workbench.imageStatus.adopted',
+  生成失败: 'workbench.imageStatus.failed',
+}
+
+const VIDEO_STATUS_KEYS: Record<string, string> = {
+  未生成: 'workbench.videoStatus.notGenerated',
+  待提交: 'workbench.videoStatus.pending',
+  排队中: 'workbench.videoStatus.queued',
+  提交中: 'workbench.videoStatus.submitting',
+  生成中: 'workbench.videoStatus.generating',
+  已完成: 'workbench.videoStatus.done',
+  生成失败: 'workbench.videoStatus.failed',
+  状态未知: 'workbench.videoStatus.unknown',
+  已取消: 'workbench.videoStatus.cancelled',
+}
+
+const JOB_STATUS_KEYS: Record<string, string> = {
+  pending: 'workbench.jobStatus.pending',
+  submitting: 'workbench.jobStatus.submitting',
+  queued: 'workbench.jobStatus.queued',
+  generating: 'workbench.jobStatus.generating',
+  succeeded: 'workbench.jobStatus.succeeded',
+  failed: 'workbench.jobStatus.failed',
+  unknown: 'workbench.jobStatus.unknown',
+  cancelled: 'workbench.jobStatus.cancelled',
+}
+
+const FILE_STATUS_KEYS: Record<string, string> = {
+  ok: 'workbench.fileStatus.ok',
+  file_missing: 'workbench.fileStatus.fileMissing',
+  file_invalid: 'workbench.fileStatus.fileInvalid',
+}
+
+function optionText(value: string, keys: Record<string, string>): string {
+  const key = keys[value]
+  return key ? i18n.t(key) : value
+}
+
+function workbenchImageStatusText(status: string): string {
+  return optionText(status, IMAGE_STATUS_KEYS)
+}
+
+function workbenchVideoStatusText(status: string): string {
+  return optionText(status, VIDEO_STATUS_KEYS)
+}
+
+function workbenchJobStatusText(status: string): string {
+  return optionText(status, JOB_STATUS_KEYS)
+}
+
+function workbenchFileStatusText(status: string): string {
+  return optionText(status, FILE_STATUS_KEYS)
+}
+
+function workbenchReviewStatusText(status: string): string {
+  const key = `workbench.reviewStatus.${status}`
+  return i18n.exists(key) ? i18n.t(key) : status
+}
+
+function workbenchViewKindText(kind: string): string {
+  const key = kind ? `workbench.viewKinds.${kind}` : ''
+  if (key && i18n.exists(key)) return i18n.t(key)
+  return kind || i18n.t('workbench.viewKinds.unnamed')
+}
 
 /**
  * A-01 面板宽度规格：左与资产工作台共用 320（220–420），右 360（320–460），可折叠。
@@ -99,10 +200,10 @@ function defaultRightWidth(viewportW: number): number {
   return viewportW < 1440 ? 320 : 360
 }
 
-const IMAGE_TABS: { key: 'all' | 'candidate' | 'adopted'; label: string }[] = [
-  { key: 'all', label: '全部首帧' },
-  { key: 'candidate', label: '首帧候选' },
-  { key: 'adopted', label: '已采用首帧' },
+const IMAGE_TABS: { key: 'all' | 'candidate' | 'adopted'; labelKey: string }[] = [
+  { key: 'all', labelKey: 'workbench.imageTabs.all' },
+  { key: 'candidate', labelKey: 'workbench.imageTabs.candidate' },
+  { key: 'adopted', labelKey: 'workbench.imageTabs.adopted' },
 ]
 
 type ImageTab = 'all' | 'candidate' | 'adopted'
@@ -200,11 +301,13 @@ function readPersisted(root: string): Persisted | null {
 }
 
 function sceneLabelOf(scene: WorkbenchTreeScene): string {
-  return scene.sceneNumber === null ? '未编号场次' : `第${pad2(scene.sceneNumber)}场`
+  return scene.sceneNumber === null
+    ? i18n.t('workbench.labels.unnumberedScene')
+    : i18n.t('workbench.labels.sceneNumber', { number: pad2(scene.sceneNumber) })
 }
 
 function episodeLabelOf(episode: WorkbenchTreeEpisode): string {
-  return `第${pad2(episode.episodeNumber)}集`
+  return i18n.t('workbench.labels.episodeNumber', { number: pad2(episode.episodeNumber) })
 }
 
 function shotLabelOf(episode: WorkbenchTreeEpisode, shot: WorkbenchTreeShot): string {
@@ -251,7 +354,7 @@ function optionList(values: readonly string[], current: string | null): string[]
 }
 
 function typeLabel(t: AssetType): string {
-  return t === 'character' ? '角色' : t === 'scene' ? '场景' : t === 'prop' ? '道具' : '镜头'
+  return i18n.t(`workbench.assetType.${t}`)
 }
 
 /** 左侧镜头行的图片状态文字色调（UI-08 §16.2：颜色必须同时有文字，不单独用颜色表达） */
@@ -298,9 +401,9 @@ function videoStatusTone(status: string): string {
       || ''
     if (imported) return { text: imported, source: 'shot_image' }
     const description = String(d.shot.description ?? '').trim()
-    if (description) return { text: withNoWatermark(description), source: 'description' }
+    if (description) return { text: withNoWatermark(description, i18n.language), source: 'description' }
     const dialogue = String(d.shot.dialogue ?? '').trim()
-    if (dialogue) return { text: withNoWatermark(dialogue), source: 'dialogue' }
+    if (dialogue) return { text: withNoWatermark(dialogue, i18n.language), source: 'dialogue' }
     return { text: '', source: 'empty' }
   }
 
@@ -309,8 +412,11 @@ function videoStatusTone(status: string): string {
     const base = batchPromptBaseOf(d, manual).text
     if (!base) return ''
     const names = [...d.characters, ...d.scenes, ...d.props].map((r) => r.name).filter(Boolean)
-    return names.length > 0 && !base.includes('参考资产：')
-      ? `${base}\n参考资产：${names.join('、')}`
+    const prefix = i18n.t('workbench.prompt.referenceAssetsPrefix')
+    return names.length > 0 && !base.includes(prefix) && !base.includes('参考资产：')
+      ? `${base}\n${i18n.t('workbench.prompt.referenceAssetsLine', {
+        names: names.join(i18n.t('workbench.prompt.listSeparator')),
+      })}`
       : base
   }
 
@@ -331,6 +437,7 @@ export default function WorkbenchPanel({
   onOpenVideoGen?: (context: WorkbenchVideoContext) => void
 } = {}): React.JSX.Element {
   const { root } = useProject()
+  const { t } = useTranslation()
   const r = root.trim()
 
   const [tree, setTree] = useState<WorkbenchTree>({ episodes: [] })
@@ -567,7 +674,7 @@ export default function WorkbenchPanel({
     const impDialogDirty = imp !== null && impMode !== 'skip'
     const workbenchDirty = dirty || formDialogDirty || moveDialogDirty
       || batchDialogDirty || impDialogDirty
-  useUnsavedChanges('workbench', workbenchDirty, '分镜工作台（镜头编辑 / 弹窗草稿）')
+  useUnsavedChanges('workbench', workbenchDirty, t('workbench.unsaved'))
 
   // ---- 自动保存 / 切换镜头用的 ref（定时器里读最新值） ----
   const formRef = useRef<WorkbenchShotFields>({})
@@ -604,9 +711,9 @@ export default function WorkbenchPanel({
   const refreshTreeQuiet = useCallback(async (): Promise<WorkbenchTree | null> => {
     if (!r) return null
     try {
-      const t = await window.api.cmd('workbench.tree', { root: r })
-      setTree(t)
-      return t
+      const nextTree = await window.api.cmd('workbench.tree', { root: r })
+      setTree(nextTree)
+      return nextTree
     } catch {
       return null
     }
@@ -645,7 +752,7 @@ export default function WorkbenchPanel({
     if (!r || !id || !dirtyRef.current) return true
     clearSaveTimer()
     setSaveState('saving')
-    setSaveMsg('保存中…')
+    setSaveMsg(t('workbench.save.saving'))
     const seqAtStart = editSeq.current
     try {
       const res = await window.api.cmd('workbench.updateShot', {
@@ -659,7 +766,7 @@ export default function WorkbenchPanel({
       // 保存期间又输入了：这次响应只算旧内容落库，新内容继续待保存
       if (editSeq.current !== seqAtStart) {
         setSaveState('dirty')
-        setSaveMsg('待保存…')
+        setSaveMsg(t('workbench.save.pending'))
         scheduleSave()
         return false
       }
@@ -667,7 +774,7 @@ export default function WorkbenchPanel({
       setDirty(false)
       clearSavedTimer()
       setSaveState('saved')
-      setSaveMsg(`已保存 ${clock()}`)
+      setSaveMsg(t('workbench.save.saved', { time: clock() }))
       // §9.3：显示短暂的「已保存」，2s 后回到 idle；期间又编辑则保留 dirty
       savedTimer.current = window.setTimeout(() => {
         savedTimer.current = null
@@ -679,11 +786,11 @@ export default function WorkbenchPanel({
       return true
     } catch (e) {
       setSaveState('error')
-      setSaveMsg(`保存失败：${errText(e)}`)
-      setError(`保存失败：${errText(e)}`)
+      setSaveMsg(t('workbench.save.failed', { error: errText(e) }))
+      setError(t('workbench.save.failed', { error: errText(e) }))
       return false
     }
-  }, [clearSaveTimer, clearSavedTimer, r, refreshTreeQuiet, scheduleSave])
+  }, [clearSaveTimer, clearSavedTimer, r, refreshTreeQuiet, scheduleSave, t])
 
   saveNowRef.current = saveNow
 
@@ -701,9 +808,9 @@ export default function WorkbenchPanel({
     dirtyRef.current = true
     setDirty(true)
     setSaveState('dirty')
-    setSaveMsg('待保存…')
+    setSaveMsg(t('workbench.save.pending'))
     scheduleSave()
-  }, [clearSavedTimer, scheduleSave])
+  }, [clearSavedTimer, scheduleSave, t])
 
   // ---- 工程切换：读持久化 + 载入树 ----
   useEffect(() => {
@@ -774,20 +881,20 @@ export default function WorkbenchPanel({
     setLoading(true)
     void (async () => {
       try {
-        const t = await window.api.cmd('workbench.tree', { root: r })
+        const nextTree = await window.api.cmd('workbench.tree', { root: r })
           if (!alive) return
-          setTree(t)
+          setTree(nextTree)
             setFilterEpisodeId(WB08_ALL_SCOPE)
             setFilterSceneId(WB08_ALL_SCOPE)
             setFailedOnly(false)
-        const allEpisodes = t.episodes.map((e) => e.episodeBizId)
-        const allScenes = t.episodes.flatMap((e) =>
+        const allEpisodes = nextTree.episodes.map((e) => e.episodeBizId)
+        const allScenes = nextTree.episodes.flatMap((e) =>
           e.scenes.filter((s) => s.sceneOccurrenceBizId).map((s) => String(s.sceneOccurrenceBizId)))
         setExpandedEpisodes(new Set(saved?.expandedEpisodes?.length ? saved.expandedEpisodes : allEpisodes))
         setExpandedScenes(new Set(saved?.expandedScenes?.length ? saved.expandedScenes : allScenes))
-        const savedShot = saved?.selectedShotId ? locateShot(t, saved.selectedShotId) : null
+        const savedShot = saved?.selectedShotId ? locateShot(nextTree, saved.selectedShotId) : null
         const first = savedShot ?? (() => {
-          for (const ep of t.episodes) {
+          for (const ep of nextTree.episodes) {
             for (const sc of ep.scenes) {
               if (sc.shots[0]) return { episode: ep, scene: sc, shot: sc.shots[0] }
             }
@@ -801,8 +908,8 @@ export default function WorkbenchPanel({
           selectedRef.current = first.shot.shotBizId
           await loadDetail(first.shot.shotBizId)
         } else {
-          setEpisodeId(t.episodes[0]?.episodeBizId ?? '')
-          setSceneId(t.episodes[0]?.scenes[0]?.sceneOccurrenceBizId ?? '')
+          setEpisodeId(nextTree.episodes[0]?.episodeBizId ?? '')
+          setSceneId(nextTree.episodes[0]?.scenes[0]?.sceneOccurrenceBizId ?? '')
         }
         try {
           const list = await window.api.cmd('asset.list', { root: r })
@@ -905,8 +1012,8 @@ export default function WorkbenchPanel({
 
   // 搜索防抖 250ms
   useEffect(() => {
-    const t = window.setTimeout(() => setQuery(search.trim()), 250)
-    return () => window.clearTimeout(t)
+    const timer = window.setTimeout(() => setQuery(search.trim()), 250)
+    return () => window.clearTimeout(timer)
   }, [search])
 
     // 点外部关闭树菜单
@@ -1087,7 +1194,7 @@ export default function WorkbenchPanel({
   async function selectEpisode(nextEpisodeId: string): Promise<void> {
     const ok = await flushSave()
     if (!ok) {
-      setError('当前镜头还有未保存的修改，保存失败，已停在原镜头')
+      setError(t('workbench.save.blockedStay'))
       return
     }
       const ep = tree.episodes.find((e) => e.episodeBizId === nextEpisodeId) ?? null
@@ -1110,7 +1217,7 @@ export default function WorkbenchPanel({
   async function selectScene(nextSceneId: string): Promise<void> {
     const ok = await flushSave()
     if (!ok) {
-      setError('当前镜头还有未保存的修改，保存失败，已停在原镜头')
+      setError(t('workbench.save.blockedStay'))
       return
     }
       setSceneId(nextSceneId)
@@ -1132,63 +1239,63 @@ export default function WorkbenchPanel({
   function openEpisodeCreate(): void {
     setDialog({
       kind: 'episode-create',
-      title: '创建分集',
+      title: t('workbench.dialog.createEpisode.title'),
       width: 480,
       height: 280,
       fields: [
-        { label: '分集名称', value: '' },
-        { label: '分集编号（留空自动生成）', value: '', number: true },
+        { label: t('workbench.dialog.createEpisode.nameLabel'), value: '' },
+        { label: t('workbench.dialog.createEpisode.numberLabel'), value: '', number: true },
       ],
     })
   }
 
   function openSceneCreate(epId: string): void {
-    if (!epId) { setNotice('先创建分集'); return }
+    if (!epId) { setNotice(t('workbench.notice.createEpisodeFirst')); return }
     setDialog({
       kind: 'scene-create',
-      title: '创建场次',
+      title: t('workbench.dialog.createScene.title'),
       width: 480,
       // UI-08 §13.3：创建场次弹窗 480×300（所属分集 + 名称 + 编号）
       height: 300,
       episodeId: epId,
       fields: [
-        { label: '场次名称', value: '' },
-        { label: '场次编号（留空自动生成）', value: '', number: true },
+        { label: t('workbench.dialog.createScene.nameLabel'), value: '' },
+        { label: t('workbench.dialog.createScene.numberLabel'), value: '', number: true },
       ],
     })
   }
 
   function openShotCreate(epId: string, scId: string): void {
-    if (!epId || !scId) { setNotice('先创建分集和场次'); return }
+    if (!epId || !scId) { setNotice(t('workbench.notice.createEpisodeAndSceneFirst')); return }
     setDialog({
       kind: 'shot-create',
-      title: '添加镜头',
+      title: t('workbench.dialog.createShot.title'),
       width: 480,
       height: 260,
       episodeId: epId,
       sceneId: scId,
-      hint: '在当前场次末尾创建空白镜头；编号留空时由系统生成。',
-      fields: [{ label: '镜头编号（留空自动生成）', value: '', number: true }],
+      hint: t('workbench.dialog.createShot.hint'),
+      fields: [{ label: t('workbench.dialog.createShot.numberLabel'), value: '', number: true }],
     })
   }
 
   function openRename(kind: Kind, bizId: string, value: string): void {
     if (kind === 'episode') {
       setDialog({
-        kind: 'episode-rename', title: '重命名分集', width: 480, height: 260, bizId,
-        fields: [{ label: '分集名称', value }],
+        kind: 'episode-rename', title: t('workbench.dialog.renameEpisode.title'), width: 480, height: 260, bizId,
+        fields: [{ label: t('workbench.dialog.renameEpisode.nameLabel'), value }],
         initialValues: [value],
       })
     } else if (kind === 'scene') {
       setDialog({
-        kind: 'scene-rename', title: '重命名场次', width: 480, height: 260, bizId,
-        fields: [{ label: '场次名称', value }],
+        kind: 'scene-rename', title: t('workbench.dialog.renameScene.title'), width: 480, height: 260, bizId,
+        fields: [{ label: t('workbench.dialog.renameScene.nameLabel'), value }],
         initialValues: [value],
       })
     } else {
       setDialog({
-        kind: 'shot-rename', title: '修改镜头编号', width: 480, height: 240, bizId,
-        fields: [{ label: '镜头编号', value, number: true }],
+        kind: 'shot-rename', title: t('workbench.dialog.renameShot.title'), width: 480, height: 240, bizId,
+        fields: [{ label: t('workbench.dialog.renameShot.numberLabel'), value, number: true }],
         initialValues: [value],
       })
     }
@@ -1198,7 +1305,7 @@ export default function WorkbenchPanel({
     if (!dialog || !r) return
     // B-24：创建场次必须明确所属分集（弹窗里可改），不允许空值静默落到别的分集
     if (dialog.kind === 'scene-create' && !String(dialog.episodeId ?? '').trim()) {
-      setError('请选择场次所属分集')
+      setError(t('workbench.notice.chooseEpisodeForScene'))
       return
     }
     const vals = dialog.fields.map((f) => f.value.trim())
@@ -1212,22 +1319,22 @@ export default function WorkbenchPanel({
           ...(vals[0] ? { title: vals[0] } : {}),
           ...(vals[1] ? { episodeNumber: Number(vals[1]) } : {}),
         })
-        const t = await refreshTreeQuiet()
+        const nextTree = await refreshTreeQuiet()
         setDialog(null)
         setEpisodeId(res.episodeBizId)
         setSceneId('')
         setShotId(null)
         selectedRef.current = null
         setDetail(null)
-        if (t) setExpandedEpisodes((prev) => new Set([...prev, res.episodeBizId]))
-        setNotice('分集已创建')
+        if (nextTree) setExpandedEpisodes((prev) => new Set([...prev, res.episodeBizId]))
+        setNotice(t('workbench.notice.episodeCreated'))
       } else if (dialog.kind === 'episode-rename') {
         await window.api.cmd('workbench.renameEpisode', {
           root: r, episodeBizId: String(dialog.bizId), title: vals[0],
         })
         await refreshTreeQuiet()
         setDialog(null)
-        setNotice('分集已重命名')
+        setNotice(t('workbench.notice.episodeRenamed'))
       } else if (dialog.kind === 'scene-create') {
         const res = await window.api.cmd('workbench.createScene', {
           root: r,
@@ -1243,14 +1350,14 @@ export default function WorkbenchPanel({
         selectedRef.current = null
         setDetail(null)
         setExpandedScenes((prev) => new Set([...prev, res.sceneOccurrenceBizId]))
-        setNotice('场次已创建')
+        setNotice(t('workbench.notice.sceneCreated'))
       } else if (dialog.kind === 'scene-rename') {
         await window.api.cmd('workbench.renameScene', {
           root: r, sceneOccurrenceBizId: String(dialog.bizId), name: vals[0],
         })
         await refreshTreeQuiet()
         setDialog(null)
-        setNotice('场次已重命名')
+        setNotice(t('workbench.notice.sceneRenamed'))
       } else if (dialog.kind === 'shot-create') {
         const res = await window.api.cmd('workbench.createShot', {
           root: r,
@@ -1258,10 +1365,10 @@ export default function WorkbenchPanel({
           sceneOccurrenceBizId: String(dialog.sceneId),
           ...(vals[0] ? { shotNumber: Number(vals[0]) } : {}),
         })
-        const t = await refreshTreeQuiet()
+        const nextTree = await refreshTreeQuiet()
         setDialog(null)
-        if (t) {
-          const loc = locateShot(t, res.shotBizId)
+        if (nextTree) {
+          const loc = locateShot(nextTree, res.shotBizId)
           if (loc) {
             setEpisodeId(loc.episode.episodeBizId)
             setSceneId(loc.scene.sceneOccurrenceBizId ?? '')
@@ -1271,7 +1378,7 @@ export default function WorkbenchPanel({
         selectedRef.current = res.shotBizId
         await loadDetail(res.shotBizId)
         setRightTab('info')
-        setNotice('镜头已创建并选中')
+        setNotice(t('workbench.notice.shotCreated'))
       } else {
         const res = await window.api.cmd('workbench.renameShot', {
           root: r, shotBizId: String(dialog.bizId), shotNumber: Number(vals[0]),
@@ -1280,7 +1387,7 @@ export default function WorkbenchPanel({
         await refreshTreeQuiet()
         if (shotId) await loadDetail(shotId)
         setDialog(null)
-        setNotice('镜头编号已更新')
+        setNotice(t('workbench.notice.shotRenumbered'))
       }
     } catch (e) {
       setError(errText(e))
@@ -1318,10 +1425,10 @@ export default function WorkbenchPanel({
     setError(null)
     try {
       const res = await window.api.cmd('workbench.copyShot', { root: r, shotBizId: bizId })
-      const t = await refreshTreeQuiet()
+      const nextTree = await refreshTreeQuiet()
       setShotMenu(null)
-      if (t) {
-        const loc = locateShot(t, res.shotBizId)
+      if (nextTree) {
+        const loc = locateShot(nextTree, res.shotBizId)
         if (loc) {
           setEpisodeId(loc.episode.episodeBizId)
           setSceneId(loc.scene.sceneOccurrenceBizId ?? '')
@@ -1330,7 +1437,7 @@ export default function WorkbenchPanel({
       setShotId(res.shotBizId)
       selectedRef.current = res.shotBizId
       await loadDetail(res.shotBizId)
-      setNotice(`已复制镜头为 ${pad3(res.shotNumber)}（不含任务与采用状态）`)
+      setNotice(t('workbench.notice.shotCopied', { number: pad3(res.shotNumber) }))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -1386,7 +1493,7 @@ export default function WorkbenchPanel({
       if (moveDialog.kind === 'shot' && shotId === moveDialog.bizId) {
         await loadDetail(moveDialog.bizId)
       }
-      setNotice(moveDialog.kind === 'shot' ? '镜头已移动' : '场次已移动')
+      setNotice(moveDialog.kind === 'shot' ? t('workbench.notice.shotMoved') : t('workbench.notice.sceneMoved'))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -1423,18 +1530,18 @@ export default function WorkbenchPanel({
       } else {
         await window.api.cmd('workbench.deleteEpisode', { root: r, episodeBizId: delInfo.bizId })
       }
-      const t = await refreshTreeQuiet()
+      const nextTree = await refreshTreeQuiet()
       setDelInfo(null)
-      const still = t && shotId ? locateShot(t, shotId) : null
+      const still = nextTree && shotId ? locateShot(nextTree, shotId) : null
       if (!still) {
         dirtyRef.current = false
         setDirty(false)
         setShotId(null)
         selectedRef.current = null
         setDetail(null)
-        const first = t?.episodes[0]?.scenes[0]?.shots[0]
-        if (first && t) {
-          const ep = t.episodes[0]
+        const first = nextTree?.episodes[0]?.scenes[0]?.shots[0]
+        if (first && nextTree) {
+          const ep = nextTree.episodes[0]
           setEpisodeId(ep.episodeBizId)
           setSceneId(ep.scenes[0].sceneOccurrenceBizId ?? '')
           setShotId(first.shotBizId)
@@ -1442,7 +1549,7 @@ export default function WorkbenchPanel({
           await loadDetail(first.shotBizId)
         }
       }
-      setNotice('已删除（逻辑删除；历史任务与文件保留）')
+      setNotice(t('workbench.notice.deleted'))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -1550,7 +1657,7 @@ export default function WorkbenchPanel({
 
     function enterCompareMode(): void {
       if (shotPreviewItems.length < COMPARE_LIMIT) {
-        setNotice(`至少需要 ${COMPARE_LIMIT} 张可预览图片才能对比`)
+        setNotice(t('workbench.notice.compareNeedImages', { count: COMPARE_LIMIT }))
         return
       }
       setImagePreview(null)
@@ -1558,7 +1665,7 @@ export default function WorkbenchPanel({
       setComparePick([])
       setCompareOpen(null)
       setError(null)
-      setNotice(`对比模式：点击图片选择两张（最多 ${COMPARE_LIMIT} 张），选好后点「开始对比」`)
+      setNotice(t('workbench.notice.compareMode', { count: COMPARE_LIMIT }))
     }
 
     function exitCompareMode(): void {
@@ -1572,7 +1679,7 @@ export default function WorkbenchPanel({
       if (!compareMode) return
       const next = toggleComparePick(comparePick, key, COMPARE_LIMIT)
       if (next.length === comparePick.length && !comparePick.includes(key)) {
-        setNotice(`最多选择 ${COMPARE_LIMIT} 张图片`)
+        setNotice(t('workbench.notice.compareMax', { count: COMPARE_LIMIT }))
         return
       }
       setComparePick(next)
@@ -1580,7 +1687,7 @@ export default function WorkbenchPanel({
 
     function startCompare(keys: readonly string[]): void {
       if (!canStartCompare(keys)) {
-        setNotice(`至少选择 ${COMPARE_LIMIT} 张图片才能开始对比`)
+        setNotice(t('workbench.notice.compareNeedSelected', { count: COMPARE_LIMIT }))
         return
       }
       const [first, second] = keys
@@ -1590,14 +1697,14 @@ export default function WorkbenchPanel({
 
     function startCompareFromPreview(item: AssetPreviewItem): void {
       if (shotPreviewItems.length < COMPARE_LIMIT) {
-        setNotice(`至少需要 ${COMPARE_LIMIT} 张可预览图片才能对比`)
+        setNotice(t('workbench.notice.compareNeedImages', { count: COMPARE_LIMIT }))
         return
       }
       setImagePreview(null)
       setCompareMode(true)
       setComparePick([item.key])
       setCompareOpen(null)
-      setNotice('已选 1 张；请在图片上再选 1 张，然后点「开始对比」')
+      setNotice(t('workbench.notice.compareNeedOneMore'))
     }
 
     function closeCompare(): void {
@@ -1615,18 +1722,18 @@ export default function WorkbenchPanel({
     try {
       if (action === 'adopt') {
           await window.api.cmd('asset.adopt', { root: r, versionBizId: target.bizId })
-        setNotice('已采用')
+        setNotice(t('workbench.notice.imageAdopted'))
       } else if (action === 'unadopt') {
           await window.api.cmd('workbench.unadoptImage', { root: r, versionBizId: target.bizId })
-        setNotice('已撤销采用（文件保留，历史任务引用不变）')
+        setNotice(t('workbench.notice.imageUnadopted'))
       } else if (action === 'current') {
         await window.api.cmd('workbench.setCurrentUse', {
             root: r, shotBizId: String(shotId), versionBizId: target.bizId,
         })
-        setNotice('已设为当前使用图片')
+        setNotice(t('workbench.notice.imageSetCurrent'))
       } else {
           await window.api.cmd('workbench.deleteImage', { root: r, versionBizId: target.bizId })
-        setNotice('图片已逻辑删除（被历史任务引用的图片会被拒绝删除）')
+        setNotice(t('workbench.notice.imageDeleted'))
       }
       await reloadAfterImage()
     } catch (e) {
@@ -1643,21 +1750,21 @@ export default function WorkbenchPanel({
    */
   async function relinkImage(v: AssetVersionRow, kind: 'image' | 'video' = 'image'): Promise<void> {
     if (!r) return
-    const kindLabel = kind === 'video' ? '视频' : '图片'
+    const kindLabel = kind === 'video' ? t('workbench.media.video') : t('workbench.media.image')
     setBusy(`relink:${v.bizId}`)
     setError(null)
     setNotice(null)
     try {
       const picked = await window.api.cmd('mediaLibrary.pickFiles', {
-        title: `重新定位镜头${kindLabel}`,
+        title: t('workbench.dialog.relink.title', { kind: kindLabel }),
         multi: false,
       })
       if (picked.unsupported) {
-        setError('当前环境不支持系统文件选择框，请在桌面版重新定位。')
+        setError(t('workbench.error.filePickerUnsupportedRelink'))
         return
       }
       if (picked.canceled || picked.files.length === 0) {
-        setNotice('已取消重新定位')
+        setNotice(t('workbench.notice.relinkCanceled'))
         return
       }
       const res = await window.api.cmd('mediaLibrary.relink', {
@@ -1666,7 +1773,7 @@ export default function WorkbenchPanel({
         newPath: picked.files[0]!,
       })
       if (!res.ok) {
-        setError(res.message ?? '重新定位失败')
+        setError(res.message ?? t('workbench.error.relinkFailed'))
         return
       }
       setThumbTried((prev) => {
@@ -1679,10 +1786,10 @@ export default function WorkbenchPanel({
         delete next[v.relPath]
         return next
       })
-      setNotice('已重新定位；文件内容哈希与登记一致，状态恢复正常。')
+      setNotice(t('workbench.notice.relinked'))
       await reloadAfterImage()
     } catch (e) {
-      setError(`重新定位失败：${errText(e)}`)
+      setError(t('workbench.error.relinkFailedWith', { error: errText(e) }))
     } finally {
       setBusy(null)
     }
@@ -1704,21 +1811,21 @@ export default function WorkbenchPanel({
     try {
       if (action === 'adopt') {
         await window.api.cmd('asset.adopt', { root: r, versionBizId: target.bizId })
-        setNotice('视频已采用')
+        setNotice(t('workbench.notice.videoAdopted'))
       } else if (action === 'reject') {
         await window.api.cmd('asset.reject', { root: r, versionBizId: target.bizId })
         setNotice(target.reviewStatus === 'adopted'
-          ? '已撤销采用（标为未采用，文件与任务历史保留）'
-          : '已标为暂不采用（文件与任务历史保留）')
+          ? t('workbench.notice.videoUnadoptedFromAdopted')
+          : t('workbench.notice.videoRejected'))
       } else if (action === 'default') {
         await window.api.cmd('asset.setDefault', { root: r, versionBizId: target.bizId })
-        setNotice('已设为默认视频')
+        setNotice(t('workbench.notice.videoDefaultSet'))
       } else if (action === 'undefault') {
         await window.api.cmd('asset.clearDefault', { root: r, versionBizId: target.bizId })
-        setNotice('已取消默认视频')
+        setNotice(t('workbench.notice.videoDefaultCleared'))
       } else {
         await window.api.cmd('workbench.deleteVideo', { root: r, versionBizId: target.bizId })
-        setNotice('视频已逻辑删除（文件与任务历史保留）')
+        setNotice(t('workbench.notice.videoDeleted'))
       }
       await reloadAfterImage()
     } catch (e) {
@@ -1753,15 +1860,15 @@ export default function WorkbenchPanel({
     setNotice(null)
     try {
       const picked = await window.api.cmd('mediaLibrary.pickFiles', {
-        title: '导入镜头图片（可多选）',
+        title: t('workbench.dialog.pickImages.title'),
         multi: true,
       })
       if (picked.unsupported) {
-        setError('当前环境不支持系统文件选择框，请在桌面版导入图片。')
+        setError(t('workbench.error.filePickerUnsupportedImage'))
         return
       }
       if (picked.canceled || picked.files.length === 0) {
-        setNotice('已取消导入')
+        setNotice(t('workbench.notice.importCanceled'))
         return
       }
       const preview = await window.api.cmd('asset.importPreview', {
@@ -1794,15 +1901,21 @@ export default function WorkbenchPanel({
         files: imgImp.items.map((x) => x.file),
       })
       if (res.canceled) {
-        setNotice('已取消导入')
+        setNotice(t('workbench.notice.importCanceled'))
         setImgImp(null)
         return
       }
-      const parts = [`导入 ${res.imported} 张`, `跳过 ${res.skipped} 张（内容相同）`]
-      if (res.rejected.length > 0) parts.push(`失败 ${res.rejected.length} 个`)
+      const parts = [
+        t('workbench.import.images.imported', { count: res.imported }),
+        t('workbench.import.images.skipped', { count: res.skipped }),
+      ]
+      if (res.rejected.length > 0) parts.push(t('workbench.import.failed', { count: res.rejected.length }))
       setNotice(parts.join(' · '))
       if (res.rejected.length > 0) {
-        setError(res.rejected.map((x) => `${x.file}：${x.reason}`).join('；'))
+        setError(res.rejected.map((x) => t('workbench.import.fileReason', {
+          file: x.file,
+          reason: x.reason,
+        })).join(t('workbench.import.errorSeparator')))
       }
       setImgImp(null)
       await reloadAfterImage()
@@ -1821,16 +1934,24 @@ export default function WorkbenchPanel({
    * 不建生成任务。导入成功后刷新镜头详情，新版本出现在视频列表并带完整版本操作。
    */
   function reportVideoImportResult(res: VideoImportResult): void {
-    const parts = [`导入 ${res.imported} 个视频`]
-    if (res.skipped > 0) parts.push(`跳过 ${res.skipped} 个（内容相同）`)
-    if (res.rejected.length > 0) parts.push(`失败 ${res.rejected.length} 个`)
+    const parts = [t('workbench.import.videos.imported', { count: res.imported })]
+    if (res.skipped > 0) parts.push(t('workbench.import.videos.skipped', { count: res.skipped }))
+    if (res.rejected.length > 0) parts.push(t('workbench.import.failed', { count: res.rejected.length }))
     const failedOutcomes = res.files.filter((f) => f.status === 'rejected')
     if (failedOutcomes.length > 0) {
       setNotice(parts.join(' · '))
-      setError(failedOutcomes.map((f) => `${f.file}：${f.reason ?? '导入失败'}`).join('；'))
+      setError(failedOutcomes.map((f) => t('workbench.import.fileReason', {
+        file: f.file,
+        reason: f.reason ?? t('workbench.import.importFailed'),
+      })).join(t('workbench.import.errorSeparator')))
     } else if (res.imported === 0 && res.skipped > 0) {
-      setNotice(`没有新增视频：${res.files.filter((f) => f.status === 'skipped')
-        .map((f) => `${f.file}（${f.reason ?? '内容相同'}）`).join('；')}`)
+      setNotice(t('workbench.notice.noNewVideos', {
+        details: res.files.filter((f) => f.status === 'skipped')
+          .map((f) => t('workbench.import.fileReasonSkipped', {
+            file: f.file,
+            reason: f.reason ?? t('workbench.import.sameContent'),
+          })).join(t('workbench.import.errorSeparator')),
+      }))
     } else {
       setNotice(parts.join(' · '))
     }
@@ -1849,7 +1970,7 @@ export default function WorkbenchPanel({
         shotBizId: detail.shot.shotBizId,
       })
         if (res.canceled) {
-          setNotice('已取消导入视频')
+          setNotice(t('workbench.notice.videoImportCanceled'))
           return
         }
         reportVideoImportResult(res)
@@ -1871,7 +1992,7 @@ export default function WorkbenchPanel({
     const focusShot = batchFocusShotId
     const d = focusShot ? batchShotDetails[focusShot] : undefined
     if (!focusShot || !d) {
-      setError('镜头详情还没读取完成，请稍后再导入视频')
+      setError(t('workbench.error.shotDetailNotReady'))
       return
     }
     setBatchImportBusy(true)
@@ -1884,7 +2005,7 @@ export default function WorkbenchPanel({
         shotBizId: focusShot,
       })
       if (res.canceled) {
-        setNotice('已取消导入视频')
+        setNotice(t('workbench.notice.videoImportCanceled'))
         return
       }
       reportVideoImportResult(res)
@@ -1909,11 +2030,13 @@ export default function WorkbenchPanel({
     ]
       return withNoWatermark([
         d.shot.description ?? '',
-      d.shot.shotSize ? `景别：${d.shot.shotSize}` : '',
-      d.shot.cameraAngle ? `角度：${d.shot.cameraAngle}` : '',
-      d.shot.cameraMovement ? `运镜：${d.shot.cameraMovement}` : '',
-      refs.length > 0 ? `参考资产：${refs.join('、')}` : '',
-      ].filter(Boolean).join('\n'))
+      d.shot.shotSize ? t('workbench.prompt.shotSize', { value: localizedPromptEnum(d.shot.shotSize, 'shotSize', i18n.language) }) : '',
+      d.shot.cameraAngle ? t('workbench.prompt.cameraAngle', { value: localizedPromptEnum(d.shot.cameraAngle, 'cameraAngle', i18n.language) }) : '',
+      d.shot.cameraMovement ? t('workbench.prompt.cameraMovement', { value: localizedPromptEnum(d.shot.cameraMovement, 'cameraMovement', i18n.language) }) : '',
+      refs.length > 0 ? t('workbench.prompt.referenceAssetsLine', {
+        names: refs.join(t('workbench.prompt.listSeparator')),
+      }) : '',
+      ].filter(Boolean).join('\n'), i18n.language)
   }
 
   /**
@@ -1923,7 +2046,7 @@ export default function WorkbenchPanel({
   /** 打开单镜首帧生成弹窗；提交后立即关闭，结果进入待保存首帧。 */
   function openGenerate(): void {
     if (!detail) return
-    const resolved = resolveShotImagePromptDraft(detail.prompts, fallbackImagePrompt(detail))
+    const resolved = resolveShotImagePromptDraft(detail.prompts, fallbackImagePrompt(detail), i18n.language)
     setGen({
       shotBizId: detail.shot.shotBizId,
       shotLabel: current ? shotLabelOf(current.episode, current.shot) : detail.shot.shotBizId,
@@ -1946,11 +2069,11 @@ export default function WorkbenchPanel({
       const entry = await window.api.query('workbench.videoEntry', { root: r, shotBizId: shotId })
       setVideoRunning(entry.runningJob)
       if (entry.runningJob) {
-        setError(entry.reason ?? `当前镜头有进行中的视频任务 ${entry.runningJob.jobBizId}，完成或取消后才能再次提交。`)
+        setError(entry.reason ?? t('workbench.error.videoJobRunning', { id: entry.runningJob.jobBizId }))
         return
       }
       if (!entry.enabled) {
-        setError(entry.reason ?? '请先为当前镜头准备并采用一张图片。')
+        setError(entry.reason ?? t('workbench.error.needAdoptedImage'))
         return
       }
       setVideoGenOpen({ shotBizId: shotId, shotLabel: current ? shotLabelOf(current.episode, current.shot) : shotId })
@@ -1967,7 +2090,7 @@ export default function WorkbenchPanel({
     try {
       await window.api.cmd('videoGen.saveResult', { root: r, resultBizId })
       if (adopt) await window.api.cmd('videoGen.adoptResult', { root: r, resultBizId })
-      setNotice(adopt ? '视频已保存并采用' : '视频已保存到当前镜头')
+      setNotice(adopt ? t('workbench.notice.videoSavedAdopted') : t('workbench.notice.videoSaved'))
       await reloadAfterImage()
       const rows = await window.api.query('videoGen.results', { root: r, shotBizId: shotId })
       setVideoResults(rows)
@@ -2074,8 +2197,8 @@ export default function WorkbenchPanel({
         assetBizId: shotId,
       })
       setNotice(saved.reused
-        ? `这条首帧结果已经保存过：${saved.versionBizId}（候选，未自动采用）`
-        : `已保存为首帧候选 ${saved.versionBizId}（未自动采用、未设为当前使用首帧）`)
+        ? t('workbench.notice.resultAlreadySaved', { id: saved.versionBizId })
+        : t('workbench.notice.resultSaved', { id: saved.versionBizId }))
       await reloadAfterImage()
     } catch (e) {
       setError(errText(e))
@@ -2107,15 +2230,15 @@ export default function WorkbenchPanel({
           if (res.reused) reusedCount += 1
           else savedCount += 1
         } catch (e) {
-          failed.push(`${p.resultBizId}：${errText(e)}`)
+          failed.push(t('workbench.error.itemFailed', { id: p.resultBizId, error: errText(e) }))
         }
       }
-      const parts = [`已保存 ${savedCount} 张首帧候选`]
-      if (reusedCount > 0) parts.push(`${reusedCount} 张之前已保存`)
-      if (failed.length > 0) parts.push(`失败 ${failed.length} 条`)
-      parts.push('（未自动采用、未设为当前使用首帧）')
+      const parts = [t('workbench.notice.savedCount', { count: savedCount })]
+      if (reusedCount > 0) parts.push(t('workbench.notice.reusedCount', { count: reusedCount }))
+      if (failed.length > 0) parts.push(t('workbench.notice.failedCount', { count: failed.length }))
+      parts.push(t('workbench.notice.notAutoAdoptedSuffix'))
       setNotice(parts.join(' · '))
-      if (failed.length > 0) setError(failed.join('；'))
+      if (failed.length > 0) setError(failed.join(t('workbench.import.errorSeparator')))
       await reloadAfterImage()
     } finally {
       setBusy(null)
@@ -2131,7 +2254,7 @@ export default function WorkbenchPanel({
         // 没有已采用首帧的镜头不进入创建任务请求（即使它仍在选中集合里）
         const submittableIds = allSelectedIds.filter((id) => !missingFirstFrameIds.includes(id))
         if (batch.kind === 'video' && submittableIds.length === 0) {
-          setError('选中的镜头都还没有已采用的首帧，未提交任何视频任务。请先为首帧确认采用后再试。')
+          setError(t('workbench.error.batchNoFirstFrame'))
           return
         }
         setBatchBusy(true)
@@ -2199,13 +2322,13 @@ export default function WorkbenchPanel({
           else await openShot(focus)
         }
           const skipped = res.skipped
+            const skippedCount = skipped.length + missingFirstFrameIds.length
             setNotice(
-              `已创建 ${res.jobs.length} 个任务（${submittableIds.length} 个镜头）。结果仍是临时结果：`
-              + '首帧结果会在对应镜头的「待保存首帧」区自动出现，保存为候选（不自动采用）；'
-              + '视频结果请在对应镜头的视频生成页查看和保存。'
-              + (skipped.length + missingFirstFrameIds.length > 0
-                ? `跳过 ${skipped.length + missingFirstFrameIds.length} 个镜头。`
-                : ''),
+              t('workbench.notice.batchSubmitted', {
+                jobs: res.jobs.length,
+                shots: submittableIds.length,
+                skipped: skippedCount > 0 ? t('workbench.notice.batchSkipped', { count: skippedCount }) : '',
+              }),
             )
       } catch (e) {
       setError(errText(e))
@@ -2251,12 +2374,18 @@ export default function WorkbenchPanel({
     try {
       const res = await window.api.cmd('workbench.importTempRef', { root: r, shotBizId: shotId })
       if (res.canceled) {
-        setNotice('已取消添加参考素材')
+        setNotice(t('workbench.notice.tempRefCanceled'))
         return
       }
-      setNotice(`参考素材：新增 ${res.imported} 张 · 跳过 ${res.skipped} 张（内容相同）`)
+      setNotice(t('workbench.notice.tempRefImported', {
+        imported: res.imported,
+        skipped: res.skipped,
+      }))
       if (res.rejected.length > 0) {
-        setError(res.rejected.map((x) => `${x.file}：${x.reason}`).join('；'))
+        setError(res.rejected.map((x) => t('workbench.import.fileReason', {
+          file: x.file,
+          reason: x.reason,
+        })).join(t('workbench.import.errorSeparator')))
       }
       await loadDetail(shotId)
     } catch (e) {
@@ -2290,7 +2419,7 @@ export default function WorkbenchPanel({
       }
       const count = refPick.selected.length
       setRefPick(null)
-      setNotice(`已加入 ${count} 张参考素材（只引用其他镜头已采用图，不复制、不建版本）`)
+      setNotice(t('workbench.notice.tempRefAdded', { count }))
       await loadDetail(shotId)
     } catch (e) {
       setRefPick({ ...refPick, busy: false, error: errText(e) })
@@ -2305,7 +2434,7 @@ export default function WorkbenchPanel({
       await window.api.cmd('workbench.removeShotRef', {
         root: r, shotBizId: shotId, refBizId: ref.bizId,
       })
-      setNotice('已移除参考素材（文件保留，历史任务快照不受影响）')
+      setNotice(t('workbench.notice.tempRefRemoved'))
       await loadDetail(shotId)
     } catch (e) {
       setError(errText(e))
@@ -2343,7 +2472,7 @@ export default function WorkbenchPanel({
       if (!(await flushSave())) return
         await loadDetail(shotId)
       await refreshTreeQuiet()
-      setNotice('资产引用已添加（只建关系，不复制资产）')
+      setNotice(t('workbench.notice.assetRefAdded'))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -2376,7 +2505,7 @@ export default function WorkbenchPanel({
       })
       await loadDetail(shotId)
       await refreshTreeQuiet()
-      setNotice('已解除引用（不删资产、不删图片、历史任务快照不变）')
+      setNotice(t('workbench.notice.assetRefRemoved'))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -2446,7 +2575,7 @@ export default function WorkbenchPanel({
         ...(sceneId ? { sceneOccurrenceBizId: sceneId } : {}),
       })
       if ('canceled' in res) {
-        setNotice('已取消导入')
+        setNotice(t('workbench.notice.importCanceled'))
         return
       }
       setImp(res)
@@ -2469,9 +2598,16 @@ export default function WorkbenchPanel({
       setImpReport(res)
       await refreshTreeQuiet()
       if (res.errors.length > 0) {
-        setError(res.errors.map((x) => `第 ${x.row} 行：${x.message}`).join('；'))
+        setError(res.errors.map((x) => t('workbench.import.rowError', {
+          row: x.row,
+          message: x.message,
+        })).join(t('workbench.import.errorSeparator')))
       } else {
-        setNotice(`导入完成：新增 ${res.created}、更新 ${res.updated}、跳过 ${res.skipped}`)
+        setNotice(t('workbench.notice.importDone', {
+          created: res.created,
+          updated: res.updated,
+          skipped: res.skipped,
+        }))
       }
     } catch (e) {
       setError(errText(e))
@@ -2601,35 +2737,39 @@ export default function WorkbenchPanel({
         onDragLeave={() => setDragOver((cur) => (cur === s.shotBizId ? null : cur))}
         onDrop={(e) => { e.preventDefault(); void dropShot(s.shotBizId) }}
         onClick={() => void selectShot(s.shotBizId)}
-        title={`${s.shotBizId} · 图片 ${s.imageStatus} · 视频 ${s.videoStatus}`}
+        title={t('workbench.shotRow.title', {
+          id: s.shotBizId,
+          image: workbenchImageStatusText(s.imageStatus),
+          video: workbenchVideoStatusText(s.videoStatus),
+        })}
       >
           <input
             type="checkbox"
             className="wb08-check"
             checked={selectedShots.has(s.shotBizId)}
             disabled={batch !== null}
-            aria-label={`选择镜头 ${shotLabelOf(ep, s)}`}
+            aria-label={t('workbench.shotRow.selectAria', { label: shotLabelOf(ep, s) })}
             onClick={(e) => e.stopPropagation()}
             onChange={() => toggleShotSelected(s.shotBizId)}
           />
           <div className="wb08-shot-main">
           <span className="wb08-shot-no">{shotLabelOf(ep, s)}</span>
-          <span className="wb08-shot-desc">{s.description || s.dialogue || '（无描述）'}</span>
+          <span className="wb08-shot-desc">{s.description || s.dialogue || t('workbench.common.noDescription')}</span>
           {s.durationMissing && (
-            <span className="chip c-missing" title="台词与镜头时长要在拆镜时同时定死">
-              {DURATION_MISSING_LABEL}
+            <span className="chip c-missing" title={t('workbench.tip.dialogueDurationTitle')}>
+              {t('workbench.status.durationMissing')}
             </span>
           )}
             <span className="wb08-shot-status">
               <span className="wb08-shot-status-text">
-                <span className={imageStatusTone(s.imageStatus)}>首帧：{s.imageStatus}</span>
+                <span className={imageStatusTone(s.imageStatus)}>{t('workbench.shotRow.imageStatus', { status: workbenchImageStatusText(s.imageStatus) })}</span>
                 {'　'}
-                <span className={videoStatusTone(s.videoStatus)}>视频：{s.videoStatus}</span>
+                <span className={videoStatusTone(s.videoStatus)}>{t('workbench.shotRow.videoStatus', { status: workbenchVideoStatusText(s.videoStatus) })}</span>
               </span>
-              {s.generationFailed && <span className="wb08-shot-fail">生成失败</span>}
+              {s.generationFailed && <span className="wb08-shot-fail">{t('workbench.status.generationFailed')}</span>}
             </span>
         </div>
-        <Tooltip content="镜头操作">
+        <Tooltip content={t('workbench.tooltip.shotActions')}>
           <button
             className="wb08-icon wb08-menu-anchor"
             onClick={(e) => {
@@ -2640,12 +2780,12 @@ export default function WorkbenchPanel({
         </Tooltip>
         {shotMenu === s.shotBizId && (
           <div className="wb08-menu" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => { setShotMenu(null); void selectShot(s.shotBizId) }}>打开镜头</button>
-            <button disabled={busy !== null} onClick={() => void copyShot(s.shotBizId)}>复制镜头</button>
-            <button onClick={() => void reorder('shot', s.shotBizId, 'up')}>向上移动</button>
-            <button onClick={() => void reorder('shot', s.shotBizId, 'down')}>向下移动</button>
-            <button onClick={() => openMove('shot', s.shotBizId)}>移动到其他场次</button>
-            <button className="wb08-danger" onClick={() => void openDelete('shot', s.shotBizId)}>删除镜头</button>
+            <button onClick={() => { setShotMenu(null); void selectShot(s.shotBizId) }}>{t('workbench.actions.openShot')}</button>
+            <button disabled={busy !== null} onClick={() => void copyShot(s.shotBizId)}>{t('workbench.actions.copyShot')}</button>
+            <button onClick={() => void reorder('shot', s.shotBizId, 'up')}>{t('workbench.actions.moveShotUp')}</button>
+            <button onClick={() => void reorder('shot', s.shotBizId, 'down')}>{t('workbench.actions.moveShotDown')}</button>
+            <button onClick={() => openMove('shot', s.shotBizId)}>{t('workbench.actions.moveShotToScene')}</button>
+            <button className="wb08-danger" onClick={() => void openDelete('shot', s.shotBizId)}>{t('workbench.actions.deleteShot')}</button>
           </div>
           )}
         </div>
@@ -2657,7 +2797,7 @@ export default function WorkbenchPanel({
                 e.stopPropagation()
                 void openShotDetail(s.shotBizId)
               }}
-            >详情</button>
+            >{t('workbench.shotRow.details')}</button>
           )}
         </div>
       )
@@ -2667,52 +2807,54 @@ export default function WorkbenchPanel({
     if (loading) {
       // B-25 / UI-08 §15.1：左侧分镜结构骨架屏（不是一句「正在载入」）
       return (
-        <div className="wb08-tree wb08-skel-pad" aria-busy="true" aria-label="正在载入分镜结构">
+        <div className="wb08-tree wb08-skel-pad" aria-busy="true" aria-label={t('workbench.loading.treeAria')}>
           <Skeleton lines={9} height={16} />
         </div>
       )
     }
-    if (!r) return <div className="wb08-tree"><p className="empty">先选一个工程</p></div>
+    if (!r) return <div className="wb08-tree"><p className="empty">{t('workbench.empty.selectProject')}</p></div>
     if (loadFailed) {
       return (
         <div className="wb08-tree">
-          <p className="wb08-bad">分镜数据加载失败（不是没有分镜）。</p>
-          <button className="ghost" onClick={() => setReloadKey((v) => v + 1)}>重试</button>
+          <p className="wb08-bad">{t('workbench.error.treeLoadFailedText')}</p>
+          <button className="ghost" onClick={() => setReloadKey((v) => v + 1)}>{t('common.retry')}</button>
         </div>
       )
     }
     if (tree.episodes.length === 0) {
       return (
         <div className="wb08-tree">
-          <p className="empty">当前项目还没有分镜。</p>
-          <button className="ghost" onClick={() => void openImport()}>导入分镜</button>
-          <button className="ghost" onClick={openEpisodeCreate}>新建分集</button>
+          <p className="empty">{t('workbench.empty.projectNoShots')}</p>
+          <button className="ghost" onClick={() => void openImport()}>{t('workbench.actions.importStoryboard')}</button>
+          <button className="ghost" onClick={openEpisodeCreate}>{t('workbench.actions.newEpisode')}</button>
         </div>
       )
     }
     return (
       <div className="wb08-tree">
           {filteredEpisodes.length === 0 && (
-            <p className="empty">{failedOnly ? '没有生成失败的镜头' : `没有匹配「${query}」的镜头`}</p>
+            <p className="empty">{failedOnly
+              ? t('workbench.empty.noFailedShots')
+              : t('workbench.empty.noMatchingShots', { query })}</p>
           )}
           {filteredEpisodes.map((ep) => {
             const expanded = query || failedOnly ? true : expandedEpisodes.has(ep.episodeBizId)
           return (
             <div className="wb08-episode" key={ep.episodeBizId}>
               <div className={`wb08-ep-head${episodeId === ep.episodeBizId ? ' on' : ''}`}>
-                <Tooltip content={expanded ? '折叠分集' : '展开分集'}>
+                <Tooltip content={expanded ? t('workbench.tree.collapseEpisode') : t('workbench.tree.expandEpisode')}>
                   <button
                     className="wb08-fold"
                     onClick={() => toggleSet(setExpandedEpisodes, ep.episodeBizId)}
-                    aria-label={expanded ? '折叠分集' : '展开分集'}
+                    aria-label={expanded ? t('workbench.tree.collapseEpisode') : t('workbench.tree.expandEpisode')}
                   >{expanded ? '▾' : '▸'}</button>
                 </Tooltip>
                 <button className="wb08-ep-title" onClick={() => void selectEpisode(ep.episodeBizId)}>
                   {episodeLabelOf(ep)}
                   {ep.title && <span className="wb08-ep-sub">{ep.title}</span>}
                 </button>
-                <span className="wb08-count">{ep.shotCount} 镜</span>
-                <Tooltip content="分集操作">
+                <span className="wb08-count">{t('workbench.count.shots', { count: ep.shotCount })}</span>
+                <Tooltip content={t('workbench.tooltip.episodeActions')}>
                   <button
                     className="wb08-icon wb08-menu-anchor"
                     onClick={() => setEpMenu((cur) => (cur === ep.episodeBizId ? null : ep.episodeBizId))}
@@ -2720,19 +2862,19 @@ export default function WorkbenchPanel({
                 </Tooltip>
                 {epMenu === ep.episodeBizId && (
                   <div className="wb08-menu">
-                    <button onClick={() => { setEpMenu(null); openSceneCreate(ep.episodeBizId) }}>新建场次</button>
-                    <button onClick={() => { setEpMenu(null); openRename('episode', ep.episodeBizId, ep.title ?? '') }}>重命名分集</button>
-                    <button onClick={() => void reorder('episode', ep.episodeBizId, 'up')}>上移分集</button>
-                    <button onClick={() => void reorder('episode', ep.episodeBizId, 'down')}>下移分集</button>
-                    <button className="wb08-danger" onClick={() => void openDelete('episode', ep.episodeBizId)}>删除分集</button>
+                    <button onClick={() => { setEpMenu(null); openSceneCreate(ep.episodeBizId) }}>{t('workbench.actions.newScene')}</button>
+                    <button onClick={() => { setEpMenu(null); openRename('episode', ep.episodeBizId, ep.title ?? '') }}>{t('workbench.actions.renameEpisode')}</button>
+                    <button onClick={() => void reorder('episode', ep.episodeBizId, 'up')}>{t('workbench.actions.moveEpisodeUp')}</button>
+                    <button onClick={() => void reorder('episode', ep.episodeBizId, 'down')}>{t('workbench.actions.moveEpisodeDown')}</button>
+                    <button className="wb08-danger" onClick={() => void openDelete('episode', ep.episodeBizId)}>{t('workbench.actions.deleteEpisode')}</button>
                   </div>
                 )}
               </div>
               {expanded && (
                 <div className="wb08-scenes">
                   {ep.scenes.length === 0 && (
-                    <p className="empty wb08-tree-empty">当前分集还没有场次。
-                      <button className="ghost" onClick={() => openSceneCreate(ep.episodeBizId)}>新建场次</button>
+                    <p className="empty wb08-tree-empty">{t('workbench.empty.episodeNoScenes')}
+                      <button className="ghost" onClick={() => openSceneCreate(ep.episodeBizId)}>{t('workbench.actions.newScene')}</button>
                     </p>
                   )}
                   {ep.scenes.map((sc) => {
@@ -2741,11 +2883,11 @@ export default function WorkbenchPanel({
                     return (
                       <div className="wb08-scene" key={scKey}>
                         <div className={`wb08-scene-head${sceneId === (sc.sceneOccurrenceBizId ?? '') ? ' on' : ''}`}>
-                          <Tooltip content={scExpanded ? '折叠场次' : '展开场次'}>
+                          <Tooltip content={scExpanded ? t('workbench.tree.collapseScene') : t('workbench.tree.expandScene')}>
                             <button
                               className="wb08-fold"
                               onClick={() => toggleSet(setExpandedScenes, scKey)}
-                              aria-label={scExpanded ? '折叠场次' : '展开场次'}
+                              aria-label={scExpanded ? t('workbench.tree.collapseScene') : t('workbench.tree.expandScene')}
                             >{scExpanded ? '▾' : '▸'}</button>
                           </Tooltip>
                           <button
@@ -2754,9 +2896,9 @@ export default function WorkbenchPanel({
                           >
                             {sc.name ?? sceneLabelOf(sc)}
                           </button>
-                          <span className="wb08-count">{sc.shotCount} 镜</span>
+                          <span className="wb08-count">{t('workbench.count.shots', { count: sc.shotCount })}</span>
                           {sc.sceneOccurrenceBizId && (
-                            <Tooltip content="场次操作">
+                            <Tooltip content={t('workbench.tooltip.sceneActions')}>
                               <button
                                 className="wb08-icon wb08-menu-anchor"
                                 onClick={() => setSceneMenu((cur) => (cur === sc.sceneOccurrenceBizId ? null : sc.sceneOccurrenceBizId))}
@@ -2765,18 +2907,18 @@ export default function WorkbenchPanel({
                           )}
                           {sceneMenu === sc.sceneOccurrenceBizId && sc.sceneOccurrenceBizId && (
                             <div className="wb08-menu">
-                              <button onClick={() => { setSceneMenu(null); openShotCreate(ep.episodeBizId, sc.sceneOccurrenceBizId!) }}>新建镜头</button>
-                              <button onClick={() => { setSceneMenu(null); openRename('scene', sc.sceneOccurrenceBizId!, sc.name ?? '') }}>重命名场次</button>
-                              <button onClick={() => void reorder('scene', sc.sceneOccurrenceBizId!, 'up')}>上移场次</button>
-                              <button onClick={() => void reorder('scene', sc.sceneOccurrenceBizId!, 'down')}>下移场次</button>
-                              <button onClick={() => openMove('scene', sc.sceneOccurrenceBizId!)}>移动到其他分集</button>
-                              <button className="wb08-danger" onClick={() => void openDelete('scene', sc.sceneOccurrenceBizId!)}>删除场次</button>
+                              <button onClick={() => { setSceneMenu(null); openShotCreate(ep.episodeBizId, sc.sceneOccurrenceBizId!) }}>{t('workbench.actions.newShot')}</button>
+                              <button onClick={() => { setSceneMenu(null); openRename('scene', sc.sceneOccurrenceBizId!, sc.name ?? '') }}>{t('workbench.actions.renameScene')}</button>
+                              <button onClick={() => void reorder('scene', sc.sceneOccurrenceBizId!, 'up')}>{t('workbench.actions.moveSceneUp')}</button>
+                              <button onClick={() => void reorder('scene', sc.sceneOccurrenceBizId!, 'down')}>{t('workbench.actions.moveSceneDown')}</button>
+                              <button onClick={() => openMove('scene', sc.sceneOccurrenceBizId!)}>{t('workbench.actions.moveSceneToEpisode')}</button>
+                              <button className="wb08-danger" onClick={() => void openDelete('scene', sc.sceneOccurrenceBizId!)}>{t('workbench.actions.deleteScene')}</button>
                             </div>
                           )}
                         </div>
                         {scExpanded && (
                           <>
-                            {sc.shots.length === 0 && <p className="empty wb08-tree-empty">当前场次还没有镜头。</p>}
+                            {sc.shots.length === 0 && <p className="empty wb08-tree-empty">{t('workbench.empty.sceneNoShots')}</p>}
                             {sc.shots.map((s) => renderShotRow(ep, s))}
                           </>
                         )}
@@ -2798,7 +2940,7 @@ export default function WorkbenchPanel({
       if (loading) {
         // B-25：中间画面加载占位（与最终预览同尺寸，避免加载后跳动）
         return (
-          <div className="wb08-preview wb08-skel-center" aria-busy="true" aria-label="正在载入镜头画面">
+          <div className="wb08-preview wb08-skel-center" aria-busy="true" aria-label={t('workbench.loading.previewAria')}>
             <Skeleton width="38%" height={20} />
             <Skeleton height={248} />
             <Skeleton lines={4} height={12} />
@@ -2806,15 +2948,15 @@ export default function WorkbenchPanel({
         )
       }
       if (!r) {
-        return <div className="wb08-preview"><span className="wb08-empty-text">先选一个工程</span></div>
+        return <div className="wb08-preview"><span className="wb08-empty-text">{t('workbench.empty.selectProject')}</span></div>
       }
       if (loadFailed) {
         return (
           <div className="wb08-preview">
             <ErrorBlock
-              title="分镜数据加载失败"
-              description="请重试；不能把加载失败当成「项目没有分镜」。"
-              action={<Button variant="primary" onClick={() => setReloadKey((v) => v + 1)}>重试</Button>}
+              title={t('workbench.error.loadFailedTitle')}
+              description={t('workbench.error.loadFailedDescription')}
+              action={<Button variant="primary" onClick={() => setReloadKey((v) => v + 1)}>{t('common.retry')}</Button>}
             />
           </div>
         )
@@ -2823,13 +2965,13 @@ export default function WorkbenchPanel({
         return (
           <div className="wb08-preview">
             <EmptyState
-              title="当前项目还没有分镜。"
-              description="可以导入分镜文件，或先新建分集与场次。"
+              title={t('workbench.empty.projectNoShots')}
+              description={t('workbench.empty.projectNoShotsDesc')}
               action={(
                 <div className="row-actions">
-                  <Button variant="primary" onClick={() => void openImport()}>导入分镜</Button>
-                  <Button variant="ghost" onClick={openEpisodeCreate}>新建分集</Button>
-                  <Button variant="ghost" onClick={() => openShotCreate(episodeId, sceneId)}>新建分镜</Button>
+                  <Button variant="primary" onClick={() => void openImport()}>{t('workbench.actions.importStoryboard')}</Button>
+                  <Button variant="ghost" onClick={openEpisodeCreate}>{t('workbench.actions.newEpisode')}</Button>
+                  <Button variant="ghost" onClick={() => openShotCreate(episodeId, sceneId)}>{t('workbench.actions.newShotboard')}</Button>
                 </div>
               )}
             />
@@ -2840,8 +2982,8 @@ export default function WorkbenchPanel({
         return (
           <div className="wb08-preview">
             <EmptyState
-              title="当前分集还没有场次。"
-              action={<Button variant="primary" onClick={() => openSceneCreate(currentEpisode.episodeBizId)}>新建场次</Button>}
+              title={t('workbench.empty.episodeNoScenes')}
+              action={<Button variant="primary" onClick={() => openSceneCreate(currentEpisode.episodeBizId)}>{t('workbench.actions.newScene')}</Button>}
             />
           </div>
         )
@@ -2851,13 +2993,13 @@ export default function WorkbenchPanel({
         return (
           <div className="wb08-preview">
             <EmptyState
-              title="当前场次还没有镜头。"
-              action={<Button variant="primary" onClick={() => openShotCreate(episodeId, sceneId)}>添加镜头</Button>}
+              title={t('workbench.empty.sceneNoShots')}
+              action={<Button variant="primary" onClick={() => openShotCreate(episodeId, sceneId)}>{t('workbench.actions.addShot')}</Button>}
             />
           </div>
         )
       }
-      return <div className="wb08-preview"><span className="wb08-empty-text">从左侧选一个镜头</span></div>
+      return <div className="wb08-preview"><span className="wb08-empty-text">{t('workbench.empty.selectShot')}</span></div>
     }
     if (currentUse) {
       return (
@@ -2868,7 +3010,7 @@ export default function WorkbenchPanel({
             ? <img src={currentUseThumb} alt={currentUse.bizId} />
             : (
               <span className="wb08-empty-text">
-                图片加载失败：{currentUse.relPath}（记录保留）
+                {t('workbench.preview.imageLoadFailed', { path: currentUse.relPath })}
                 <button
                   className="ghost"
                   style={{ marginLeft: 8 }}
@@ -2880,7 +3022,7 @@ export default function WorkbenchPanel({
                       return next
                     })
                   }}
-                >重新加载</button>
+                >{t('common.reload')}</button>
               </span>
             )}
         </div>
@@ -2890,10 +3032,10 @@ export default function WorkbenchPanel({
       return (
         <div className="wb08-preview wb08-preview-compact">
         <EmptyState
-          title={hasImages ? '尚未指定当前使用图片' : '当前镜头尚无画面'}
+          title={hasImages ? t('workbench.preview.noCurrentTitle') : t('workbench.preview.noImageTitle')}
             description={hasImages
-              ? '请在下方选择一张已采用首帧，点「设为当前使用图片」。不会自动挑一张。'
-              : '你可以生成镜头图片或导入外部图片。'}
+              ? t('workbench.preview.noCurrentDesc')
+              : t('workbench.preview.noImageDesc')}
           />
       </div>
     )
@@ -2919,38 +3061,40 @@ export default function WorkbenchPanel({
               type="button"
               className="asset-img-preview"
               onClick={openImage}
-              title={compareMode ? '选择这张图片进行对比' : '查看大图'}
+              title={compareMode ? t('workbench.imageCard.pickForCompare') : t('workbench.imageCard.openLarge')}
             >
               {thumbs[v.relPath]
                 ? <img src={thumbs[v.relPath]} alt={v.fileName} />
-                : <span className="asset-thumb-ph">无预览</span>}
+                : <span className="asset-thumb-ph">{t('workbench.common.noPreview')}</span>}
             </button>
             {compareMode && (
               <label
                 className="asset-img-check"
-                title={`加入对比（最多 ${COMPARE_LIMIT} 张）`}
+                title={t('workbench.compare.addTitle', { count: COMPARE_LIMIT })}
               >
                 <input
                   type="checkbox"
                   checked={pickedForCompare}
                   onChange={() => toggleCompare(compareKey)}
-                  aria-label={`选择 ${v.fileName} 进行对比`}
+                  aria-label={t('workbench.compare.selectAria', { name: v.fileName })}
                 />
               </label>
             )}
           <div className="asset-img-body">
             <div className="asset-img-row">
-              <span className="asset-img-ver" title={zhId(v.bizId)}>版本{pad3(v.versionNo)}</span>
+              <span className="asset-img-ver" title={zhId(v.bizId)}>{t('workbench.version', { number: pad3(v.versionNo) })}</span>
               <span className={`chip ${isAdopted ? 'c-ok' : isCandidate ? 'c-pending' : 'c-missing'}`}>
-                {isAdopted ? '已采用' : isCandidate ? '候选' : v.reviewStatus}
+                {isAdopted
+                  ? t('workbench.reviewStatus.adopted')
+                  : isCandidate ? t('workbench.reviewStatus.candidate') : workbenchReviewStatusText(v.reviewStatus)}
               </span>
             </div>
             <div className="asset-img-row">
-              {isCurrent && <span className="chip c-ok">当前使用</span>}
-              {v.isDefault && !isCurrent && <span className="chip c-ok">默认</span>}
+              {isCurrent && <span className="chip c-ok">{t('workbench.badges.current')}</span>}
+              {v.isDefault && !isCurrent && <span className="chip c-ok">{t('workbench.badges.default')}</span>}
               {failed && (
-                <span className="chip c-missing" title={v.fileStatusReason ?? MEDIA_FILE_STATUS_LABEL[v.fileStatus]}>
-                  {MEDIA_FILE_STATUS_LABEL[v.fileStatus]}
+                <span className="chip c-missing" title={v.fileStatusReason ?? workbenchFileStatusText(v.fileStatus)}>
+                  {workbenchFileStatusText(v.fileStatus)}
                 </span>
               )}
             </div>
@@ -2963,10 +3107,10 @@ export default function WorkbenchPanel({
               <span className="muted">{new Date(v.createdAt).toLocaleDateString()}</span>
             </div>
           </div>
-          <Tooltip content="图片操作">
+          <Tooltip content={t('workbench.tooltip.imageActions')}>
             <button
               className="asset-more"
-              aria-label="图片操作"
+              aria-label={t('workbench.tooltip.imageActions')}
               aria-haspopup="menu"
               aria-expanded={imageMenu === v.bizId}
               onClick={(e) => {
@@ -2977,30 +3121,30 @@ export default function WorkbenchPanel({
           </Tooltip>
           {imageMenu === v.bizId && (
             <div className="asset-card-menu" role="menu" onClick={(e) => e.stopPropagation()}>
-                <button role="menuitem" onClick={() => { setImageMenu(null); openShotPreview(compareKey) }}>查看大图</button>
-              <button role="menuitem" onClick={() => { setImageMenu(null); void openParams(v) }}>查看生成参数</button>
+                <button role="menuitem" onClick={() => { setImageMenu(null); openShotPreview(compareKey) }}>{t('workbench.imageCard.openLarge')}</button>
+              <button role="menuitem" onClick={() => { setImageMenu(null); void openParams(v) }}>{t('workbench.actions.viewParams')}</button>
               {isCandidate && (
                 <button role="menuitem" disabled={failed || busy !== null} onClick={() => { setImageMenu(null); void imageAction('adopt', v) }}>
-                  确认采用
+                  {t('workbench.actions.adopt')}
                 </button>
               )}
               {isAdopted && !isCurrent && (
                 <button role="menuitem" disabled={failed || busy !== null} onClick={() => { setImageMenu(null); void imageAction('current', v) }}>
-                  设为当前使用
+                  {t('workbench.actions.setCurrent')}
                 </button>
               )}
               {isAdopted && (
                 <button role="menuitem" disabled={busy !== null} onClick={() => { setImageMenu(null); void imageAction('unadopt', v) }}>
-                  撤销采用
+                  {t('workbench.actions.unadopt')}
                 </button>
               )}
               {failed && (
                 <button role="menuitem" disabled={busy !== null} onClick={() => { setImageMenu(null); void relinkImage(v) }}>
-                  重新定位文件…
+                  {t('workbench.actions.relinkFile')}
                 </button>
               )}
               <button role="menuitem" className="danger" disabled={busy !== null} onClick={() => { setImageMenu(null); void imageAction('delete', v) }}>
-                删除图片
+                {t('workbench.actions.deleteImage')}
               </button>
             </div>
           )}
@@ -3031,18 +3175,18 @@ export default function WorkbenchPanel({
           <div className="asset-middle-title">
             <div className="wb08-center-title-row">
                 <h2>{shotLabelOf(ep!, shot)}</h2>
-                <Button variant="primary" disabled={busy !== null} onClick={openGenerate}>生成首帧</Button>
-                <Button variant="ghost" disabled={busy !== null} onClick={() => void pickAndPreviewImages()}>导入图片</Button>
+                <Button variant="primary" disabled={busy !== null} onClick={openGenerate}>{t('workbench.actions.generateFirstFrame')}</Button>
+                <Button variant="ghost" disabled={busy !== null} onClick={() => void pickAndPreviewImages()}>{t('workbench.actions.importImage')}</Button>
                 {compareMode && (
                   <Button
                     variant="primary"
                     disabled={!canStartCompare(comparePick)}
                     onClick={() => startCompare(comparePick)}
                     title={canStartCompare(comparePick)
-                      ? '并排查看这两张首帧'
-                      : `还需要选择 ${COMPARE_LIMIT - comparePick.length} 张`}
+                      ? t('workbench.compare.readyTitle')
+                      : t('workbench.compare.needMore', { count: COMPARE_LIMIT - comparePick.length })}
                   >
-                    开始对比{canStartCompare(comparePick) ? `（${COMPARE_LIMIT}）` : ''}
+                    {t('workbench.compare.start')}{canStartCompare(comparePick) ? t('workbench.compare.startCount', { count: COMPARE_LIMIT }) : ''}
                   </Button>
                 )}
                 <Button
@@ -3050,35 +3194,35 @@ export default function WorkbenchPanel({
                   disabled={busy !== null || (!compareMode && shotPreviewItems.length < COMPARE_LIMIT)}
                   onClick={() => { if (compareMode) exitCompareMode(); else enterCompareMode() }}
                   title={compareMode
-                    ? '退出首帧对比选择'
+                    ? t('workbench.compare.exitTitle')
                     : shotPreviewItems.length < COMPARE_LIMIT
-                      ? `至少需要 ${COMPARE_LIMIT} 张可预览首帧才能对比`
-                      : '选择两张首帧并排对比（已保存版本与待保存结果都能选）'}
+                      ? t('workbench.compare.needPreview', { count: COMPARE_LIMIT })
+                      : t('workbench.compare.enterTitle')}
                 >
-                  {compareMode ? '退出对比' : '对比图片'}
+                  {compareMode ? t('workbench.compare.exit') : t('workbench.compare.enter')}
                 </Button>
               </div>
             <span className="asset-meta">
-              <span>{sc ? `${sceneLabelOf(sc)}${sc.name ? ` ${sc.name}` : ''}` : '（无场次）'}</span>
-              <span>首帧 {imageVersions.length} 张</span>
-              <span>视频 {videos.length} 条</span>
-              <span>{currentUse ? `当前使用 版本${pad3(currentUse.versionNo)}` : '未指定当前使用首帧'}</span>
-              {shot && <span className="muted">视频任务：{shot.videoStatus}</span>}
-              {dirty && <span className="chip c-pending">待保存</span>}
+              <span>{sc ? `${sceneLabelOf(sc)}${sc.name ? ` ${sc.name}` : ''}` : t('workbench.common.noScene')}</span>
+              <span>{t('workbench.meta.images', { count: imageVersions.length })}</span>
+              <span>{t('workbench.meta.videos', { count: videos.length })}</span>
+              <span>{currentUse ? t('workbench.meta.currentUse', { number: pad3(currentUse.versionNo) }) : t('workbench.meta.noCurrentImage')}</span>
+              {shot && <span className="muted">{t('workbench.meta.videoJob', { status: workbenchVideoStatusText(shot.videoStatus) })}</span>}
+              {dirty && <span className="chip c-pending">{t('workbench.badges.pendingSave')}</span>}
             </span>
           </div>
         </header>
 
         {pendingResults.length > 0 && (
-          <section className="asset-pending wb08-pending-results" aria-label="待保存首帧">
+          <section className="asset-pending wb08-pending-results" aria-label={t('workbench.pending.aria')}>
             <div className="asset-pending-head">
-              <strong>待保存首帧</strong>
+              <strong>{t('workbench.pending.title')}</strong>
               <button
                 className="primary asset-mini"
                 disabled={busy !== null}
                 onClick={() => void saveAllPendingShotResults()}
               >
-                {busy === 'savePendingAll' ? '保存中…' : `全部保存（${pendingResults.length}）`}
+                {busy === 'savePendingAll' ? t('workbench.save.saving') : t('workbench.pending.saveAll', { count: pendingResults.length })}
               </button>
               </div>
               <div className="asset-pending-list">
@@ -3093,21 +3237,21 @@ export default function WorkbenchPanel({
                     {compareMode && (
                       <label
                         className="asset-img-check"
-                        title={`加入对比（最多 ${COMPARE_LIMIT} 张）`}
+                        title={t('workbench.compare.addTitle', { count: COMPARE_LIMIT })}
                       >
                         <input
                           type="checkbox"
                           checked={pickedForCompare}
                           onChange={() => toggleCompare(pendingKey)}
-                          aria-label={`选择 ${zhId(p.resultBizId)} 进行对比`}
+                          aria-label={t('workbench.compare.selectAria', { name: zhId(p.resultBizId) })}
                         />
                       </label>
                     )}
                     <button
                       className="wb08-pending-thumb"
                       title={compareMode
-                        ? '选择这张图片进行对比'
-                        : `${zhId(p.resultBizId)} · 查看结果`}
+                        ? t('workbench.imageCard.pickForCompare')
+                        : t('workbench.pending.viewResult', { id: zhId(p.resultBizId) })}
                       onClick={() => {
                         if (compareMode) {
                           toggleCompare(pendingKey)
@@ -3118,7 +3262,7 @@ export default function WorkbenchPanel({
                     >
                       {p.localPath && thumbs[p.localPath]
                         ? <img src={thumbs[p.localPath]} alt={p.resultBizId} />
-                        : <span className="wb08-noimg">无预览</span>}
+                        : <span className="wb08-noimg">{t('workbench.common.noPreview')}</span>}
                     </button>
                     <div className="wb08-pending-meta">
                       <span>{zhId(p.resultBizId)}</span>
@@ -3129,7 +3273,7 @@ export default function WorkbenchPanel({
                       disabled={busy !== null}
                       onClick={() => void savePendingShotResult(p)}
                     >
-                      {busy === `savePending:${p.resultBizId}` ? '保存中…' : '保存到当前镜头'}
+                      {busy === `savePending:${p.resultBizId}` ? t('workbench.save.saving') : t('workbench.actions.saveToCurrentShot')}
                     </button>
                   </div>
                   )
@@ -3139,31 +3283,31 @@ export default function WorkbenchPanel({
           )}
 
           {compareMode && (
-            <section className="asset-compare-bar" aria-label="首帧图片对比选择">
-              <strong>图片对比</strong>
-              <span className="muted">已选 {comparePick.length} / {COMPARE_LIMIT} 张</span>
+            <section className="asset-compare-bar" aria-label={t('workbench.compare.barAria')}>
+              <strong>{t('workbench.compare.title')}</strong>
+              <span className="muted">{t('workbench.compare.selectedCount', { selected: comparePick.length, total: COMPARE_LIMIT })}</span>
               <span className="muted">
-                点击图片或勾选框选择；至少 {COMPARE_LIMIT} 张、最多 {COMPARE_LIMIT} 张
+                {t('workbench.compare.hint', { count: COMPARE_LIMIT })}
               </span>
             </section>
           )}
 
           {imageVersions.length === 0 ? renderPreview() : (
-          <section className="wb08-media-section wb08-media-images" aria-label="首帧图片">
+          <section className="wb08-media-section wb08-media-images" aria-label={t('workbench.media.imagesAria')}>
             <div className="asset-view-bar">
-              <div className="asset-view-tabs" role="tablist" aria-label="首帧图片筛选">
-                {IMAGE_TABS.map((t) => (
+              <div className="asset-view-tabs" role="tablist" aria-label={t('workbench.media.imageFilterAria')}>
+                {IMAGE_TABS.map((tab) => (
                   <button
-                    key={t.key}
+                    key={tab.key}
                     role="tab"
-                    aria-selected={imageTab === t.key}
-                    className={`asset-view-tab${imageTab === t.key ? ' on' : ''}`}
-                    onClick={() => setImageTab(t.key)}
+                    aria-selected={imageTab === tab.key}
+                    className={`asset-view-tab${imageTab === tab.key ? ' on' : ''}`}
+                    onClick={() => setImageTab(tab.key)}
                   >
-                    {t.label}
+                    {t(tab.labelKey)}
                     <span className="asset-view-count">{
-                      t.key === 'all' ? imageVersions.length
-                        : t.key === 'candidate' ? imageVersions.filter((v) => v.reviewStatus === 'candidate').length
+                      tab.key === 'all' ? imageVersions.length
+                        : tab.key === 'candidate' ? imageVersions.filter((v) => v.reviewStatus === 'candidate').length
                           : adoptedImages.length
                     }</span>
                   </button>
@@ -3172,31 +3316,38 @@ export default function WorkbenchPanel({
             </div>
             <div className="asset-img-grid wb08-shot-image-grid">
               {shownImages.length === 0 && (
-                <p className="empty">{imageTab === 'candidate' ? '当前没有待审核图片' : imageTab === 'adopted' ? '还没有已采用首帧' : '这一镜还没有图片'}</p>
+                <p className="empty">{imageTab === 'candidate'
+                  ? t('workbench.empty.imagesCandidate')
+                  : imageTab === 'adopted' ? t('workbench.empty.imagesAdopted') : t('workbench.empty.imagesNone')}</p>
               )}
               {shownImages.map(renderImageCard)}
             </div>
           </section>
         )}
 
-          <section className={`wb08-media-section wb08-media-videos${videos.length === 0 && pendingVideoResults.length === 0 ? ' is-empty' : ''}`} aria-label="视频">
+          <section className={`wb08-media-section wb08-media-videos${videos.length === 0 && pendingVideoResults.length === 0 ? ' is-empty' : ''}`} aria-label={t('workbench.media.videosAria')}>
           <div className="wb08-media-section-head">
-            <div><b>视频</b><span className="muted">{videos.length} 条</span></div>
+            <div><b>{t('workbench.media.videosTitle')}</b><span className="muted">{t('workbench.count.videos', { count: videos.length })}</span></div>
             <div className="row-actions">
               <Button
                 variant="primary"
                 disabled={!detail || adoptedImages.length === 0 || busy !== null || videoRunning !== null}
                 title={videoRunning
-                  ? `当前镜头有进行中的视频任务 ${videoRunning.jobBizId}（${JOB_STATUS_LABEL[videoRunning.status]}）`
-                  : adoptedImages.length === 0 ? '请先为当前镜头准备并采用一张首帧图' : '选择首帧图并进入视频生成'}
+                  ? t('workbench.video.runningTitle', {
+                    id: videoRunning.jobBizId,
+                    status: workbenchJobStatusText(videoRunning.status),
+                  })
+                  : adoptedImages.length === 0 ? t('workbench.video.needFirstFrame') : t('workbench.video.generateTitle')}
                 onClick={() => void openVideo()}
-              >{videoRunning ? `视频任务进行中（${JOB_STATUS_LABEL[videoRunning.status]}）` : '生成视频'}</Button>
+              >{videoRunning
+                  ? t('workbench.video.runningButton', { status: workbenchJobStatusText(videoRunning.status) })
+                  : t('workbench.actions.generateVideo')}</Button>
               <Button
                 variant="ghost"
                 disabled={!detail || busy !== null}
-                title="选择本地视频（mp4 / mov）导入当前镜头，作为待审核视频版本；无需生成任务"
+                title={t('workbench.video.importTitle')}
                 onClick={() => void importShotVideos()}
-              >{busy === 'import-video' ? '导入中…' : '导入视频'}</Button>
+              >{busy === 'import-video' ? t('workbench.common.importing') : t('workbench.actions.importVideo')}</Button>
             </div>
           </div>
             {pendingVideoResults.length > 0 && (
@@ -3209,31 +3360,31 @@ export default function WorkbenchPanel({
                           type="button"
                           className="wb08-pending-video-thumb"
                           onClick={() => setVideoPreview({ relPath: String(r.localPath), title: zhId(r.resultBizId) })}
-                        >▶ 播放视频</button>
+                        >{t('workbench.video.play')}</button>
                       )
-                      : <div className="wb08-video-pending-empty">视频已下载，等待保存</div>}
+                      : <div className="wb08-video-pending-empty">{t('workbench.video.downloadedPending')}</div>}
                     <div className="wb08-pending-video-meta">
                       <b>{zhId(r.resultBizId)}</b>
-                      <span className="muted">{r.modelId}{r.duration ? ` · ${r.duration} 秒` : ''}</span>
+                      <span className="muted">{r.modelId}{r.duration ? t('workbench.video.durationSuffix', { seconds: r.duration }) : ''}</span>
                     </div>
                     <div className="row-actions">
                       <button
                         className="primary asset-mini"
                         disabled={busy !== null}
                         onClick={() => void resolvePendingVideo(r.resultBizId, false)}
-                      >{busy === `video-result:${r.resultBizId}` ? '保存中…' : '保存到当前镜头'}</button>
+                      >{busy === `video-result:${r.resultBizId}` ? t('workbench.save.saving') : t('workbench.actions.saveToCurrentShot')}</button>
                       <button
                         className="ghost asset-mini"
                         disabled={busy !== null}
                         onClick={() => void resolvePendingVideo(r.resultBizId, true)}
-                      >保存并采用</button>
+                      >{t('workbench.actions.saveAndAdopt')}</button>
                     </div>
                   </article>
                 ))}
               </div>
             )}
             {videos.length === 0 ? (
-              pendingVideoResults.length === 0 ? <p className="empty">暂无视频</p> : null
+              pendingVideoResults.length === 0 ? <p className="empty">{t('workbench.empty.noVideos')}</p> : null
           ) : (
             <div className="wb08-video-grid">
               {videos.map((v) => {
@@ -3247,27 +3398,31 @@ export default function WorkbenchPanel({
                       <button
                         type="button"
                         className="asset-img-preview wb08-video-preview"
-                        title="播放视频"
-                        onClick={() => setVideoPreview({ relPath: v.relPath, title: `版本${pad3(v.versionNo)}` })}
+                        title={t('workbench.video.playTitle')}
+                        onClick={() => setVideoPreview({ relPath: v.relPath, title: t('workbench.version', { number: pad3(v.versionNo) }) })}
                       >
                         {thumbs[v.relPath]
                           ? <img src={thumbs[v.relPath]} alt={v.fileName} />
-                          : <span className="asset-thumb-ph">无预览</span>}
+                          : <span className="asset-thumb-ph">{t('workbench.common.noPreview')}</span>}
                         <span className="wb08-video-play">▶</span>
                       </button>
                     <div className="asset-img-body">
                       <div className="asset-img-row">
-                        <span className="asset-img-ver" title={zhId(v.bizId)}>版本{pad3(v.versionNo)}</span>
+                        <span className="asset-img-ver" title={zhId(v.bizId)}>{t('workbench.version', { number: pad3(v.versionNo) })}</span>
                         <span className={`chip ${adopted ? 'c-ok' : pendingReview ? 'c-pending' : 'c-missing'}`}>
-                          {adopted ? '已采用' : pendingReview ? '待审核' : rejected ? '未采用' : v.reviewStatus}
+                          {adopted
+                            ? t('workbench.reviewStatus.adopted')
+                            : pendingReview
+                              ? t('workbench.reviewStatus.pendingReview')
+                              : rejected ? t('workbench.reviewStatus.rejected') : workbenchReviewStatusText(v.reviewStatus)}
                         </span>
                       </div>
                       <div className="asset-img-row">
-                        {isDefault && <span className="chip c-ok">默认</span>}
-                        {v.inputMediaVersionBizId && <span className="muted">输入 {zhId(v.inputMediaVersionBizId)}</span>}
+                        {isDefault && <span className="chip c-ok">{t('workbench.badges.default')}</span>}
+                        {v.inputMediaVersionBizId && <span className="muted">{t('workbench.video.input', { id: zhId(v.inputMediaVersionBizId) })}</span>}
                         {failed && (
-                          <span className="chip c-missing" title={v.fileStatusReason ?? MEDIA_FILE_STATUS_LABEL[v.fileStatus]}>
-                            {MEDIA_FILE_STATUS_LABEL[v.fileStatus]}
+                          <span className="chip c-missing" title={v.fileStatusReason ?? workbenchFileStatusText(v.fileStatus)}>
+                            {workbenchFileStatusText(v.fileStatus)}
                           </span>
                         )}
                       </div>
@@ -3277,10 +3432,10 @@ export default function WorkbenchPanel({
                         </div>
                       )}
                     </div>
-                    <Tooltip content="视频操作">
+                    <Tooltip content={t('workbench.tooltip.videoActions')}>
                       <button
                         className="asset-more"
-                        aria-label="视频操作"
+                        aria-label={t('workbench.tooltip.videoActions')}
                         aria-haspopup="menu"
                         aria-expanded={imageMenu === v.bizId}
                         onClick={(e) => {
@@ -3291,39 +3446,39 @@ export default function WorkbenchPanel({
                     </Tooltip>
                     {imageMenu === v.bizId && (
                       <div className="asset-card-menu" role="menu" onClick={(e) => e.stopPropagation()}>
-                        <button role="menuitem" onClick={() => { setImageMenu(null); void openParams(v) }}>查看生成参数</button>
+                        <button role="menuitem" onClick={() => { setImageMenu(null); void openParams(v) }}>{t('workbench.actions.viewParams')}</button>
                         {pendingReview && (
                           <button role="menuitem" disabled={failed || busy !== null} onClick={() => { setImageMenu(null); void videoAction('adopt', v) }}>
-                            确认采用
+                            {t('workbench.actions.adopt')}
                           </button>
                         )}
                         {pendingReview && (
                           <button role="menuitem" disabled={busy !== null} onClick={() => { setImageMenu(null); void videoAction('reject', v) }}>
-                            暂不采用
+                            {t('workbench.actions.reject')}
                           </button>
                         )}
                         {adopted && (
                           <button role="menuitem" disabled={busy !== null} onClick={() => { setImageMenu(null); void videoAction('reject', v) }}>
-                            撤销采用
+                            {t('workbench.actions.unadopt')}
                           </button>
                         )}
                         {adopted && !isDefault && (
                           <button role="menuitem" disabled={failed || busy !== null} onClick={() => { setImageMenu(null); void videoAction('default', v) }}>
-                            设为默认
+                            {t('workbench.actions.setDefault')}
                           </button>
                         )}
                         {adopted && isDefault && (
                           <button role="menuitem" disabled={busy !== null} onClick={() => { setImageMenu(null); void videoAction('undefault', v) }}>
-                            取消默认
+                            {t('workbench.actions.clearDefault')}
                           </button>
                         )}
                         {v.fileStatus !== 'ok' && (
                           <button role="menuitem" disabled={busy !== null} onClick={() => { setImageMenu(null); void relinkImage(v, 'video') }}>
-                            重新定位文件…
+                            {t('workbench.actions.relinkFile')}
                           </button>
                         )}
                         <button role="menuitem" className="danger" disabled={busy !== null} onClick={() => { setImageMenu(null); void videoAction('delete', v) }}>
-                          删除视频
+                          {t('workbench.actions.deleteVideo')}
                         </button>
                       </div>
                     )}
@@ -3373,11 +3528,11 @@ function renderBatchWorkspace(): React.JSX.Element {
         ? batchPromptFinalOf(focusDetail, batchShotPrompts[focusId])
         : ''
       const focusPromptSourceLabel = {
-        manual: '手动编辑',
-        shot_image: '导入的镜头提示词',
-        description: '镜头描述',
-        dialogue: '台词',
-        empty: '暂无提示词',
+        manual: t('workbench.promptSource.manual'),
+        shot_image: t('workbench.promptSource.shotImage'),
+        description: t('workbench.promptSource.description'),
+        dialogue: t('workbench.promptSource.dialogue'),
+        empty: t('workbench.promptSource.empty'),
       }[focusPromptBase.source]
       const focusPromptEdited = focusId ? isPromptEdited(focusId) : false
         const setFocusParam = (
@@ -3400,9 +3555,9 @@ function renderBatchWorkspace(): React.JSX.Element {
           if (focusDetail) {
             const seenVersions = new Set<string>()
             const directKinds = [
-              ['character', '角色', focusDetail.characters],
-              ['scene', '场景', focusDetail.scenes],
-              ['prop', '道具', focusDetail.props],
+              ['character', t('workbench.assetType.character'), focusDetail.characters],
+              ['scene', t('workbench.assetType.scene'), focusDetail.scenes],
+              ['prop', t('workbench.assetType.prop'), focusDetail.props],
             ] as const
             for (const [kind, typeLabel, list] of directKinds) {
               for (const ref of list) {
@@ -3416,7 +3571,7 @@ function renderBatchWorkspace(): React.JSX.Element {
                     key: `${kind}:${ref.bizId}:missing`,
                     relPath: null,
                     title: ref.name,
-                    subtitle: `${typeLabel} · 没有已采用图片`,
+                    subtitle: t('workbench.reference.typeMissingAdopted', { type: typeLabel }),
                     missing: true,
                   })
                   continue
@@ -3427,7 +3582,12 @@ function renderBatchWorkspace(): React.JSX.Element {
                   key: `${kind}:${ref.bizId}`,
                   relPath: picked.relPath,
                   title: ref.name,
-                  subtitle: `${typeLabel} · ${viewKindTagLabel(picked.viewKind, kind)} · v${pad3(picked.versionNo)}${picked.isDefault ? ' · 默认' : ''}`,
+                  subtitle: t('workbench.reference.typeVersion', {
+                    type: typeLabel,
+                    viewKind: workbenchViewKindText(picked.viewKind),
+                    number: pad3(picked.versionNo),
+                    defaultSuffix: picked.isDefault ? t('workbench.reference.defaultSuffix') : '',
+                  }),
                   missing: false,
                 })
               }
@@ -3438,7 +3598,10 @@ function renderBatchWorkspace(): React.JSX.Element {
                   key: `auto:${r.relationBizId}`,
                   relPath: null,
                   title: r.target.name,
-                  subtitle: `自动引用 · ${r.source.name} → ${r.target.name} · 缺少已采用图`,
+                  subtitle: t('workbench.reference.autoMissing', {
+                    source: r.source.name,
+                    target: r.target.name,
+                  }),
                   missing: true,
                 })
                 continue
@@ -3449,86 +3612,95 @@ function renderBatchWorkspace(): React.JSX.Element {
                 key: `auto:${r.relationBizId}`,
                 relPath: r.image.relPath,
                 title: r.target.name,
-                subtitle: `自动引用 · ${r.source.name} → ${r.target.name} · ${r.relationType === 'face' ? '面部特写' : r.relationType === 'body' ? '全身 / 三视图' : r.relationType} · ${viewKindTagLabel(r.image.viewKind, 'character')}`,
+                subtitle: t('workbench.reference.autoWithImage', {
+                  source: r.source.name,
+                  target: r.target.name,
+                  relation: r.relationType === 'face'
+                    ? t('workbench.relation.face')
+                    : r.relationType === 'body' ? t('workbench.relation.body') : r.relationType,
+                  viewKind: workbenchViewKindText(r.image.viewKind),
+                }),
                 missing: false,
               })
             }
           }
         return (
-        <section className="wb08-center wb08-batch-workspace" aria-label="批量生成工作区">
+        <section className="wb08-center wb08-batch-workspace" aria-label={t('workbench.batch.workspaceAria')}>
           <div className="wb08-batch-head">
             <div>
-                <b>{batch.kind === 'image' ? '批量首帧生成' : '批量视频生成'}</b>
+                <b>{batch.kind === 'image' ? t('workbench.batch.titleImage') : t('workbench.batch.titleVideo')}</b>
                   <p className="muted">
-                    已选 {ids.length} 镜 · 已编辑 {editedCount} 镜
+                    {t('workbench.batch.summary', { selected: ids.length, edited: editedCount })}
                     {batch.kind === 'video' && (
                       <>
                         {' · '}
-                        <span className="wb08-batch-note">没有首帧的分镜任务不会被提交</span>
+                        <span className="wb08-batch-note">{t('workbench.batch.videoMissingNote')}</span>
                       </>
                     )}
                   </p>
             </div>
                 <div className="row-actions">
-                  <button className="ghost" disabled={batchBusy || batchImportBusy} onClick={closeBatchWorkspace}>取消</button>
+                  <button className="ghost" disabled={batchBusy || batchImportBusy} onClick={closeBatchWorkspace}>{t('common.cancel')}</button>
                   <button
                     className="primary"
                     disabled={batchBusy || batchImportBusy || (batch.kind === 'video' && ids.length > 0
                       && batchVideoMissingIds.length === ids.length)}
                   title={batch.kind === 'video' && ids.length > 0
                     && batchVideoMissingIds.length === ids.length
-                    ? '选中的镜头还没有已采用的首帧'
+                    ? t('workbench.batch.noFirstFrameTitle')
                     : undefined}
                   onClick={() => void submitBatch()}
                 >
-                  {batchBusy ? '提交中…' : batch.kind === 'image' ? '确认生成首帧' : '确认生成视频'}
+                  {batchBusy ? t('workbench.batch.submitting') : batch.kind === 'image' ? t('workbench.batch.confirmImage') : t('workbench.batch.confirmVideo')}
                 </button>
               </div>
               </div>
               <div className="wb08-batch-workspace-body">
             <div className="wb08-batch-params">
               <label className="wb08-modal-field">
-                <span>模型（留空 = 默认）</span>
+                <span>{t('workbench.batch.modelLabel')}</span>
                 <input value={batchParams.model} onChange={(e) => setBatchParams((p) => ({ ...p, model: e.target.value }))} />
               </label>
               {batch.kind === 'image' ? (
                 <>
                   <label className="wb08-modal-field">
-                    <span>尺寸</span>
-                    <input value={batchParams.size} onChange={(e) => setBatchParams((p) => ({ ...p, size: e.target.value }))} placeholder="留空自动（按提示词比例）" />
+                    <span>{t('workbench.batch.sizeLabel')}</span>
+                    <input value={batchParams.size} onChange={(e) => setBatchParams((p) => ({ ...p, size: e.target.value }))} placeholder={t('workbench.batch.sizePlaceholder')} />
                   </label>
                   <label className="wb08-modal-field">
-                    <span>画面比例</span>
-                    <input value={batchParams.aspectRatio} onChange={(e) => setBatchParams((p) => ({ ...p, aspectRatio: e.target.value }))} placeholder="自动（按提示词比例）" />
+                    <span>{t('workbench.batch.aspectRatioLabel')}</span>
+                    <input value={batchParams.aspectRatio} onChange={(e) => setBatchParams((p) => ({ ...p, aspectRatio: e.target.value }))} placeholder={t('workbench.batch.aspectAutoPlaceholder')} />
                   </label>
                   <label className="wb08-modal-field">
-                    <span>每镜张数</span>
+                    <span>{t('workbench.batch.nLabel')}</span>
                     <input type="number" min={1} max={8} value={batchParams.n} onChange={(e) => setBatchParams((p) => ({ ...p, n: Math.max(1, Number(e.target.value) || 1) }))} />
                   </label>
                 </>
               ) : (
                 <>
                   <label className="wb08-modal-field">
-                    <span>时长（秒）</span>
+                    <span>{t('workbench.batch.durationLabel')}</span>
                     <input type="number" min={1} value={batchParams.duration} onChange={(e) => setBatchParams((p) => ({ ...p, duration: Math.max(1, Number(e.target.value) || 1) }))} />
                   </label>
                   <label className="wb08-modal-field">
-                    <span>画面比例</span>
-                    <input value={batchParams.aspectRatio} onChange={(e) => setBatchParams((p) => ({ ...p, aspectRatio: e.target.value }))} placeholder="自动（按提示词比例）" />
+                    <span>{t('workbench.batch.aspectRatioLabel')}</span>
+                    <input value={batchParams.aspectRatio} onChange={(e) => setBatchParams((p) => ({ ...p, aspectRatio: e.target.value }))} placeholder={t('workbench.batch.aspectAutoPlaceholder')} />
                   </label>
                 </>
               )}
             </div>
 
             <div className="wb08-batch-queue-editor">
-              <aside className="wb08-batch-queue" aria-label="已选镜头队列">
-                {ids.length === 0 && <p className="asset-empty">没有选中的镜头。</p>}
+              <aside className="wb08-batch-queue" aria-label={t('workbench.batch.queueAria')}>
+                {ids.length === 0 && <p className="asset-empty">{t('workbench.empty.noSelectedShots')}</p>}
                 {ids.map((shotBizId, index) => {
                   const loc = allShots.find((x) => x.shot.shotBizId === shotBizId)
                   const label = loc ? shotLabelOf(loc.episode, loc.shot) : shotBizId
                     const p = batchShotParams[shotBizId]
                     const promptEdited = isPromptEdited(shotBizId)
-                    const countText = batch.kind === 'image' ? `${p?.n.trim() || batchParams.n} 张` : '1 条'
+                    const countText = batch.kind === 'image'
+                      ? t('workbench.count.images', { count: p?.n.trim() || batchParams.n })
+                      : t('workbench.count.videos', { count: 1 })
                     const videoCount = batchShotDetails[shotBizId]?.videos?.length ?? 0
                   return (
                     <button
@@ -3539,24 +3711,24 @@ function renderBatchWorkspace(): React.JSX.Element {
                     >
                       <span className="wb08-batch-queue-top">
                         <b>{label}</b>
-                        <span className="muted">预计 {countText}</span>
+                        <span className="muted">{t('workbench.batch.estimate', { count: countText })}</span>
                       </span>
                       <span className="wb08-batch-queue-desc">
-                        {loc?.shot.description || loc?.shot.dialogue || '（无描述）'}
+                        {loc?.shot.description || loc?.shot.dialogue || t('workbench.common.noDescription')}
                       </span>
                       <span className="wb08-batch-queue-tags">
                         <span className={`chip ${promptEdited ? 'c-pending' : ''}`}>
-                          {promptEdited ? '提示词已编辑' : '自动提示词'}
+                          {promptEdited ? t('workbench.batch.promptEdited') : t('workbench.batch.promptAuto')}
                         </span>
-                          {hasOverride(shotBizId) && <span className="chip c-pending">逐镜参数</span>}
-                          {batch.kind === 'image' && batchUseTempRefs[shotBizId] && <span className="chip c-ok">临时参考</span>}
+                          {hasOverride(shotBizId) && <span className="chip c-pending">{t('workbench.batch.perShotParams')}</span>}
+                          {batch.kind === 'image' && batchUseTempRefs[shotBizId] && <span className="chip c-ok">{t('workbench.batch.tempRef')}</span>}
                             {batch.kind === 'video' && batchVideoMissingIds.includes(shotBizId) && (
-                              <span className="chip c-missing">缺少首帧</span>
+                              <span className="chip c-missing">{t('workbench.batch.missingFirstFrame')}</span>
                             )}
                             {batch.kind === 'video' && videoCount > 0 && (
-                              <span className="chip">已有视频 {videoCount}</span>
+                              <span className="chip">{t('workbench.batch.existingVideos', { count: videoCount })}</span>
                             )}
-                        {index === 0 && ids.length > 1 ? <span className="muted">起始镜头</span> : null}
+                        {index === 0 && ids.length > 1 ? <span className="muted">{t('workbench.batch.startingShot')}</span> : null}
                       </span>
                     </button>
                   )
@@ -3564,29 +3736,33 @@ function renderBatchWorkspace(): React.JSX.Element {
               </aside>
 
               {focusId ? (
-                <div className="wb08-batch-editor" key={focusId} aria-label="当前镜头生成配置">
+                <div className="wb08-batch-editor" key={focusId} aria-label={t('workbench.batch.editorAria')}>
                   <header className="wb08-batch-editor-head">
                     <div>
                       <strong>{focusLabel}</strong>
                       <span className="asset-meta">
-                        {focusLoc ? `${sceneLabelOf(focusLoc.scene)}${focusLoc.scene.name ? ` · ${focusLoc.scene.name}` : ''}` : '（无场次）'}
+                        {focusLoc ? `${sceneLabelOf(focusLoc.scene)}${focusLoc.scene.name ? ` · ${focusLoc.scene.name}` : ''}` : t('workbench.common.noScene')}
                       </span>
                     </div>
                       <div className="row-actions">
                         <span className="muted wb08-batch-editor-status">
                           {focusDetail
-                            ? `已有首帧：已采用 ${focusAdopted} · 候选 ${focusCandidate}`
-                              + (batch.kind === 'video' ? ` · 已有视频 ${focusDetail.videos?.length ?? 0} 条` : '')
-                            : '正在读取首帧状态…'}
+                            ? t('workbench.batch.frameStatus', {
+                              adopted: focusAdopted,
+                              candidate: focusCandidate,
+                            }) + (batch.kind === 'video'
+                              ? t('workbench.batch.videoStatusSuffix', { count: focusDetail.videos?.length ?? 0 })
+                              : '')
+                            : t('workbench.batch.readingFrameStatus')}
                         </span>
                         {batch.kind === 'video' && (
                           <button
                             type="button"
                             className="ghost asset-mini"
                             disabled={!focusDetail || batchImportBusy || batchBusy}
-                            title="选择本地视频（mp4 / mov）导入当前聚焦镜头，作为待审核视频版本"
+                            title={t('workbench.batch.importVideoTitle')}
                             onClick={() => void importBatchFocusVideo()}
-                          >{batchImportBusy ? '导入中…' : '导入视频'}</button>
+                          >{batchImportBusy ? t('workbench.common.importing') : t('workbench.actions.importVideo')}</button>
                         )}
                       </div>
                   </header>
@@ -3596,8 +3772,8 @@ function renderBatchWorkspace(): React.JSX.Element {
                           {focusDetail && batchReferenceCards.length > 0 && (
                             <div className="wb08-batch-refs-above">
                               <div className="wb08-batch-refs-head">
-                                <span>引用资产</span>
-                                <span className="muted">自动确定 · 不可手动更改</span>
+                                <span>{t('workbench.batch.referenceAssets')}</span>
+                                <span className="muted">{t('workbench.batch.referenceAssetsFixed')}</span>
                               </div>
                               <div className="wb08-batch-reference-gallery">
                                   {batchReferenceCards.map((card) => (
@@ -3608,7 +3784,7 @@ function renderBatchWorkspace(): React.JSX.Element {
                                     >
                                       <span className="wb08-batch-reference-thumb">
                                         {card.missing
-                                          ? <span className="asset-thumb-ph">缺图</span>
+                                          ? <span className="asset-thumb-ph">{t('workbench.common.missingImage')}</span>
                                           : card.relPath && thumbs[card.relPath]
                                             ? <img src={thumbs[card.relPath]} alt={card.title} />
                                             : <span className="asset-thumb-ph">…</span>}
@@ -3624,10 +3800,10 @@ function renderBatchWorkspace(): React.JSX.Element {
                           )}
                         <div className="wb08-batch-prompt-section">
                         <div className="wb08-batch-prompt-head">
-                          <span>提示词</span>
+                          <span>{t('workbench.batch.promptLabel')}</span>
                           <span className="muted">
-                            来源：{focusPromptSourceLabel}
-                            {focusPromptEdited ? ' · 已手动编辑' : ' · 自动带出，可直接修改'}
+                            {t('workbench.batch.promptSource', { source: focusPromptSourceLabel })}
+                            {focusPromptEdited ? t('workbench.batch.promptManualSuffix') : t('workbench.batch.promptAutoSuffix')}
                           </span>
                         </div>
                           <textarea
@@ -3636,7 +3812,7 @@ function renderBatchWorkspace(): React.JSX.Element {
                             value={focusDetail ? focusPromptBase.text : ''}
                           disabled={!focusDetail}
                           onChange={(e) => setBatchShotPrompts((prev) => ({ ...prev, [focusId]: e.target.value }))}
-                          placeholder={focusDetail ? '该镜头没有可用提示词，请在这里填写本镜首帧提示词' : '提示词读取中…'}
+                          placeholder={focusDetail ? t('workbench.batch.promptPlaceholder') : t('workbench.batch.promptLoading')}
                         />
                         <div className="wb08-batch-prompt-tools">
                           <button
@@ -3649,46 +3825,46 @@ function renderBatchWorkspace(): React.JSX.Element {
                               return next
                             })}
                           >
-                            恢复自动提示词
+                            {t('workbench.batch.restoreAutoPrompt')}
                           </button>
                         </div>
                         <div className="wb08-batch-preview">
-                          <span>最终提示词（生成时实际发送）</span>
-                          <pre>{focusPromptFinal || '（暂无提示词，该镜头会在提交时跳过并说明原因）'}</pre>
+                          <span>{t('workbench.batch.finalPromptLabel')}</span>
+                          <pre>{focusPromptFinal || t('workbench.batch.finalPromptEmpty')}</pre>
                         </div>
                       </div>
 
                       <details className="wb08-batch-shot-params">
-                        <summary>逐镜参数（留空沿用批次设置）</summary>
+                        <summary>{t('workbench.batch.perShotParamsTitle')}</summary>
                         <div className="wb08-batch-params">
                           <label className="wb08-modal-field">
-                            <span>模型</span>
-                            <input value={focusParam.model} onChange={(e) => setFocusParam('model', e.target.value)} placeholder="沿用批次模型" />
+                            <span>{t('workbench.batch.modelField')}</span>
+                            <input value={focusParam.model} onChange={(e) => setFocusParam('model', e.target.value)} placeholder={t('workbench.batch.inheritModel')} />
                           </label>
                           {batch.kind === 'image' ? (
                             <>
                               <label className="wb08-modal-field">
-                                <span>尺寸</span>
-                                <input value={focusParam.size} onChange={(e) => setFocusParam('size', e.target.value)} placeholder="沿用批次尺寸" />
+                                <span>{t('workbench.batch.sizeLabel')}</span>
+                                <input value={focusParam.size} onChange={(e) => setFocusParam('size', e.target.value)} placeholder={t('workbench.batch.inheritSize')} />
                               </label>
                               <label className="wb08-modal-field">
-                                <span>画面比例</span>
-                                <input value={focusParam.aspectRatio} onChange={(e) => setFocusParam('aspectRatio', e.target.value)} placeholder="自动（按提示词比例）" />
+                                <span>{t('workbench.batch.aspectRatioLabel')}</span>
+                                <input value={focusParam.aspectRatio} onChange={(e) => setFocusParam('aspectRatio', e.target.value)} placeholder={t('workbench.batch.aspectAutoPlaceholder')} />
                               </label>
                               <label className="wb08-modal-field">
-                                <span>本镜张数</span>
-                                <input type="number" min={1} max={8} value={focusParam.n} onChange={(e) => setFocusParam('n', e.target.value)} placeholder={`沿用批次（${batchParams.n}）`} />
+                                <span>{t('workbench.batch.shotNLabel')}</span>
+                                <input type="number" min={1} max={8} value={focusParam.n} onChange={(e) => setFocusParam('n', e.target.value)} placeholder={t('workbench.batch.inheritBatch', { value: batchParams.n })} />
                               </label>
                             </>
                           ) : (
                             <>
                               <label className="wb08-modal-field">
-                                <span>时长（秒）</span>
-                                <input type="number" min={1} value={focusParam.duration} onChange={(e) => setFocusParam('duration', e.target.value)} placeholder={`沿用批次（${batchParams.duration}）`} />
+                                <span>{t('workbench.batch.durationLabel')}</span>
+                                <input type="number" min={1} value={focusParam.duration} onChange={(e) => setFocusParam('duration', e.target.value)} placeholder={t('workbench.batch.inheritBatch', { value: batchParams.duration })} />
                               </label>
                               <label className="wb08-modal-field">
-                                <span>画面比例</span>
-                                <input value={focusParam.aspectRatio} onChange={(e) => setFocusParam('aspectRatio', e.target.value)} placeholder="沿用批次比例" />
+                                <span>{t('workbench.batch.aspectRatioLabel')}</span>
+                                <input value={focusParam.aspectRatio} onChange={(e) => setFocusParam('aspectRatio', e.target.value)} placeholder={t('workbench.batch.inheritAspect')} />
                               </label>
                             </>
                           )}
@@ -3698,18 +3874,18 @@ function renderBatchWorkspace(): React.JSX.Element {
 
                     <div className="wb08-batch-refs-panel">
                         <div className="wb08-batch-refs-head">
-                          <span>分镜资产</span>
-                          <span className="muted">首帧图 / 视频</span>
+                          <span>{t('workbench.batch.shotAssets')}</span>
+                          <span className="muted">{t('workbench.batch.shotAssetsDesc')}</span>
                         </div>
                         {focusDetail ? (
                           <div className="wb08-batch-shot-assets">
                             <section className="wb08-batch-asset-section">
                               <div className="wb08-batch-asset-section-head">
-                                <b>首帧图</b>
-                                <span className="muted">{focusDetail.versions.filter((v) => v.mediaType === 'image').length} 张</span>
+                                <b>{t('workbench.batch.firstFrames')}</b>
+                                <span className="muted">{t('workbench.count.images', { count: focusDetail.versions.filter((v) => v.mediaType === 'image').length })}</span>
                               </div>
                               {focusDetail.versions.filter((v) => v.mediaType === 'image').length === 0 ? (
-                                <p className="muted">这个镜头还没有首帧图；可在批量中生成首帧，或先到分镜工作台单镜生成。</p>
+                                <p className="muted">{t('workbench.batch.noFirstFrames')}</p>
                               ) : (
                                 <div className="wb08-batch-asset-grid">
                                   {focusDetail.versions.filter((v) => v.mediaType === 'image').map((v) => (
@@ -3717,22 +3893,24 @@ function renderBatchWorkspace(): React.JSX.Element {
                                       type="button"
                                       className="wb08-batch-asset-card"
                                       key={v.bizId}
-                                      title={`${zhId(v.bizId)} · ${v.reviewStatus}`}
-                                      onClick={() => setPendingPreview({ relPath: v.relPath, title: `${focusLabel} · 首帧 ${zhId(v.bizId)}` })}
+                                      title={t('workbench.batch.assetTitle', { id: zhId(v.bizId), status: workbenchReviewStatusText(v.reviewStatus) })}
+                                      onClick={() => setPendingPreview({ relPath: v.relPath, title: t('workbench.batch.previewTitle', { label: focusLabel, id: zhId(v.bizId) }) })}
                                     >
                                       <span className="wb08-batch-asset-thumb">
                                         {thumbs[v.relPath]
                                           ? <img src={thumbs[v.relPath]} alt={v.fileName} />
-                                          : <span className="asset-thumb-ph">无预览</span>}
+                                          : <span className="asset-thumb-ph">{t('workbench.common.noPreview')}</span>}
                                       </span>
                                       <span className="wb08-batch-asset-meta">
-                                        <span>版本{pad3(v.versionNo)}</span>
+                                        <span>{t('workbench.version', { number: pad3(v.versionNo) })}</span>
                                         <span className={`chip ${v.reviewStatus === 'adopted' ? 'c-ok' : v.reviewStatus === 'candidate' ? 'c-pending' : ''}`}>
-                                          {v.reviewStatus === 'adopted' ? '已采用' : v.reviewStatus === 'candidate' ? '候选' : v.reviewStatus}
+                                          {v.reviewStatus === 'adopted'
+                                            ? t('workbench.reviewStatus.adopted')
+                                            : v.reviewStatus === 'candidate' ? t('workbench.reviewStatus.candidate') : workbenchReviewStatusText(v.reviewStatus)}
                                         </span>
                                       </span>
                                       {v.bizId === focusDetail.currentUseImage?.bizId && (
-                                        <span className="chip c-ok wb08-batch-asset-current">当前使用</span>
+                                        <span className="chip c-ok wb08-batch-asset-current">{t('workbench.badges.current')}</span>
                                       )}
                                     </button>
                                   ))}
@@ -3741,24 +3919,26 @@ function renderBatchWorkspace(): React.JSX.Element {
                             </section>
                             <section className="wb08-batch-asset-section wb08-batch-asset-videos">
                               <div className="wb08-batch-asset-section-head">
-                                <b>视频</b>
-                                <span className="muted">{focusDetail.videos.length} 条</span>
+                                <b>{t('workbench.batch.videos')}</b>
+                                <span className="muted">{t('workbench.count.videos', { count: focusDetail.videos.length })}</span>
                               </div>
                               {focusDetail.videos.length === 0 ? (
-                                <p className="muted">这个镜头还没有视频；生成视频后会在对应镜头的视频生成页查看与保存。</p>
+                                <p className="muted">{t('workbench.batch.noVideos')}</p>
                               ) : (
                                 <div className="wb08-batch-asset-grid">
                                   {focusDetail.videos.map((v) => (
-                                <div className="wb08-batch-asset-card" key={v.bizId} title={`${zhId(v.bizId)} · ${v.reviewStatus}`}>
+                                    <div className="wb08-batch-asset-card" key={v.bizId} title={t('workbench.batch.assetTitle', { id: zhId(v.bizId), status: workbenchReviewStatusText(v.reviewStatus) })}>
                                       <span className="wb08-batch-asset-thumb">
                                         {thumbs[v.relPath]
                                           ? <img src={thumbs[v.relPath]} alt={v.fileName} />
-                                          : <span className="asset-thumb-ph">无预览</span>}
+                                          : <span className="asset-thumb-ph">{t('workbench.common.noPreview')}</span>}
                                       </span>
                                       <span className="wb08-batch-asset-meta">
-                                        <span>版本{pad3(v.versionNo)}</span>
+                                        <span>{t('workbench.version', { number: pad3(v.versionNo) })}</span>
                                         <span className={`chip ${v.reviewStatus === 'adopted' ? 'c-ok' : v.reviewStatus === 'pending_review' ? 'c-pending' : ''}`}>
-                                          {v.reviewStatus === 'adopted' ? '已采用' : v.reviewStatus === 'pending_review' ? '待审核' : v.reviewStatus}
+                                          {v.reviewStatus === 'adopted'
+                                            ? t('workbench.reviewStatus.adopted')
+                                            : v.reviewStatus === 'pending_review' ? t('workbench.reviewStatus.pendingReview') : workbenchReviewStatusText(v.reviewStatus)}
                                         </span>
                                       </span>
                                     </div>
@@ -3768,18 +3948,18 @@ function renderBatchWorkspace(): React.JSX.Element {
                             </section>
                           </div>
                         ) : (
-                          <p className="muted">分镜资产读取中…</p>
+                          <p className="muted">{t('workbench.batch.assetsLoading')}</p>
                         )}
                       {batch.kind === 'image' && (
                         <>
-                          <label className="wb08-inline-check" title="默认关闭；开启后与关联资产参考图合并发送，超过模型上限会明确提示">
+                          <label className="wb08-inline-check" title={t('workbench.batch.tempRefTitle')}>
                             <input
                               type="checkbox"
                               checked={!!batchUseTempRefs[focusId]}
                               disabled={!focusDetail || focusTempCount === 0}
                               onChange={(e) => setBatchUseTempRefs((prev) => ({ ...prev, [focusId]: e.target.checked }))}
                             />
-                            <span>使用临时参考素材（本镜 {focusTempCount} 张）</span>
+                            <span>{t('workbench.batch.useTempRefs', { count: focusTempCount })}</span>
                           </label>
                         </>
                       )}
@@ -3787,7 +3967,7 @@ function renderBatchWorkspace(): React.JSX.Element {
                   </div>
                 </div>
               ) : (
-                <p className="asset-empty">没有选中的镜头。</p>
+                <p className="asset-empty">{t('workbench.empty.noSelectedShots')}</p>
               )}
             </div>
           </div>
@@ -3799,16 +3979,16 @@ function renderInfoTab(): React.JSX.Element {
     if (!detail && loading) {
       // B-25：右侧详情骨架屏
       return (
-        <div className="wb08-skel-pad" aria-busy="true" aria-label="正在载入镜头详情">
+        <div className="wb08-skel-pad" aria-busy="true" aria-label={t('workbench.loading.infoAria')}>
           <Skeleton lines={12} height={14} />
         </div>
       )
     }
-    if (!detail) return <p className="empty">从左侧选一个镜头</p>
+    if (!detail) return <p className="empty">{t('workbench.empty.selectShot')}</p>
     return (
       <div className="wb08-form">
         <label>
-          <span>镜头编号</span>
+          <span>{t('workbench.info.shotNumber')}</span>
           <input
             type="number"
             min={1}
@@ -3817,16 +3997,16 @@ function renderInfoTab(): React.JSX.Element {
           />
         </label>
         <label>
-          <span>所属分集</span>
+          <span>{t('workbench.info.episode')}</span>
           <input readOnly value={current ? episodeLabelOf(current.episode) : ''} />
         </label>
         <label>
-          <span>所属场次</span>
+          <span>{t('workbench.info.scene')}</span>
           <select
             value={form.sceneOccurrenceBizId ?? ''}
             onChange={(e) => setField('sceneOccurrenceBizId', e.target.value || null)}
           >
-            <option value="">（未分场）</option>
+            <option value="">{t('workbench.info.unassignedScene')}</option>
             {(currentEpisode?.scenes ?? []).filter((s) => s.sceneOccurrenceBizId).map((s) => (
               <option key={String(s.sceneOccurrenceBizId)} value={String(s.sceneOccurrenceBizId)}>
                 {sceneLabelOf(s)} {s.name ?? ''}
@@ -3835,28 +4015,28 @@ function renderInfoTab(): React.JSX.Element {
           </select>
         </label>
         <label>
-          <span>景别</span>
+          <span>{t('workbench.info.shotSize')}</span>
           <select value={form.shotSize ?? ''} onChange={(e) => setField('shotSize', e.target.value || null)}>
-            <option value="">（空）</option>
-            {optionList(SHOT_SIZES, form.shotSize ?? null).map((v) => <option key={v} value={v}>{v}</option>)}
+            <option value="">{t('workbench.info.emptyOption')}</option>
+            {optionList(SHOT_SIZES, form.shotSize ?? null).map((v) => <option key={v} value={v}>{optionText(v, SHOT_SIZE_KEYS)}</option>)}
           </select>
         </label>
         <label>
-          <span>镜头角度</span>
+          <span>{t('workbench.info.cameraAngle')}</span>
           <select value={form.cameraAngle ?? ''} onChange={(e) => setField('cameraAngle', e.target.value || null)}>
-            <option value="">（空）</option>
-            {optionList(CAMERA_ANGLES, form.cameraAngle ?? null).map((v) => <option key={v} value={v}>{v}</option>)}
+            <option value="">{t('workbench.info.emptyOption')}</option>
+            {optionList(CAMERA_ANGLES, form.cameraAngle ?? null).map((v) => <option key={v} value={v}>{optionText(v, CAMERA_ANGLE_KEYS)}</option>)}
           </select>
         </label>
         <label>
-          <span>运镜方式</span>
+          <span>{t('workbench.info.cameraMovement')}</span>
           <select value={form.cameraMovement ?? ''} onChange={(e) => setField('cameraMovement', e.target.value || null)}>
-            <option value="">（空）</option>
-            {optionList(CAMERA_MOVEMENTS, form.cameraMovement ?? null).map((v) => <option key={v} value={v}>{v}</option>)}
+            <option value="">{t('workbench.info.emptyOption')}</option>
+            {optionList(CAMERA_MOVEMENTS, form.cameraMovement ?? null).map((v) => <option key={v} value={v}>{optionText(v, CAMERA_MOVEMENT_KEYS)}</option>)}
           </select>
         </label>
         <label>
-          <span>画面描述</span>
+          <span>{t('workbench.info.description')}</span>
           <textarea
             className="wb08-desc"
             value={form.description ?? ''}
@@ -3864,22 +4044,22 @@ function renderInfoTab(): React.JSX.Element {
           />
         </label>
         <label>
-          <span>台词</span>
+          <span>{t('workbench.info.dialogue')}</span>
           <textarea
             value={form.dialogue ?? ''}
             onChange={(e) => setField('dialogue', e.target.value || null)}
           />
         </label>
         <label>
-          <span>声音说明</span>
+          <span>{t('workbench.info.soundNote')}</span>
           <textarea
             value={form.soundNote ?? ''}
             onChange={(e) => setField('soundNote', e.target.value || null)}
-            placeholder="环境声、动作声等"
+            placeholder={t('workbench.info.soundNotePlaceholder')}
           />
         </label>
         <label>
-          <span>镜头时长（秒）</span>
+          <span>{t('workbench.info.duration')}</span>
           <input
             type="number"
             min={0.1}
@@ -3888,17 +4068,17 @@ function renderInfoTab(): React.JSX.Element {
             onChange={(e) => setField('duration', e.target.value === '' ? null : Number(e.target.value))}
           />
           {isShotDurationMissing(form.duration) && (
-            <em className="chip c-missing" title="台词与镜头时长要在拆镜时同时定死；补齐后才能生成 / 交付">
-              {DURATION_MISSING_LABEL}（生成与交付会阻断）
+            <em className="chip c-missing" title={t('workbench.info.durationMissingTitle')}>
+              {t('workbench.status.durationMissing')}{t('workbench.info.durationBlockSuffix')}
             </em>
           )}
         </label>
 
         {/* 硬约束 3（E-06）：音色是拆镜输入；默认来自角色，这一镜可以覆盖 */}
         <fieldset className="wb08-voice">
-          <legend>角色音色（默认用角色设定，可单镜覆盖）</legend>
+          <legend>{t('workbench.voice.legend')}</legend>
           <label>
-            <span>指定角色</span>
+            <span>{t('workbench.voice.character')}</span>
             <select
               value={form.voice?.characterBizId ?? ''}
               onChange={(e) => setField('voice', {
@@ -3906,17 +4086,17 @@ function renderInfoTab(): React.JSX.Element {
                 description: form.voice?.description ?? null,
               })}
             >
-              <option value="">（按镜头关联角色顺序取第一个有音色的）</option>
+              <option value="">{t('workbench.voice.characterAuto')}</option>
               {detail.characters.map((c) => (
                 <option key={c.bizId} value={c.bizId}>{c.name}</option>
               ))}
             </select>
           </label>
           <label>
-            <span>音色覆盖描述</span>
+            <span>{t('workbench.voice.overrideLabel')}</span>
             <textarea
               value={form.voice?.description ?? ''}
-              placeholder="留空 = 用角色默认音色"
+              placeholder={t('workbench.voice.overridePlaceholder')}
               onChange={(e) => setField('voice', {
                 characterBizId: form.voice?.characterBizId ?? null,
                 description: e.target.value || null,
@@ -3925,18 +4105,24 @@ function renderInfoTab(): React.JSX.Element {
           </label>
           <p className="wb08-tip">
             {detail.shot.voice.source === 'shot'
-              ? '当前：单镜覆盖生效'
+              ? t('workbench.voice.currentShot')
               : detail.shot.voice.source === 'character'
-                ? `当前：角色默认${detail.shot.voice.characterName ? `（${detail.shot.voice.characterName}）` : ''}`
-                : '当前：未设置（生成时快照会明确记录，不会伪造音色）'}
+                ? t('workbench.voice.currentCharacter', {
+                  name: detail.shot.voice.characterName
+                    ? t('workbench.voice.characterNameSuffix', { name: detail.shot.voice.characterName })
+                    : '',
+                })
+                : t('workbench.voice.currentUnset')}
           </p>
         </fieldset>
 
         <div className={`wb08-save-state ${saveState === 'error' ? 'bad' : saveState === 'saved' ? 'ok' : ''}`}>
-          {saveState === 'saving' ? '保存中…' : saveState === 'dirty' ? '待保存（停止输入 800ms 后自动保存）' : saveMsg || '修改后自动保存'}
+          {saveState === 'saving'
+            ? t('workbench.save.saving')
+            : saveState === 'dirty' ? t('workbench.save.dirtyHint') : saveMsg || t('workbench.save.autoHint')}
         </div>
         {detail.versions.some((v) => v.mediaType === 'image') && (
-            <p className="wb08-tip">镜头内容已修改时，现有首帧不会自动更新；如需匹配新描述，请重新生成首帧。</p>
+            <p className="wb08-tip">{t('workbench.info.imageStaleTip')}</p>
         )}
       </div>
     )
@@ -3946,12 +4132,12 @@ function renderInfoTab(): React.JSX.Element {
     if (!detail && loading) {
       // B-25：右侧资产引用骨架屏
       return (
-        <div className="wb08-skel-pad" aria-busy="true" aria-label="正在载入资产引用">
+        <div className="wb08-skel-pad" aria-busy="true" aria-label={t('workbench.loading.refsAria')}>
           <Skeleton lines={10} height={14} />
         </div>
       )
     }
-    if (!detail) return <p className="empty">从左侧选一个镜头</p>
+    if (!detail) return <p className="empty">{t('workbench.empty.selectShot')}</p>
     const assetOf = (id: string): AssetSummary | undefined =>
       assets.find((a) => a.assetBizId === id)
       const allSections: {
@@ -3959,20 +4145,20 @@ function renderInfoTab(): React.JSX.Element {
       label: string
       refs: { bizId: string; name: string }[]
     }[] = [
-      { kind: 'character', label: '角色', refs: detail.characters },
-      { kind: 'scene', label: '场景', refs: detail.scenes },
-        { kind: 'prop', label: '道具', refs: detail.props },
+      { kind: 'character', label: t('workbench.assetType.character'), refs: detail.characters },
+      { kind: 'scene', label: t('workbench.assetType.scene'), refs: detail.scenes },
+        { kind: 'prop', label: t('workbench.assetType.prop'), refs: detail.props },
       ]
       const sections = allSections.filter((sec) => sec.refs.length > 0)
       return (
         <div className="wb08-refs">
-          {sections.length === 0 && <p className="empty">暂无引用资产</p>}
+          {sections.length === 0 && <p className="empty">{t('workbench.empty.noRefs')}</p>}
           {sections.map((sec) => (
           <div className="wb08-ref-section" key={sec.kind}>
             <div className="wb08-ref-head">
               <b>{sec.label}</b>
               <button className="ghost" disabled={busy !== null} onClick={() => void openPicker(sec.kind)}>
-                + 添加{sec.label}
+                {t('workbench.refs.addAsset', { type: sec.label })}
               </button>
             </div>
             {sec.refs.map((ref) => {
@@ -3990,60 +4176,60 @@ function renderInfoTab(): React.JSX.Element {
                 <div className="wb08-ref-card" key={ref.bizId}>
                   <button
                     className="wb08-ref-thumb"
-                    title={asset ? '在资产工作台打开' : '资产记录不存在'}
+                    title={asset ? t('workbench.refs.openInAsset') : t('workbench.refs.assetMissing')}
                     onClick={() => { if (asset) onOpenAsset?.(asset.assetType, ref.bizId) }}
                   >
-                    {thumb ? <img src={thumb} alt={ref.name} /> : <span className="wb08-noimg">无图</span>}
+                    {thumb ? <img src={thumb} alt={ref.name} /> : <span className="wb08-noimg">{t('workbench.common.noImage')}</span>}
                   </button>
                   <div className="wb08-ref-meta">
                     <b>{ref.name}</b>
                           <span className="muted">{zhId(ref.bizId)}</span>
                     <span className="muted">
                         {pickedVersion
-                          ? `已选 ${versionTag(pickedVersion.versionNo, pickedVersion.bizId)}`
+                          ? t('workbench.refs.pickedVersion', { version: versionTag(pickedVersion.versionNo, pickedVersion.bizId) })
                           : def
-                            ? `默认图 ${versionTag(def.versionNo, def.bizId)}`
-                            : '无可用已采用图'}
+                            ? t('workbench.refs.defaultVersion', { version: versionTag(def.versionNo, def.bizId) })
+                            : t('workbench.refs.noAdoptedImage')}
                       {' · '}
-                      {asset?.status ?? '记录缺失'}
+                      {asset?.status ?? t('workbench.refs.recordMissing')}
                     </span>
                     <button
                       className="ghost wb08-ref-expand"
                       disabled={busy !== null}
-                        title="选择参考图版本"
+                        title={t('workbench.refs.chooseVersionTitle')}
                       onClick={() => void toggleRefImages(sec.kind, ref.bizId)}
                     >
-                      {open ? '收起图片' : '展开图片 / 选择版本'}
+                      {open ? t('workbench.refs.collapseImages') : t('workbench.refs.expandImages')}
                     </button>
                     {picked && (
                       <button
                         className="ghost wb08-ref-expand"
                         disabled={busy !== null}
-                        title="回到「不显式选择」：生成时按默认图取，仍写入实际版本 ID"
+                        title={t('workbench.refs.resetDefaultTitle')}
                         onClick={() => setRefPicks((prev) => {
                           const next = { ...prev }
                           delete next[key]
                           return next
                         })}
                       >
-                        恢复默认
+                        {t('workbench.refs.resetDefault')}
                       </button>
                     )}
                   </div>
-                  <Tooltip content="解除引用（只删关系）">
+                  <Tooltip content={t('workbench.tooltip.removeRef')}>
                     <button
                       className="wb08-icon"
                       disabled={busy !== null}
-                      aria-label="解除引用"
+                      aria-label={t('workbench.actionAria.removeRef')}
                       onClick={() => void removeRef(sec.kind, ref.bizId)}
                     >×</button>
                   </Tooltip>
                   {open && (
                     <div className="wb08-ref-images">
-                        {loading && <p className="empty">正在读取已采用图片…</p>}
+                        {loading && <p className="empty">{t('workbench.refs.loadingImages')}</p>}
                       {!loading && adopted.length === 0 && (
                         <p className="empty">
-                            这个资产还没有已采用图片；可以继续按默认行为生成，或先去资产工作台采用一张。
+                            {t('workbench.refs.noAdoptedImageHint')}
                         </p>
                       )}
                       {!loading && adopted.map((v) => (
@@ -4052,17 +4238,17 @@ function renderInfoTab(): React.JSX.Element {
                           type="button"
                           className={`wb08-ref-img${picked === v.bizId ? ' on' : ''}`}
                           aria-pressed={picked === v.bizId}
-                          title={`${v.bizId} · ${viewKindTagLabel(v.viewKind, sec.kind)}`}
+                          title={`${v.bizId} · ${workbenchViewKindText(v.viewKind)}`}
                           onClick={() => setRefPicks((prev) => ({ ...prev, [key]: v.bizId }))}
                         >
                           <span className="wb08-ref-img-thumb">
                             {thumbs[v.relPath]
                               ? <img src={thumbs[v.relPath]} alt={v.fileName} />
-                              : <span className="wb08-noimg">无预览</span>}
+                              : <span className="wb08-noimg">{t('workbench.common.noPreview')}</span>}
                           </span>
                           <span className="mono">{versionTag(v.versionNo, v.bizId)}</span>
-                          <span className="muted">{viewKindTagLabel(v.viewKind, sec.kind)}</span>
-                          {v.isDefault && <span className="chip c-ok">默认</span>}
+                          <span className="muted">{workbenchViewKindText(v.viewKind)}</span>
+                          {v.isDefault && <span className="chip c-ok">{t('workbench.badges.default')}</span>}
                         </button>
                       ))}
                       {refError && <p className="wb08-bad">{refError}</p>}
@@ -4075,19 +4261,19 @@ function renderInfoTab(): React.JSX.Element {
         ))}
         <div className="wb08-ref-section">
           <div className="wb08-ref-head">
-            <b>参考素材（不进入资产库）</b>
+            <b>{t('workbench.refs.tempRefsTitle')}</b>
             <div className="row-actions">
               <button className="ghost" disabled={busy !== null} onClick={() => void importTempRefs()}>
-                + 本地图片
+                {t('workbench.refs.addLocalImages')}
               </button>
               <button className="ghost" disabled={busy !== null} onClick={() => void openRefPicker()}>
-                + 其他镜头已采用图
+                {t('workbench.refs.addOtherShotImages')}
               </button>
             </div>
           </div>
           {(detail?.refs ?? []).length === 0 && (
             <p className="empty">
-              还没有参考素材。这里的图片只作生成参考，不建资产版本、不参与采用 / 默认。
+              {t('workbench.refs.tempRefsEmpty')}
             </p>
           )}
           {(detail?.refs ?? []).map((ref) => (
@@ -4095,20 +4281,20 @@ function renderInfoTab(): React.JSX.Element {
               <div className="wb08-ref-thumb">
                 {thumbs[ref.relPath]
                   ? <img src={thumbs[ref.relPath]} alt={ref.bizId} />
-                  : <span className="wb08-noimg">无预览</span>}
+                  : <span className="wb08-noimg">{t('workbench.common.noPreview')}</span>}
               </div>
               <div className="wb08-ref-meta">
                 <b>{ref.sourceKind === 'shotVersion'
-                  ? `来自镜头 ${ref.sourceShotLabel ?? ref.sourceShotBizId ?? ''} 的已采用图`
-                  : '本地导入'}</b>
+                  ? t('workbench.refs.fromShot', { label: ref.sourceShotLabel ?? ref.sourceShotBizId ?? '' })
+                  : t('workbench.refs.localImport')}</b>
                       <span className="muted">{zhId(ref.bizId)}</span>
                 <span className="muted mono">{ref.sha256.slice(0, 12)}…</span>
               </div>
-              <Tooltip content="移除参考素材（文件保留）">
+              <Tooltip content={t('workbench.tooltip.removeTempRef')}>
                 <button
                   className="wb08-icon"
                   disabled={busy !== null}
-                  aria-label="移除参考素材"
+                  aria-label={t('workbench.actionAria.removeTempRef')}
                   onClick={() => void removeTempRef(ref)}
                 >×</button>
               </Tooltip>
@@ -4127,37 +4313,37 @@ function renderInfoTab(): React.JSX.Element {
     if (!picker) return null
     return (
       <Modal
-        title={`添加${typeLabel(picker.kind)}`}
+        title={t('workbench.picker.title', { type: typeLabel(picker.kind) })}
         width={640}
         height={560}
         onClose={() => setPicker(null)}
         footer={(
           <>
-            <span className="muted">已选 {picker.selected.length}</span>
-            <button className="ghost" onClick={() => setPicker(null)}>取消</button>
+            <span className="muted">{t('workbench.common.selectedCount', { count: picker.selected.length })}</span>
+            <button className="ghost" onClick={() => setPicker(null)}>{t('common.cancel')}</button>
             <button className="primary" disabled={picker.selected.length === 0 || busy === 'picker'} onClick={() => void submitPicker()}>
-              {busy === 'picker' ? '添加中…' : '确认添加'}
+              {busy === 'picker' ? t('workbench.common.adding') : t('workbench.actions.confirmAdd')}
             </button>
           </>
         )}
       >
         <div className="wb08-picker-tabs">
-          {(['character', 'scene', 'prop'] as AssetType[]).map((t) => (
+          {(['character', 'scene', 'prop'] as AssetType[]).map((assetType) => (
             <button
-              key={t}
-              className={picker.filter === t ? 'on' : 'ghost'}
-              onClick={() => setPicker({ ...picker, filter: t, search: '' })}
-            >{typeLabel(t)}</button>
+              key={assetType}
+              className={picker.filter === assetType ? 'on' : 'ghost'}
+              onClick={() => setPicker({ ...picker, filter: assetType, search: '' })}
+            >{typeLabel(assetType)}</button>
           ))}
         </div>
         <input
           className="wb08-search wb08-picker-search"
-          placeholder="搜索资产名称 / 编号"
+          placeholder={t('workbench.picker.searchPlaceholder')}
           value={picker.search}
           onChange={(e) => setPicker({ ...picker, search: e.target.value })}
         />
         <div className="wb08-picker-list">
-          {refPickerVisible.length === 0 && <p className="empty">没有匹配的资产</p>}
+          {refPickerVisible.length === 0 && <p className="empty">{t('workbench.picker.empty')}</p>}
           {refPickerVisible.map((a) => {
             const checked = picker.selected.includes(a.assetBizId)
             const thumb = a.defaultVersion ? thumbs[a.defaultVersion.relPath] : undefined
@@ -4184,27 +4370,29 @@ function renderInfoTab(): React.JSX.Element {
               >
                 <span className="wb08-picker-check">{checked ? '✓' : ''}</span>
                 <span className="wb08-picker-thumb">
-                  {thumb ? <img src={thumb} alt={a.name} /> : <span className="wb08-noimg">无图</span>}
+                  {thumb ? <img src={thumb} alt={a.name} /> : <span className="wb08-noimg">{t('workbench.common.noImage')}</span>}
                 </span>
                 <span className="wb08-picker-meta">
                   <b>{a.name}</b>
                         <span className="muted">{zhId(a.assetBizId)}</span>
-                  <span className="muted">默认图片：{a.defaultVersion ? '已设置' : '（无）'} · {a.status}</span>
+                  <span className="muted">{t('workbench.picker.defaultImage', {
+                    status: a.defaultVersion ? t('workbench.picker.isSet') : t('workbench.picker.none'),
+                  })} · {a.status}</span>
                   {/* B-28：需要编辑资产时跳转 UI-06；返回时由 Shell 提供「返回分镜工作台」 */}
                   <button
                     className="wb08-picker-open"
-                    title="在资产工作台打开这个资产；返回后镜头选择保持不变"
+                    title={t('workbench.picker.openAssetTitle')}
                     onClick={(e) => {
                       e.stopPropagation()
                       onOpenAsset?.(a.assetType, a.assetBizId)
                     }}
-                  >在资产工作台打开 ›</button>
+                  >{t('workbench.picker.openAsset')}</button>
                 </span>
               </div>
             )
           })}
         </div>
-        <p className="muted">只建立镜头与资产的引用关系，不复制资产；缺资产不会锁死工作台。</p>
+        <p className="muted">{t('workbench.picker.note')}</p>
       </Modal>
     )
   }
@@ -4248,8 +4436,8 @@ function renderInfoTab(): React.JSX.Element {
     <div className="wb08-page">
       <div className="wb08-toolbar">
         <div className="wb08-toolbar-left">
-          <span className="wb08-page-name">分镜工作台</span>
-          <span className="page-subtitle wb08-page-subtitle">管理分集、场次、镜头与首帧</span>
+          <span className="wb08-page-name">{t('workbench.page.title')}</span>
+          <span className="page-subtitle wb08-page-subtitle">{t('workbench.page.subtitle')}</span>
         </div>
       </div>
 
@@ -4258,9 +4446,9 @@ function renderInfoTab(): React.JSX.Element {
           className="wb08-ep-select"
           value={filterEpisodeId}
           onChange={(e) => changeEpisodeFilter(e.target.value)}
-          title="筛选分集"
+          title={t('workbench.toolbar.filterEpisode')}
         >
-          <option value={WB08_ALL_SCOPE}>全部分集</option>
+          <option value={WB08_ALL_SCOPE}>{t('workbench.toolbar.allEpisodes')}</option>
           {tree.episodes.map((ep) => (
             <option key={ep.episodeBizId} value={ep.episodeBizId}>
               {episodeLabelOf(ep)}{ep.title ? ` ${ep.title}` : ''}
@@ -4271,125 +4459,133 @@ function renderInfoTab(): React.JSX.Element {
           className="wb08-scene-select"
           value={filterSceneId}
           onChange={(e) => changeSceneFilter(e.target.value)}
-          title="筛选场次"
+          title={t('workbench.toolbar.filterScene')}
         >
-          <option value={WB08_ALL_SCOPE}>全部场次</option>
+          <option value={WB08_ALL_SCOPE}>{t('workbench.toolbar.allScenes')}</option>
           {filterSceneOptions.map((sc) => (
             <option key={sc.value} value={sc.value}>{sc.label}</option>
           ))}
         </select>
-        <button className="asset-btn-104" onClick={() => void openImport()} disabled={busy !== null}>导入分镜</button>
+        <button className="asset-btn-104" onClick={() => void openImport()} disabled={busy !== null}>{t('workbench.actions.importStoryboard')}</button>
           <button
             className="asset-btn-104"
           onClick={() => {
-            if (!episodeId) { setNotice('先创建分集和场次'); return }
-            if (!sceneId) { setNotice('先创建场次'); return }
+            if (!episodeId) { setNotice(t('workbench.notice.createEpisodeAndSceneFirst')); return }
+            if (!sceneId) { setNotice(t('workbench.notice.createSceneFirst')); return }
             openShotCreate(episodeId, sceneId)
           }}
             disabled={busy !== null}
-          >添加镜头</button>
-          <button className="asset-btn-104" onClick={openEpisodeCreate} disabled={busy !== null}>新建分集</button>
+          >{t('workbench.actions.addShot')}</button>
+          <button className="asset-btn-104" onClick={openEpisodeCreate} disabled={busy !== null}>{t('workbench.actions.newEpisode')}</button>
           <button
             className="asset-btn-104"
             onClick={() => { if (episodeId) openSceneCreate(episodeId) }}
             disabled={!episodeId || busy !== null}
-          >新建场次</button>
+          >{t('workbench.actions.newScene')}</button>
           <button
             className="asset-btn-104"
             onClick={() => { if (episodeId && sceneId) openShotCreate(episodeId, sceneId) }}
             disabled={!episodeId || !sceneId || busy !== null}
-          >新建镜头</button>
+          >{t('workbench.actions.newShot')}</button>
         </div>
 
-      {error && <div className="wb08-banner bad">{error}<Tooltip content="关闭提示"><button className="wb08-banner-x" aria-label="关闭提示" onClick={() => setError(null)}>×</button></Tooltip></div>}
-      {notice && <div className="wb08-banner ok">{notice}<Tooltip content="关闭提示"><button className="wb08-banner-x" aria-label="关闭提示" onClick={() => setNotice(null)}>×</button></Tooltip></div>}
+      {error && <div className="wb08-banner bad">{error}<Tooltip content={t('workbench.banner.closeTip')}><button className="wb08-banner-x" aria-label={t('workbench.banner.closeTip')} onClick={() => setError(null)}>×</button></Tooltip></div>}
+      {notice && <div className="wb08-banner ok">{notice}<Tooltip content={t('workbench.banner.closeTip')}><button className="wb08-banner-x" aria-label={t('workbench.banner.closeTip')} onClick={() => setNotice(null)}>×</button></Tooltip></div>}
 
       <div className="wb08-body">
         {leftCollapsed ? (
           <div className="wb08-rail">
             <button
               className="wb08-rail-btn"
-              title="展开分镜列表"
+              title={t('workbench.left.expand')}
               onClick={() => {
                 const avail = window.innerWidth - 216 - 420 - 2
                   const max = Math.min(WB_LEFT_SPEC.max, avail - (rightCollapsed ? 40 : rightWidth))
                   setLeftWidth(Math.max(WB_LEFT_SPEC.min, Math.min(leftWidth, max)))
                 setLeftCollapsed(false)
               }}
-              >分镜列表 ›</button>
+              >{t('workbench.left.expandButton')}</button>
               <button
                 className="wb08-rail-btn wb08-rail-batch"
                 disabled={batch !== null || selectedShots.size === 0 || busy !== null || batchBusy}
-                title={selectedShots.size === 0 ? '先展开分镜列表并勾选镜头' : `批量生成已选 ${selectedShots.size} 镜的首帧`}
+                title={selectedShots.size === 0
+                  ? t('workbench.left.selectFirstTitle')
+                  : t('workbench.batch.imageTitle', { count: selectedShots.size })}
                 onClick={() => openBatch('image')}
-              >批量首帧</button>
+              >{t('workbench.batch.imageButton')}</button>
               <button
                 className="wb08-rail-btn wb08-rail-batch"
                 disabled={batch !== null || selectedShots.size === 0 || busy !== null || batchBusy}
-                title={selectedShots.size === 0 ? '先展开分镜列表并勾选镜头' : `批量生成已选 ${selectedShots.size} 镜的视频`}
+                title={selectedShots.size === 0
+                  ? t('workbench.left.selectFirstTitle')
+                  : t('workbench.batch.videoTitle', { count: selectedShots.size })}
                 onClick={() => openBatch('video')}
-              >批量视频</button>
+              >{t('workbench.batch.videoButton')}</button>
             </div>
         ) : (
             <aside className="wb08-left" style={{ width: leftWidth, flexBasis: leftWidth }}>
               <div className="wb08-left-head">
-                <Tooltip content="折叠分镜列表">
-                  <button className="wb08-icon" aria-label="折叠分镜列表" onClick={() => setLeftCollapsed(true)}>‹</button>
+                <Tooltip content={t('workbench.left.collapse')}>
+                  <button className="wb08-icon" aria-label={t('workbench.left.collapse')} onClick={() => setLeftCollapsed(true)}>‹</button>
                 </Tooltip>
                 <input
                   className="wb08-search"
-                  placeholder="搜索镜头编号 / 描述 / 台词"
-                  aria-label="搜索分镜"
+                  placeholder={t('workbench.left.searchPlaceholder')}
+                  aria-label={t('workbench.left.searchAria')}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
-              <div className="wb08-filterbar" role="group" aria-label="镜头筛选与批量操作">
+              <div className="wb08-filterbar" role="group" aria-label={t('workbench.left.filtersAria')}>
                 <button
                   type="button"
                   className={`wb08-filter${failedOnly ? ' on' : ''}`}
                   aria-pressed={failedOnly}
-                  title="只显示最近一次生成有失败的镜头"
+                  title={t('workbench.left.failedOnlyTitle')}
                   onClick={() => setFailedOnly((v) => !v)}
                 >
-                  生成失败
+                  {t('workbench.left.failedOnly')}
                 </button>
                 <button
                   type="button"
                   className="wb08-filter"
                   disabled={batch !== null || selectedShots.size === 0 || busy !== null}
-                  title={selectedShots.size === 0 ? '先在列表中勾选镜头' : `批量生成已选 ${selectedShots.size} 镜的首帧`}
+                  title={selectedShots.size === 0
+                    ? t('workbench.left.selectShotsFirst')
+                    : t('workbench.batch.imageTitle', { count: selectedShots.size })}
                   onClick={() => openBatch('image')}
                 >
-                  批量首帧
+                  {t('workbench.batch.imageButton')}
                 </button>
                 <button
                   type="button"
                   className="wb08-filter"
                   disabled={batch !== null || selectedShots.size === 0 || busy !== null}
-                  title={selectedShots.size === 0 ? '先在列表中勾选镜头' : `批量生成已选 ${selectedShots.size} 镜的视频`}
+                  title={selectedShots.size === 0
+                    ? t('workbench.left.selectShotsFirst')
+                    : t('workbench.batch.videoTitle', { count: selectedShots.size })}
                   onClick={() => openBatch('video')}
                 >
-                  批量视频
+                  {t('workbench.batch.videoButton')}
                 </button>
               </div>
-              <div className="wb08-selectbar" role="group" aria-label="镜头选择">
-                  <span className="muted">已选 <b>{selectedShots.size}</b> 镜</span>
+              <div className="wb08-selectbar" role="group" aria-label={t('workbench.left.selectionAria')}>
+                  <span className="muted">{t('workbench.left.selectedPrefix')}<b>{selectedShots.size}</b>{t('workbench.left.selectedSuffix')}</span>
                   <button
                     type="button"
                     className="ghost"
                     disabled={batch !== null || filteredShotIds.length === 0}
-                    title="全选当前筛选列表中的所有镜头"
+                    title={t('workbench.left.selectAllTitle')}
                     onClick={() => setSelectedShots(new Set(filteredShotIds))}
                   >
-                    全选
+                    {t('workbench.left.selectAll')}
                   </button>
                   <button
                     type="button"
                     className="ghost"
                     disabled={batch !== null || selectedShots.size === 0}
                   onClick={() => setSelectedShots(new Set())}
-                >清空选择</button>
+                >{t('workbench.left.clearSelection')}</button>
               </div>
             {renderTree()}
           </aside>
@@ -4397,7 +4593,7 @@ function renderInfoTab(): React.JSX.Element {
 
         <div
           className="wb08-resizer"
-          title="拖动调整左栏宽度"
+          title={t('workbench.left.resizeTitle')}
           onPointerDown={(e) => {
             e.preventDefault()
             dragRef.current = { side: 'left', startX: e.clientX, startW: leftWidth }
@@ -4410,14 +4606,14 @@ function renderInfoTab(): React.JSX.Element {
           {!batch && !rightCollapsed && (
             <>
               <div className="wb08-detail-backdrop" onClick={() => setRightCollapsed(true)} />
-              <aside className="wb08-right wb08-detail-drawer" style={{ width: rightWidth }} aria-label="镜头详情">
+              <aside className="wb08-right wb08-detail-drawer" style={{ width: rightWidth }} aria-label={t('workbench.right.detailAria')}>
                 <div className="wb08-tabs">
-                  <button className={rightTab === 'info' ? 'on' : ''} onClick={() => setRightTab('info')}>镜头信息</button>
+                  <button className={rightTab === 'info' ? 'on' : ''} onClick={() => setRightTab('info')}>{t('workbench.right.infoTab')}</button>
                   <button className={rightTab === 'refs' ? 'on' : ''} onClick={() => setRightTab('refs')}>
-                    资产引用<span className="wb08-count">{detail ? detail.characters.length + detail.scenes.length + detail.props.length : 0}</span>
+                    {t('workbench.right.refsTab')}<span className="wb08-count">{detail ? detail.characters.length + detail.scenes.length + detail.props.length : 0}</span>
                   </button>
-                  <Tooltip content="收起镜头详情">
-                    <button className="wb08-icon" aria-label="收起镜头详情" onClick={() => setRightCollapsed(true)}>›</button>
+                  <Tooltip content={t('workbench.right.collapseTip')}>
+                    <button className="wb08-icon" aria-label={t('workbench.right.collapseAria')} onClick={() => setRightCollapsed(true)}>›</button>
                   </Tooltip>
                 </div>
                 <div className="wb08-right-scroll">
@@ -4437,9 +4633,9 @@ function renderInfoTab(): React.JSX.Element {
           onClose={() => setDialog(null)}
           footer={(
             <>
-              <button className="ghost" onClick={() => setDialog(null)}>取消</button>
+              <button className="ghost" onClick={() => setDialog(null)}>{t('common.cancel')}</button>
               <button className="primary" disabled={busy === 'dialog'} onClick={() => void submitDialog()}>
-                {busy === 'dialog' ? '处理中…' : '确定'}
+                {busy === 'dialog' ? t('workbench.common.processing') : t('workbench.common.confirm')}
               </button>
             </>
           )}
@@ -4448,12 +4644,12 @@ function renderInfoTab(): React.JSX.Element {
           {/* B-24：创建场次补「所属分集」（默认当前分集，可改；空值不允许提交） */}
           {dialog.kind === 'scene-create' && (
             <label className="wb08-modal-field">
-              <span>所属分集</span>
+              <span>{t('workbench.dialog.episodeField')}</span>
               <select
                 value={dialog.episodeId ?? ''}
                 onChange={(e) => setDialog({ ...dialog, episodeId: e.target.value })}
               >
-                <option value="">（选择分集）</option>
+                <option value="">{t('workbench.dialog.selectEpisode')}</option>
                 {tree.episodes.map((ep) => (
                   <option key={ep.episodeBizId} value={ep.episodeBizId}>
                     {episodeLabelOf(ep)}{ep.title ? ` ${ep.title}` : ''}
@@ -4482,72 +4678,74 @@ function renderInfoTab(): React.JSX.Element {
       {/* ---- 移动弹窗 ---- */}
       {moveDialog && (
         <Modal
-          title={moveDialog.kind === 'shot' ? '移动镜头到其他场次' : '移动场次到其他分集'}
+          title={moveDialog.kind === 'shot' ? t('workbench.move.titleShot') : t('workbench.move.titleScene')}
           width={520}
           height={300}
           onClose={() => setMoveDialog(null)}
           footer={(
             <>
-              <button className="ghost" onClick={() => setMoveDialog(null)}>取消</button>
+              <button className="ghost" onClick={() => setMoveDialog(null)}>{t('common.cancel')}</button>
               <button className="primary" disabled={!moveDialog.targetId || busy === 'move'} onClick={() => void submitMove()}>
-                {busy === 'move' ? '移动中…' : '确认移动'}
+                {busy === 'move' ? t('workbench.move.moving') : t('workbench.move.confirm')}
               </button>
             </>
           )}
         >
-          <p className="muted">当前：{moveDialog.label}</p>
+          <p className="muted">{t('workbench.move.current', { label: moveDialog.label })}</p>
           <label className="wb08-modal-field">
-            <span>目标{moveDialog.kind === 'shot' ? '场次' : '分集'}</span>
+            <span>{moveDialog.kind === 'shot' ? t('workbench.move.targetShot') : t('workbench.move.targetScene')}</span>
             <select
               value={moveDialog.targetId}
               onChange={(e) => setMoveDialog({ ...moveDialog, targetId: e.target.value })}
             >
-              <option value="">（选择）</option>
-              {moveTargets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+              <option value="">{t('workbench.move.selectPlaceholder')}</option>
+              {moveTargets.map((target) => <option key={target.id} value={target.id}>{target.label}</option>)}
             </select>
           </label>
-          <p className="muted">移动只改结构关系和排序，不修改镜头内容。</p>
+          <p className="muted">{t('workbench.move.note')}</p>
         </Modal>
       )}
 
       {/* ---- 删除确认 ---- */}
       {delInfo && (
         <Modal
-          title={delInfo.kind === 'shot' ? '删除镜头' : delInfo.kind === 'scene' ? '删除场次' : '删除分集'}
+          title={delInfo.kind === 'shot'
+            ? t('workbench.delete.titleShot')
+            : delInfo.kind === 'scene' ? t('workbench.delete.titleScene') : t('workbench.delete.titleEpisode')}
           width={440}
           height={240}
           onClose={() => setDelInfo(null)}
           footer={(
             <>
-              <button className="ghost" onClick={() => setDelInfo(null)}>取消</button>
+              <button className="ghost" onClick={() => setDelInfo(null)}>{t('common.cancel')}</button>
               <button className="wb08-danger-btn" disabled={delBusy} onClick={() => void confirmDelete()}>
-                {delBusy ? '删除中…' : '确认删除'}
+                {delBusy ? t('workbench.delete.deleting') : t('workbench.delete.confirm')}
               </button>
             </>
           )}
         >
           <p><b>{delInfo.label}</b></p>
           <div className="wb08-del-grid">
-            <span>场次</span><b>{delInfo.sceneCount}</b>
-            <span>镜头</span><b>{delInfo.shotCount}</b>
-            <span>关联图片</span><b>{delInfo.imageCount}</b>
-            <span>关联视频</span><b>{delInfo.videoCount}</b>
-            <span>历史任务</span><b>{delInfo.taskCount}</b>
+            <span>{t('workbench.delete.scenes')}</span><b>{delInfo.sceneCount}</b>
+            <span>{t('workbench.delete.shots')}</span><b>{delInfo.shotCount}</b>
+            <span>{t('workbench.delete.images')}</span><b>{delInfo.imageCount}</b>
+            <span>{t('workbench.delete.videos')}</span><b>{delInfo.videoCount}</b>
+            <span>{t('workbench.delete.tasks')}</span><b>{delInfo.taskCount}</b>
           </div>
-          <p className="muted">删除为逻辑删除；历史任务记录和已生成文件不会自动物理删除。</p>
+          <p className="muted">{t('workbench.delete.note')}</p>
         </Modal>
       )}
 
       {/* ---- 切换镜头：保存失败 ---- */}
       {switchTarget && (
         <Modal
-          title="当前镜头尚未保存"
+          title={t('workbench.switch.unsavedTitle')}
           width={440}
           height={230}
           onClose={() => setSwitchTarget(null)}
           footer={(
             <>
-              <button className="ghost" onClick={() => setSwitchTarget(null)}>取消</button>
+              <button className="ghost" onClick={() => setSwitchTarget(null)}>{t('common.cancel')}</button>
               <button
                 className="ghost"
                 onClick={() => {
@@ -4559,7 +4757,7 @@ function renderInfoTab(): React.JSX.Element {
                   setSwitchTarget(null)
                   if (target) void openShot(target)
                 }}
-              >放弃修改并切换</button>
+              >{t('workbench.switch.discard')}</button>
               <button
                 className="primary"
                 onClick={() => void (async () => {
@@ -4569,61 +4767,61 @@ function renderInfoTab(): React.JSX.Element {
                   setSwitchTarget(null)
                   if (target) await openShot(target)
                 })()}
-              >重试保存</button>
+              >{t('workbench.switch.retrySave')}</button>
             </>
           )}
         >
-          <p>{saveMsg || '保存失败，内容仍保留在表单里。'}</p>
-          <p className="muted">不允许因切换镜头丢失未保存的修改：可以重试保存，或明确放弃这次修改。</p>
+          <p>{saveMsg || t('workbench.save.failedRetained')}</p>
+          <p className="muted">{t('workbench.switch.note')}</p>
         </Modal>
       )}
 
       {/* ---- 批量逐镜结果 ---- */}
       {batchCloseConfirm && (
         <Modal
-          title="放弃批量编辑？"
+          title={t('workbench.batch.closeConfirmTitle')}
           width={460}
           height={220}
           onClose={() => setBatchCloseConfirm(false)}
           footer={(
             <>
-              <button className="ghost" onClick={() => setBatchCloseConfirm(false)}>继续编辑</button>
-              <button className="primary" onClick={discardBatchWorkspace}>放弃编辑</button>
+              <button className="ghost" onClick={() => setBatchCloseConfirm(false)}>{t('workbench.batch.keepEditing')}</button>
+              <button className="primary" onClick={discardBatchWorkspace}>{t('workbench.batch.discard')}</button>
             </>
           )}
         >
-          <p>批量生成里还有未提交的逐镜提示词或参数修改，离开后这些修改不会提交。</p>
+          <p>{t('workbench.batch.closeConfirmNote')}</p>
         </Modal>
       )}
 
       {/* ---- 从其他镜头选择参考图（按分集 / 镜头） ---- */}
       {refPick && (
         <Modal
-          title="选择其他镜头的已采用首帧"
+          title={t('workbench.refPick.title')}
           width={640}
           height={560}
           onClose={() => { if (!refPick.busy) setRefPick(null) }}
           footer={(
             <>
-              <span className="muted">已选 {refPick.selected.length}</span>
-              <button className="ghost" disabled={refPick.busy} onClick={() => setRefPick(null)}>取消</button>
+              <span className="muted">{t('workbench.common.selectedCount', { count: refPick.selected.length })}</span>
+              <button className="ghost" disabled={refPick.busy} onClick={() => setRefPick(null)}>{t('common.cancel')}</button>
               <button
                 className="primary"
                 disabled={refPick.busy || refPick.selected.length === 0}
                 onClick={() => void addPickedRefs()}
               >
-                {refPick.busy ? '添加中…' : '加入参考素材'}
+                {refPick.busy ? t('workbench.common.adding') : t('workbench.refPick.add')}
               </button>
             </>
           )}
         >
           <p className="muted">
-            只列其他镜头「已采用」的图片；加入后只引用文件，不复制、不建资产版本。
+            {t('workbench.refPick.note')}
           </p>
-          {refPick.loading && <p className="muted">读取中…</p>}
+          {refPick.loading && <p className="muted">{t('workbench.common.loading')}</p>}
           {refPick.error && <p className="wb08-bad">{refPick.error}</p>}
           {!refPick.loading && refPick.rows.length === 0 && (
-            <p className="empty">其他镜头还没有已采用首帧。</p>
+            <p className="empty">{t('workbench.refPick.empty')}</p>
           )}
           <div className="wb08-picker-list">
             {refPick.rows.map((row) => {
@@ -4643,7 +4841,7 @@ function renderInfoTab(): React.JSX.Element {
                   <span className="wb08-picker-thumb">
                     {thumbs[row.relPath]
                       ? <img src={thumbs[row.relPath]} alt={row.versionBizId} />
-                      : <span className="wb08-noimg">无图</span>}
+                      : <span className="wb08-noimg">{t('workbench.common.noImage')}</span>}
                   </span>
                   <span>
                     <b>{row.episodeLabel} · {row.shotLabel}</b>
@@ -4666,12 +4864,12 @@ function renderInfoTab(): React.JSX.Element {
             width={900}
             height={700}
             onClose={() => setPendingPreview(null)}
-            footer={<button className="primary" onClick={() => setPendingPreview(null)}>关闭</button>}
+            footer={<button className="primary" onClick={() => setPendingPreview(null)}>{t('common.close')}</button>}
           >
             <div className="wb08-pending-preview">
               {thumbs[pendingPreview.relPath]
                 ? <img src={thumbs[pendingPreview.relPath]} alt={pendingPreview.title} />
-                : <span className="muted">预览读取中或无法读取</span>}
+                : <span className="muted">{t('workbench.preview.unavailable')}</span>}
             </div>
           </Modal>
         )}
@@ -4695,36 +4893,36 @@ function renderInfoTab(): React.JSX.Element {
       {/* ---- 生成参数 ---- */}
       {paramsModal && (
         <Modal
-          title="生成参数"
+          title={t('workbench.params.title')}
           width={560}
           height={420}
           onClose={() => setParamsModal(null)}
-          footer={<button className="primary" onClick={() => setParamsModal(null)}>关闭</button>}
+          footer={<button className="primary" onClick={() => setParamsModal(null)}>{t('common.close')}</button>}
         >
           <div className="wb08-params">
-              <div><span className="muted">版本</span><b>{zhId(paramsModal.version.bizId)}</b></div>
-            <div><span className="muted">来源</span><b>{paramsModal.version.source === 'generated' ? '软件内生成' : '外部导入'}</b></div>
-            <div><span className="muted">创建时间</span><b>{new Date(paramsModal.version.createdAt).toLocaleString()}</b></div>
+              <div><span className="muted">{t('workbench.params.version')}</span><b>{zhId(paramsModal.version.bizId)}</b></div>
+            <div><span className="muted">{t('workbench.params.source')}</span><b>{paramsModal.version.source === 'generated' ? t('workbench.params.sourceGenerated') : t('workbench.params.sourceImported')}</b></div>
+            <div><span className="muted">{t('workbench.params.createdAt')}</span><b>{new Date(paramsModal.version.createdAt).toLocaleString()}</b></div>
           </div>
-          {paramsModal.loading && <p className="muted">读取中…</p>}
+          {paramsModal.loading && <p className="muted">{t('workbench.common.loading')}</p>}
           {paramsModal.error && <p className="wb08-bad">{paramsModal.error}</p>}
             {!paramsModal.loading && !paramsModal.error && !paramsModal.data && (
-              <p className="empty">这个版本是外部导入的，没有生成任务参数。</p>
+              <p className="empty">{t('workbench.params.noTaskParams')}</p>
             )}
           {paramsModal.data && (
             <>
               <div className="wb08-params">
-              <div><span className="muted">任务</span><b>{zhId(paramsModal.data.jobBizId)}</b></div>
-                <div><span className="muted">模型</span><b>{paramsModal.data.providerId} / {paramsModal.data.modelId}</b></div>
-                <div><span className="muted">提示词</span><span>{paramsModal.data.prompt}</span></div>
+              <div><span className="muted">{t('workbench.params.task')}</span><b>{zhId(paramsModal.data.jobBizId)}</b></div>
+                <div><span className="muted">{t('workbench.params.model')}</span><b>{paramsModal.data.providerId} / {paramsModal.data.modelId}</b></div>
+                <div><span className="muted">{t('workbench.params.prompt')}</span><span>{paramsModal.data.prompt}</span></div>
                 {/* B-03：镜头详情可追溯「实际使用的资产图片版本」 */}
                 <div>
-                  <span className="muted">资产图片版本</span>
+                  <span className="muted">{t('workbench.params.assetImageVersions')}</span>
                   <b className="mono">
                     {Array.isArray(paramsModal.data.params.assetImageVersionIds)
                       && paramsModal.data.params.assetImageVersionIds.length > 0
-                      ? (paramsModal.data.params.assetImageVersionIds as unknown[]).map(String).join('、')
-                      : '（本镜没有资产图片版本）'}
+                      ? (paramsModal.data.params.assetImageVersionIds as unknown[]).map(String).join(t('workbench.prompt.listSeparator'))
+                      : t('workbench.params.noAssetImageVersions')}
                   </b>
                 </div>
               </div>
@@ -4741,31 +4939,31 @@ function renderInfoTab(): React.JSX.Element {
         const badCount = imgImp.items.filter((x) => !x.ok && !x.duplicate).length
         return (
           <Modal
-            title="导入镜头图片 · 预览"
+            title={t('workbench.imageImport.title')}
             width={880}
             height={640}
             onClose={() => setImgImp(null)}
             footer={(
               <>
-                <span className="muted">确认前不会复制文件、不会写库</span>
-                <button className="ghost" disabled={imgImpBusy} onClick={() => setImgImp(null)}>取消</button>
+                <span className="muted">{t('workbench.imageImport.note')}</span>
+                <button className="ghost" disabled={imgImpBusy} onClick={() => setImgImp(null)}>{t('common.cancel')}</button>
                 <button
                   className="primary"
                   disabled={imgImpBusy || okCount === 0}
-                  title={okCount === 0 ? '没有可导入的图片' : ''}
+                  title={okCount === 0 ? t('workbench.imageImport.noneImportable') : ''}
                   onClick={() => void confirmImageImport()}
                 >
-                  {imgImpBusy ? '导入中…' : `确认导入（${okCount} 张）`}
+                  {imgImpBusy ? t('workbench.common.importing') : t('workbench.imageImport.confirm', { count: okCount })}
                 </button>
               </>
             )}
           >
             <div className="wb08-imp-summary">
-              <span className="chip">目标镜头 {imgImp.targetLabel}</span>
-              <span className="chip c-ok">可导入 {okCount}</span>
-              {dupCount > 0 && <span className="chip c-pending">将跳过（内容相同）{dupCount}</span>}
-              {badCount > 0 && <span className="chip c-missing">失败 {badCount}</span>}
-              <span className="muted">逐文件检查；单个失败不会影响其它文件</span>
+              <span className="chip">{t('workbench.imageImport.target', { label: imgImp.targetLabel })}</span>
+              <span className="chip c-ok">{t('workbench.imageImport.importable', { count: okCount })}</span>
+              {dupCount > 0 && <span className="chip c-pending">{t('workbench.imageImport.willSkip', { count: dupCount })}</span>}
+              {badCount > 0 && <span className="chip c-missing">{t('workbench.imageImport.failed', { count: badCount })}</span>}
+              <span className="muted">{t('workbench.imageImport.perFileNote')}</span>
             </div>
             <div className="wb08-imgimp-list">
               {imgImp.items.map((it) => (
@@ -4773,7 +4971,7 @@ function renderInfoTab(): React.JSX.Element {
                   <span className="wb08-imgimp-thumb">
                     {it.thumbDataUrl
                       ? <img src={it.thumbDataUrl} alt={it.name} />
-                      : <span className="wb08-noimg">无预览</span>}
+                      : <span className="wb08-noimg">{t('workbench.common.noPreview')}</span>}
                   </span>
                   <span className="wb08-imgimp-main">
                     <b title={it.file}>{it.name}</b>
@@ -4784,7 +4982,9 @@ function renderInfoTab(): React.JSX.Element {
                   </span>
                   <span className="wb08-imgimp-size">{fmtBytes(it.size)}</span>
                   <span className={`chip ${it.ok ? 'c-ok' : it.duplicate ? 'c-pending' : 'c-missing'}`}>
-                    {it.ok ? '可导入' : it.duplicate ? '将跳过' : '失败'}
+                    {it.ok
+                      ? t('workbench.imageImport.statusImportable')
+                      : it.duplicate ? t('workbench.imageImport.statusSkip') : t('workbench.imageImport.statusFailed')}
                   </span>
                   <span className="wb08-imgimp-reason">{it.reason ?? ''}</span>
                 </div>
@@ -4797,7 +4997,7 @@ function renderInfoTab(): React.JSX.Element {
       {/* ---- 导入分镜 ---- */}
       {imp && (
         <Modal
-          title="导入分镜 · 预览"
+          title={t('workbench.storyboardImport.title')}
           width={860}
           height={620}
           onClose={() => setImp(null)}
@@ -4805,30 +5005,30 @@ function renderInfoTab(): React.JSX.Element {
             <>
               <label className="wb08-radio">
                 <input type="radio" checked={impMode === 'skip'} onChange={() => setImpMode('skip')} />
-                重复镜头跳过
+                {t('workbench.storyboardImport.skipDuplicates')}
               </label>
               <label className="wb08-radio">
                 <input type="radio" checked={impMode === 'overwrite'} onChange={() => setImpMode('overwrite')} />
-                重复镜头覆盖
+                {t('workbench.storyboardImport.overwriteDuplicates')}
               </label>
-              <button className="ghost" onClick={() => setImp(null)}>取消</button>
+              <button className="ghost" onClick={() => setImp(null)}>{t('common.cancel')}</button>
               <button className="primary" disabled={impBusy} onClick={() => void commitImport()}>
-                {impBusy ? '写入中…' : `确认导入（${imp.summary.newCount} 条）`}
+                {impBusy ? t('workbench.storyboardImport.writing') : t('workbench.storyboardImport.confirm', { count: imp.summary.newCount })}
               </button>
             </>
           )}
         >
           <div className="wb08-imp-summary">
-            <span className="chip c-ok">新增 {imp.summary.newCount}</span>
-            <span className="chip c-pending">冲突 / 覆盖时更新 {imp.summary.conflictCount}</span>
-            <span className="chip c-missing">错误 {imp.summary.errorCount}</span>
-            <span className="muted">共 {imp.summary.total} 行；错误行不会写入</span>
+            <span className="chip c-ok">{t('workbench.storyboardImport.added', { count: imp.summary.newCount })}</span>
+            <span className="chip c-pending">{t('workbench.storyboardImport.conflicts', { count: imp.summary.conflictCount })}</span>
+            <span className="chip c-missing">{t('workbench.storyboardImport.errors', { count: imp.summary.errorCount })}</span>
+            <span className="muted">{t('workbench.storyboardImport.totalRows', { count: imp.summary.total })}</span>
           </div>
           {imp.files.map((f) => (
             <div className="wb08-imp-file" key={f.fileName}>
               <b>{f.fileName}</b>
               <span className={`chip ${f.status === 'parsed' ? 'c-ok' : 'c-missing'}`}>
-                {f.status === 'parsed' ? '已解析' : '解析失败'}
+                {f.status === 'parsed' ? t('workbench.storyboardImport.parsed') : t('workbench.storyboardImport.parseFailed')}
               </span>
               {f.storedRelPath && <span className="muted mono">{f.storedRelPath}</span>}
               {f.message && <span className="wb08-bad">{f.message}</span>}
@@ -4838,8 +5038,8 @@ function renderInfoTab(): React.JSX.Element {
             <table className="wb08-imp-table">
               <thead>
                 <tr>
-                  <th>行</th><th>分集</th><th>场次</th><th>镜号</th><th>画面描述</th>
-                  <th>景别</th><th>运镜</th><th>时长</th><th>状态 / 说明</th>
+                  <th>{t('workbench.storyboardImport.columns.row')}</th><th>{t('workbench.storyboardImport.columns.episode')}</th><th>{t('workbench.storyboardImport.columns.scene')}</th><th>{t('workbench.storyboardImport.columns.shot')}</th><th>{t('workbench.storyboardImport.columns.description')}</th>
+                  <th>{t('workbench.storyboardImport.columns.shotSize')}</th><th>{t('workbench.storyboardImport.columns.cameraMovement')}</th><th>{t('workbench.storyboardImport.columns.duration')}</th><th>{t('workbench.storyboardImport.columns.status')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -4855,9 +5055,11 @@ function renderInfoTab(): React.JSX.Element {
                     <td>{row.duration ?? '—'}</td>
                     <td>
                       <span className={`chip ${row.status === 'new' ? 'c-ok' : row.status === 'conflict' ? 'c-pending' : 'c-missing'}`}>
-                        {row.status === 'new' ? '可导入' : row.status === 'conflict' ? '冲突' : '错误'}
+                        {row.status === 'new'
+                          ? t('workbench.storyboardImport.rowImportable')
+                          : row.status === 'conflict' ? t('workbench.storyboardImport.rowConflict') : t('workbench.storyboardImport.rowError')}
                       </span>
-                      {row.messages.length > 0 && <span className="muted"> {row.messages.join('；')}</span>}
+                      {row.messages.length > 0 && <span className="muted"> {row.messages.join(t('workbench.import.errorSeparator'))}</span>}
                     </td>
                   </tr>
                 ))}
@@ -4866,8 +5068,12 @@ function renderInfoTab(): React.JSX.Element {
           </div>
             {impReport && (
               <div className="wb08-imp-report">
-                新增 {impReport.created} · 更新 {impReport.updated} · 跳过 {impReport.skipped}
-                {impReport.errors.length > 0 && <span className="wb08-bad"> · {impReport.errors.length} 行失败</span>}
+                {t('workbench.storyboardImport.report', {
+                  created: impReport.created,
+                  updated: impReport.updated,
+                  skipped: impReport.skipped,
+                })}
+                {impReport.errors.length > 0 && <span className="wb08-bad">{t('workbench.storyboardImport.rowFailures', { count: impReport.errors.length })}</span>}
               </div>
             )}
           </Modal>
@@ -4885,12 +5091,12 @@ function renderInfoTab(): React.JSX.Element {
             onClose={() => setGen(null)}
             onSubmitted={({ count }) => {
               setGen(null)
-              setNotice(`已提交 ${count} 个首帧生成任务，完成后会出现在待保存首帧中`)
+              setNotice(t('workbench.notice.firstFrameSubmitted', { count }))
             }}
             onSettled={(message) => {
               if (message) {
                 setNotice(null)
-                setError(`提交首帧生成失败：${message}`)
+                setError(t('workbench.error.firstFrameSubmitFailed', { message }))
               } else {
                 void reloadAfterImage()
               }
@@ -4906,12 +5112,12 @@ function renderInfoTab(): React.JSX.Element {
               onClose={() => setVideoGenOpen(null)}
               onSubmitted={({ count }) => {
                 setVideoGenOpen(null)
-                setNotice(`已提交 ${count} 个视频生成任务，完成后会出现在视频区`)
+                setNotice(t('workbench.notice.videoSubmitted', { count }))
               }}
               onSettled={(message) => {
                 if (message) {
                   setNotice(null)
-                  setError(`提交视频生成失败：${message}`)
+                  setError(t('workbench.error.videoSubmitFailed', { message }))
                 } else {
                   void reloadAfterImage()
                 }
@@ -4920,18 +5126,18 @@ function renderInfoTab(): React.JSX.Element {
           )}
           {videoPreview && (
             <Modal
-              title={`视频播放 · ${videoPreview.title}`}
+              title={t('workbench.videoPreview.title', { title: videoPreview.title })}
               width={920}
               height={640}
               onClose={() => setVideoPreview(null)}
             >
               <div className="wb08-video-player">
                 {videoPreviewError ? (
-                  <p className="wb08-bad" role="alert">视频加载失败：{videoPreviewError}</p>
+                  <p className="wb08-bad" role="alert">{t('workbench.videoPreview.loadFailed', { error: videoPreviewError })}</p>
                 ) : videoPreviewUrl ? (
                   <video src={videoPreviewUrl} controls autoPlay />
                 ) : (
-                  <p className="muted">正在加载视频…</p>
+                  <p className="muted">{t('workbench.videoPreview.loading')}</p>
                 )}
               </div>
             </Modal>

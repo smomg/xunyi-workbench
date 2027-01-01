@@ -4,6 +4,7 @@
  * 长时间操作必须带操作名称/阶段——由调用方传入 message。
  */
 
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export interface LoadingBlockProps {
@@ -14,10 +15,11 @@ export interface LoadingBlockProps {
 }
 
 export default function LoadingBlock({
-  message = '正在加载…',
+  message,
   block = false,
   className,
 }: LoadingBlockProps): React.JSX.Element {
+  const { t } = useTranslation()
   return (
     <div
       className={['ui-loading', block ? 'ui-loading--block' : '', className].filter(Boolean).join(' ')}
@@ -25,7 +27,7 @@ export default function LoadingBlock({
       aria-live="polite"
     >
       <span className="ui-spinner" aria-hidden="true" />
-      <span>{message}</span>
+      <span>{message ?? t('ui.loading.default')}</span>
     </div>
   )
 }

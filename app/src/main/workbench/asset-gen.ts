@@ -60,6 +60,12 @@ import {
   resolveAssetReferences,
   type AssetReferenceSnapshot,
 } from './asset-reference.ts'
+import mainI18n from '../i18n.ts'
+
+/** 自动提示词脚手架语言：跟随主进程当前界面语言，非英文一律回退简体中文。 */
+function promptLanguage(): 'zh-CN' | 'en-US' {
+  return mainI18n.language === 'en-US' ? 'en-US' : 'zh-CN'
+}
 
 /** UI-07 只给这三类资产出图（镜头图片走分镜工作台） */
 const ASSET_TABLES: Partial<Record<AssetType, string>> = {
@@ -68,10 +74,17 @@ const ASSET_TABLES: Partial<Record<AssetType, string>> = {
   prop: 'doc_prop',
 }
 
-const ASSET_LABEL: Record<string, string> = {
-  character: '角色',
-  scene: '场景',
-  prop: '道具',
+function assetLabelOf(assetType: string): string {
+  switch (assetType) {
+    case 'character':
+      return mainI18n.t('mainWorkbenchOps.assetGen.labels.character')
+    case 'scene':
+      return mainI18n.t('mainWorkbenchOps.assetGen.labels.scene')
+    case 'prop':
+      return mainI18n.t('mainWorkbenchOps.assetGen.labels.prop')
+    default:
+      return mainI18n.t('mainWorkbenchOps.assetGen.labels.generic')
+  }
 }
 
 /** UI-07 规定的 5 种比例（按模型能力动态显示，见 listImageModels） */
@@ -206,12 +219,12 @@ export function listImageModels(): ImageModelOption[] {
     }
     out.push({
       providerId: OPENAI_IMAGE_PROVIDER_ID,
-      providerName: 'OpenAI 兼容图片',
+      providerName: mainI18n.t('mainWorkbenchOps.assetGen.providerNameOpenAICompat'),
       modelId: config?.model ?? '',
       status: 'notConfigured',
       reason: config
-        ? '已填服务商地址与模型，但还没有可用的 API Key（或尚未注册成功）'
-        : '还没有配置图片服务商的地址、模型与 API Key',
+        ? mainI18n.t('mainWorkbenchOps.assetGen.notConfiguredNoKey')
+        : mainI18n.t('mainWorkbenchOps.assetGen.notConfiguredEmpty'),
       aspectRatios: [],
       sizes: [],
       resolutions: [],
@@ -256,7 +269,7 @@ export function resolveImageTarget(req: { providerId?: string; modelId?: string 
       if (wantedProvider) {
         throw new WorkbenchError(
           'provider_not_found',
-          `没有可用的图片服务商 ${providerId} —— 先在「模型与 API 设置」里配置`,
+          mainI18n.t('mainWorkbenchOps.assetGen.providerUnavailable', { providerId }),
         )
       }
       continue
@@ -267,7 +280,10 @@ export function resolveImageTarget(req: { providerId?: string; modelId?: string 
       if (wantedProvider) {
         throw new WorkbenchError(
           'modelUnavailable',
-          `服务商 ${providerId} 没有可用的图片模型${wantedModel ? ` ${wantedModel}` : ''}（R-017：能力只认适配器登记）`,
+          mainI18n.t('mainWorkbenchOps.assetGen.providerNoImageModel', {
+            providerId,
+            modelSuffix: wantedModel ? ` ${wantedModel}` : '',
+          }),
         )
       }
       continue
@@ -278,8 +294,8 @@ export function resolveImageTarget(req: { providerId?: string; modelId?: string 
   throw new WorkbenchError(
     'noImageModel',
     wantedProvider
-      ? `服务商 ${wantedProvider} 当前不可用 —— 先在「模型与 API 设置」里配置`
-      : '尚未配置可用的图片生成服务 —— 先去「模型与 API 设置」配置服务商、模型与 API Key',
+      ? mainI18n.t('mainWorkbenchOps.assetGen.providerCurrentlyUnavailable', { providerId: wantedProvider })
+      : mainI18n.t('mainWorkbenchOps.assetGen.noImageProviderConfigured'),
   )
 }
 
@@ -293,7 +309,10 @@ function assertApiConfigured(providerId: string): void {
     config = null
   }
   if (!config) {
-    throw new WorkbenchError('apiNotConfigured', `服务商 ${providerId} 还没有配置地址与模型 —— 先去设置`)
+    throw new WorkbenchError(
+      'apiNotConfigured',
+      mainI18n.t('mainWorkbenchOps.assetGen.apiNotConfigured', { providerId }),
+    )
   }
   let hasKey = false
   try {
@@ -304,7 +323,7 @@ function assertApiConfigured(providerId: string): void {
   if (!hasKey) {
     throw new WorkbenchError(
       'apiKeyMissing',
-      `服务商 ${providerId} 还没有可用的 API Key —— 先去「模型与 API 设置」填写`,
+      mainI18n.t('mainWorkbenchOps.assetGen.apiKeyMissing', { providerId }),
     )
   }
 }
@@ -380,12 +399,25 @@ function checkReferenceImages(
     throw new WorkbenchError(
       'tooManyReferences',
       refs.length > MAX_REFERENCE_IMAGES
-        ? `参考图最多 ${MAX_REFERENCE_IMAGES} 张，收到 ${refs.length} 张`
-        : `模型 ${cap.modelId} 最多 ${capMax} 张参考图，收到 ${refs.length} 张`,
+        ? mainI18n.t('mainWorkbenchOps.assetGen.tooManyReferencesMax', {
+          max: MAX_REFERENCE_IMAGES,
+          count: refs.length,
+        })
+        : mainI18n.t('mainWorkbenchOps.assetGen.tooManyReferencesModel', {
+          modelId: cap.modelId,
+          max: capMax,
+          count: refs.length,
+        }),
     )
   }
   if (refs.length > 1 && !cap.multiReference) {
-    throw new WorkbenchError('badReference', `模型 ${cap.modelId} 不支持多参考图（收到 ${refs.length} 张）`)
+    throw new WorkbenchError(
+      'badReference',
+      mainI18n.t('mainWorkbenchOps.assetGen.multiReferenceUnsupported', {
+        modelId: cap.modelId,
+        count: refs.length,
+      }),
+    )
   }
   const allowedPurposes = new Set<string>(cap.referencePurposes ?? [])
   const out: ReferenceRow[] = []
@@ -395,7 +427,7 @@ function checkReferenceImages(
     if ((versionBizId.length > 0) === (mediaFileBizId.length > 0)) {
       throw new WorkbenchError(
         'badReference',
-        '参考图必须且只能给 versionBizId（资产已有图）或 mediaFileBizId（素材库 / 本地导入）之一',
+        mainI18n.t('mainWorkbenchOps.assetGen.referenceSourceExclusive'),
       )
     }
     const purpose = referencePurposeOf(ref.purpose)
@@ -403,7 +435,11 @@ function checkReferenceImages(
     if (purpose && allowedPurposes.size > 0 && !allowedPurposes.has(purpose)) {
       throw new WorkbenchError(
         'badReferencePurpose',
-        `模型 ${cap.modelId} 不支持参考图用途「${purpose}」（登记：${[...allowedPurposes].join('/')}）`,
+        mainI18n.t('mainWorkbenchOps.assetGen.badReferencePurpose', {
+          modelId: cap.modelId,
+          purpose,
+          allowed: [...allowedPurposes].join('/'),
+        }),
       )
     }
     const effectivePurpose = allowedPurposes.size > 0 ? (purpose ?? null) : null
@@ -432,19 +468,30 @@ function checkReferenceImages(
     if (!row) {
       throw new WorkbenchError(
         'referenceNotFound',
-        versionBizId ? `参考图版本不存在：${versionBizId}` : `参考图文件不存在：${mediaFileBizId}`,
+        versionBizId
+          ? mainI18n.t('mainWorkbenchOps.assetGen.referenceVersionNotFound', { versionBizId })
+          : mainI18n.t('mainWorkbenchOps.assetGen.referenceFileNotFound', { mediaFileBizId }),
       )
     }
     const id = String(row.biz_id ?? '')
     if (String(row.lifecycle ?? '') !== 'active') {
-      throw new WorkbenchError('referenceDeleted', `参考图文件已删除，不能提交：${id}`)
+      throw new WorkbenchError(
+        'referenceDeleted',
+        mainI18n.t('mainWorkbenchOps.assetGen.referenceDeleted', { id }),
+      )
     }
     if (!String(row.mime).startsWith('image/')) {
-      throw new WorkbenchError('referenceNotImage', `参考图不是图片（${row.mime}）：${id}`)
+      throw new WorkbenchError(
+        'referenceNotImage',
+        mainI18n.t('mainWorkbenchOps.assetGen.referenceNotImage', { mime: row.mime, id }),
+      )
     }
     const relPath = String(row.rel_path ?? '')
     if (!existsSync(abs(root, relPath))) {
-      throw new WorkbenchError('referenceUnreadable', `参考图文件读不到：${relPath}`)
+      throw new WorkbenchError(
+        'referenceUnreadable',
+        mainI18n.t('mainWorkbenchOps.assetGen.referenceUnreadable', { relPath }),
+      )
     }
     out.push({
       source: versionBizId ? 'version' : 'file',
@@ -516,7 +563,11 @@ export function resolveImageSpec(
   if (aspectRatio && !cap.aspectRatios.includes(aspectRatio)) {
     throw new WorkbenchError(
       'badAspect',
-      `模型 ${cap.modelId} 不支持比例 ${aspectRatio}（支持 ${cap.aspectRatios.join('/') || '无'}）`,
+      mainI18n.t('mainWorkbenchOps.assetGen.badAspect', {
+        modelId: cap.modelId,
+        aspectRatio,
+        supported: cap.aspectRatios.join('/') || mainI18n.t('mainWorkbenchOps.shared.none'),
+      }),
     )
   }
 
@@ -525,7 +576,11 @@ export function resolveImageSpec(
   if (size && !cap.sizes.includes(size)) {
     throw new WorkbenchError(
       'badSize',
-      `模型 ${cap.modelId} 不支持尺寸 ${size}（支持 ${cap.sizes.join('/') || '无'}）`,
+      mainI18n.t('mainWorkbenchOps.assetGen.badSize', {
+        modelId: cap.modelId,
+        size,
+        supported: cap.sizes.join('/') || mainI18n.t('mainWorkbenchOps.shared.none'),
+      }),
     )
   }
   // 服务商只认尺寸时，用比例换一个等价尺寸；换不到就不传（让服务商用自己的默认值）
@@ -538,58 +593,108 @@ export function resolveImageSpec(
   if (resolution && !cap.resolutions.includes(resolution)) {
     throw new WorkbenchError(
       'badResolution',
-      `模型 ${cap.modelId} 不支持分辨率 ${resolution}（支持 ${cap.resolutions.join('/') || '无'}）`,
+      mainI18n.t('mainWorkbenchOps.assetGen.badResolution', {
+        modelId: cap.modelId,
+        resolution,
+        supported: cap.resolutions.join('/') || mainI18n.t('mainWorkbenchOps.shared.none'),
+      }),
     )
   }
 
   // B-16：高级参数只按模型能力登记显示 / 接受；没登记就明确拒绝，绝不静默丢弃（R-017）
   const negativePrompt = String(input.negativePrompt ?? '').trim()
   if (negativePrompt && cap.negativePrompt !== true) {
-    throw new WorkbenchError('badNegativePrompt', `模型 ${cap.modelId} 未登记负面提示词能力`)
+    throw new WorkbenchError(
+      'badNegativePrompt',
+      mainI18n.t('mainWorkbenchOps.assetGen.negativePromptUnsupported', { modelId: cap.modelId }),
+    )
   }
   const quality = String(input.quality ?? '').trim()
   const qualityLevels = cap.qualityLevels ?? []
   if (quality) {
     if (qualityLevels.length === 0) {
-      throw new WorkbenchError('badQuality', `模型 ${cap.modelId} 未登记质量等级`)
+      throw new WorkbenchError(
+        'badQuality',
+        mainI18n.t('mainWorkbenchOps.assetGen.qualityUnregistered', { modelId: cap.modelId }),
+      )
     }
     if (!qualityLevels.includes(quality)) {
       throw new WorkbenchError(
         'badQuality',
-        `模型 ${cap.modelId} 不支持质量等级 ${quality}（支持 ${qualityLevels.join('/')}）`,
+        mainI18n.t('mainWorkbenchOps.assetGen.badQuality', {
+          modelId: cap.modelId,
+          quality,
+          supported: qualityLevels.join('/'),
+        }),
       )
     }
   }
   let seed: number | null = null
   if (input.seed !== undefined && input.seed !== null) {
-    if (cap.seed !== true) throw new WorkbenchError('badSeed', `模型 ${cap.modelId} 未登记随机种子能力`)
+    if (cap.seed !== true) {
+      throw new WorkbenchError(
+        'badSeed',
+        mainI18n.t('mainWorkbenchOps.assetGen.seedUnregistered', { modelId: cap.modelId }),
+      )
+    }
     const s = Number(input.seed)
     if (!Number.isInteger(s) || s < 0 || s > 4_294_967_295) {
-      throw new WorkbenchError('badSeed', `随机种子必须是非负整数：${String(input.seed)}`)
+      throw new WorkbenchError(
+        'badSeed',
+        mainI18n.t('mainWorkbenchOps.assetGen.badSeed', { raw: String(input.seed) }),
+      )
     }
     seed = s
   }
   function unitParam(raw: number | undefined, allowed: boolean, code: string, label: string): number | null {
     if (raw === undefined || raw === null) return null
-    if (!allowed) throw new WorkbenchError(code, `模型 ${cap.modelId} 未登记${label}能力`)
+    if (!allowed) {
+      throw new WorkbenchError(
+        code,
+        mainI18n.t('mainWorkbenchOps.assetGen.capabilityUnregisteredGeneric', {
+          modelId: cap.modelId,
+          label,
+        }),
+      )
+    }
     const v = Number(raw)
     if (!Number.isFinite(v) || v < 0 || v > 1) {
-      throw new WorkbenchError(code, `${label}必须在 0–1 之间：${String(raw)}`)
+      throw new WorkbenchError(
+        code,
+        mainI18n.t('mainWorkbenchOps.assetGen.unitOutOfRange', { label, raw: String(raw) }),
+      )
     }
     return v
   }
-  const styleStrength = unitParam(input.styleStrength, cap.styleStrength === true, 'badStyleStrength', '风格强度')
-  const referenceWeight = unitParam(input.referenceWeight, cap.referenceWeight === true, 'badReferenceWeight', '参考图权重')
+  const styleStrength = unitParam(
+    input.styleStrength,
+    cap.styleStrength === true,
+    'badStyleStrength',
+    mainI18n.t('mainWorkbenchOps.assetGen.styleStrengthLabel'),
+  )
+  const referenceWeight = unitParam(
+    input.referenceWeight,
+    cap.referenceWeight === true,
+    'badReferenceWeight',
+    mainI18n.t('mainWorkbenchOps.assetGen.referenceWeightLabel'),
+  )
   const outputFormat = String(input.outputFormat ?? '').trim().toLowerCase()
   const outputFormats = cap.outputFormats ?? []
   if (outputFormat) {
     if (outputFormats.length === 0) {
-      throw new WorkbenchError('badOutputFormat', `模型 ${cap.modelId} 未登记输出格式`)
+      throw new WorkbenchError(
+        'badOutputFormat',
+        mainI18n.t('mainWorkbenchOps.assetGen.outputFormatUnregistered', { modelId: cap.modelId }),
+      )
     }
     if (!outputFormats.map((f) => f.toLowerCase()).includes(outputFormat)) {
       throw new WorkbenchError(
         'badOutputFormat',
-        `模型 ${cap.modelId} 不支持输出格式 ${outputFormat}（支持 ${outputFormats.join('/')}）`,
+        mainI18n.t('mainWorkbenchOps.assetGen.badOutputFormat', {
+          modelId: cap.modelId,
+          format: outputFormat,
+          supported: outputFormats.join('/'),
+        }),
       )
     }
   }
@@ -621,7 +726,10 @@ export function normalizeGenerateCount(raw: unknown, fallback = 1): number {
   if (!Number.isInteger(value) || value < 1 || value > MAX_GENERATE_COUNT) {
     throw new WorkbenchError(
       'badCount',
-      `生成数量必须是 1–${MAX_GENERATE_COUNT} 的整数：${String(raw)}`,
+      mainI18n.t('mainWorkbenchOps.assetGen.badCount', {
+        max: MAX_GENERATE_COUNT,
+        raw: String(raw),
+      }),
     )
   }
   return value
@@ -634,7 +742,10 @@ function resolveViewKindForAsset(assetType: AssetType, raw: string | undefined):
   if (!isRegisteredViewKind(wanted, assetType as 'character' | 'scene' | 'prop')) {
     throw new WorkbenchError(
       'badViewKind',
-      `${ASSET_LABEL[assetType] ?? '资产'}没有这个用途/视图：${wanted}（R-032 只认注册表里的视图）`,
+      mainI18n.t('mainWorkbenchOps.assetGen.badViewKind', {
+        label: assetLabelOf(assetType),
+        viewKind: wanted,
+      }),
     )
   }
   return wanted
@@ -650,7 +761,7 @@ function profilePromptOf(detail: AssetDetail, assetType: AssetType): string {
     description: raw === null || raw === undefined ? '' : String(raw),
     visualPrompt: detail.fields.visual_prompt == null ? null : String(detail.fields.visual_prompt),
     projectVisualStyle: detail.projectVisualStyle ?? null,
-  })
+  }, promptLanguage())
 }
 
 /**
@@ -674,7 +785,10 @@ export function resolveAssetPrompt(
   } catch {
     throw new WorkbenchError(
       'assetNotFound',
-      `没有这个${ASSET_LABEL[assetType] ?? '资产'}：${assetBizId}`,
+      mainI18n.t('mainWorkbenchOps.assetGen.assetNotFound', {
+        label: assetLabelOf(assetType),
+        assetBizId,
+      }),
     )
   }
   const anchor = detail.prompts.find((p) => (
@@ -695,7 +809,7 @@ export function resolveAssetPrompt(
       base = buildAnchorPromptDraft({
         promptContent: anchor.content,
         projectVisualStyle: detail.projectVisualStyle,
-      })
+      }, promptLanguage())
       promptSource = 'anchorPrompt'
     } else {
       // 锚点提示词缺失（或来源就是资产资料）→ 用资产资料拼；来源不伪造成 anchorPrompt
@@ -729,7 +843,7 @@ export function resolveAssetPrompt(
       hasUnknownPerson,
       containsPerson,
       subjectType: assetType === 'character' ? String(fields.subject_type ?? '').trim() : '',
-    }).prompt,
+    }, promptLanguage()).prompt,
     promptSource,
   }
 }
@@ -836,37 +950,54 @@ export async function generateAssetImage(
   root: string,
   input: GenerateAssetImageInput,
 ): Promise<WorkbenchGenerateResult> {
-  if (!String(root ?? '').trim()) throw new WorkbenchError('badRoot', '工程路径不能为空')
+  if (!String(root ?? '').trim()) {
+    throw new WorkbenchError('badRoot', mainI18n.t('mainWorkbenchOps.shared.badRoot'))
+  }
   if (!ASSET_TABLES[input.assetType]) {
     throw new WorkbenchError(
       'badAssetType',
-      `UI-07 只给角色 / 场景 / 道具出图（收到 ${input.assetType}）；镜头图片走分镜工作台`,
+      mainI18n.t('mainWorkbenchOps.assetGen.noAssetTypeForImages', {
+        assetType: input.assetType,
+      }),
     )
   }
 
   const assetBizId = String(input.assetBizId ?? '').trim()
-  if (!assetBizId) throw new WorkbenchError('badAsset', 'assetBizId 不能为空')
+  if (!assetBizId) {
+    throw new WorkbenchError('badAsset', mainI18n.t('mainWorkbenchOps.shared.assetBizIdRequired'))
+  }
   if (!hasAsset(db, input.assetType, assetBizId)) {
     throw new WorkbenchError(
       'assetNotFound',
-      `没有这个${ASSET_LABEL[input.assetType] ?? '资产'}：${assetBizId}`,
+      mainI18n.t('mainWorkbenchOps.assetGen.assetNotFound', {
+        label: assetLabelOf(input.assetType),
+        assetBizId,
+      }),
     )
   }
 
   const rawPrompt = String(input.prompt ?? '').trim()
-  if (!rawPrompt) throw new WorkbenchError('emptyPrompt', '提示词不能为空')
+  if (!rawPrompt) {
+    throw new WorkbenchError('emptyPrompt', mainI18n.t('mainWorkbenchOps.shared.emptyPrompt'))
+  }
 
   // R-032：用途/视图只认注册表；空串 = 未指定（调用方没给），不在这里猜默认
   const viewKind = String(input.viewKind ?? '').trim()
   const viewAssetKind = input.assetType === 'shot' ? null : input.assetType
   if (viewKind) {
     if (!viewAssetKind) {
-      throw new WorkbenchError('badAssetType', `镜头图片没有用途/视图维度：${input.assetType}`)
+      throw new WorkbenchError(
+        'badAssetType',
+        mainI18n.t('mainWorkbenchOps.assetGen.shotNoViewDimension', { assetType: input.assetType }),
+      )
     }
     if (!isRegisteredViewKind(viewKind, viewAssetKind)) {
       throw new WorkbenchError(
         'badViewKind',
-        `${ASSET_LABEL[input.assetType] ?? '资产'}没有这个用途/视图：${viewKind}（R-032 只认注册表里的视图）`,
+        mainI18n.t('mainWorkbenchOps.assetGen.badViewKind', {
+          label: assetLabelOf(input.assetType),
+          viewKind,
+        }),
       )
     }
   }
@@ -957,7 +1088,9 @@ export async function generateAssetBatch(
   root: string,
   input: GenerateAssetBatchInput,
 ): Promise<AssetBatchGenerateResult> {
-  if (!String(root ?? '').trim()) throw new WorkbenchError('badRoot', '工程路径不能为空')
+  if (!String(root ?? '').trim()) {
+    throw new WorkbenchError('badRoot', mainI18n.t('mainWorkbenchOps.shared.badRoot'))
+  }
 
   const items = (input.items ?? [])
     .map((item) => ({
@@ -966,7 +1099,7 @@ export async function generateAssetBatch(
     }))
     .filter((item) => Boolean(item.assetBizId))
   if (items.length === 0) {
-    throw new WorkbenchError('emptyBatch', '批量生成至少要选一个资产')
+    throw new WorkbenchError('emptyBatch', mainI18n.t('mainWorkbenchOps.assetGen.emptyBatch'))
   }
 
   const defaultCount = normalizeGenerateCount(input.count ?? 1)
@@ -983,13 +1116,18 @@ export async function generateAssetBatch(
       if (!ASSET_TABLES[assetType]) {
         throw new WorkbenchError(
           'badAssetType',
-          `批量出图只给角色 / 场景 / 道具（收到 ${String(assetType)}）`,
+          mainI18n.t('mainWorkbenchOps.assetGen.batchImageOnlyAssetTypes', {
+            assetType: String(assetType),
+          }),
         )
       }
       if (!hasAsset(db, assetType, assetBizId)) {
         throw new WorkbenchError(
           'assetNotFound',
-          `没有这个${ASSET_LABEL[assetType] ?? '资产'}：${assetBizId}`,
+          mainI18n.t('mainWorkbenchOps.assetGen.assetNotFound', {
+            label: assetLabelOf(assetType),
+            assetBizId,
+          }),
         )
       }
       const count = normalizeGenerateCount(item.count ?? defaultCount)
@@ -1003,7 +1141,10 @@ export async function generateAssetBatch(
         viewKind,
       )
       if (!resolved.prompt.trim()) {
-        throw new WorkbenchError('emptyPrompt', '没有可用提示词（锚点提示词与资产资料都为空）')
+        throw new WorkbenchError(
+          'emptyPrompt',
+          mainI18n.t('mainWorkbenchOps.assetGen.emptyPromptNoProfile'),
+        )
       }
       // 没显式给批次比例时，每条资产按自己的最终提示词识别比例（例如 16:9 横屏）；
       // 模型不支持提示词里的比例时，仍按模型默认 / 用户显式参数走。

@@ -7,6 +7,7 @@
 
 import { spawn } from 'node:child_process'
 import { AlignError } from './types.ts'
+import mainI18n from '../../i18n.ts'
 
 export interface ProcResult {
   code: number
@@ -37,7 +38,7 @@ export function runProcess(bin: string, args: readonly string[], opts: ProcOptio
       child = spawn(bin, [...args], { cwd: opts.cwd, windowsHide: true })
     } catch (e) {
       reject(new AlignError({
-        message: `无法启动对齐器 ${bin}：${(e as Error).message}`,
+        message: mainI18n.t('mainAdapters.alignment.startFailed', { bin, message: (e as Error).message }),
         detail: (e as Error).message,
       }))
       return
@@ -51,7 +52,10 @@ export function runProcess(bin: string, args: readonly string[], opts: ProcOptio
     const timer = setTimeout(() => {
       try { child.kill('SIGKILL') } catch { /* ignore */ }
       finish(() => reject(new AlignError({
-        message: `对齐器 ${bin} 超时（${Math.round(timeoutMs / 1000)}s），已终止`,
+        message: mainI18n.t('mainAdapters.alignment.timeout', {
+          bin,
+          seconds: Math.round(timeoutMs / 1000),
+        }),
         detail: stderr.slice(-2000),
       })))
     }, timeoutMs)
@@ -59,7 +63,7 @@ export function runProcess(bin: string, args: readonly string[], opts: ProcOptio
     child.on('error', (e) => {
       clearTimeout(timer)
       finish(() => reject(new AlignError({
-        message: `运行对齐器 ${bin} 出错：${e.message}`,
+        message: mainI18n.t('mainAdapters.alignment.runError', { bin, message: e.message }),
         detail: e.message,
       })))
     })
@@ -73,7 +77,11 @@ export function runProcess(bin: string, args: readonly string[], opts: ProcOptio
       }
       const tail = stderr.trim().split(/\r?\n/).slice(-8).join(' | ')
       finish(() => reject(new AlignError({
-        message: `对齐器 ${bin} 失败（exit ${code ?? -1}）：${tail || '无输出'}`,
+        message: mainI18n.t('mainAdapters.alignment.runFailed', {
+          bin,
+          code: code ?? -1,
+          output: tail || mainI18n.t('mainAdapters.alignment.noOutput'),
+        }),
         detail: stderr.slice(-4000),
       })))
     })

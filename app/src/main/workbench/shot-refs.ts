@@ -18,6 +18,7 @@ import { allocateReadableId } from '../domain/readable-id.ts'
 import { abs } from '../project/layout.ts'
 import { sha256Buffer } from '../project/hash.ts'
 import { WorkbenchError } from './shots.ts'
+import mainI18n from '../i18n.ts'
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp'])
 
@@ -57,7 +58,12 @@ function getShot(db: DatabaseSync, shotBizId: string): { biz_id: string } {
   const row = db
     .prepare(`SELECT biz_id FROM doc_shot WHERE biz_id = ? AND deleted_at IS NULL LIMIT 1`)
     .get(shotBizId) as { biz_id?: string } | undefined
-  if (!row) throw new WorkbenchError('shotNotFound', `没有这个镜头：${shotBizId}`)
+  if (!row) {
+    throw new WorkbenchError(
+      'shotNotFound',
+      mainI18n.t('mainWorkbenchOps.shared.shotNotFound', { shotBizId }),
+    )
+  }
   return { biz_id: String(row.biz_id) }
 }
 
@@ -115,16 +121,26 @@ export function readShotRef(
     .prepare(`${REF_SELECT} WHERE r.biz_id = ? AND r.removed_at IS NULL`)
     .get(req.refBizId) as ShotRefRow | undefined
   if (!row) {
-    throw new WorkbenchError('refNotFound', `没有这条镜头参考素材：${req.refBizId}`)
+    throw new WorkbenchError(
+      'refNotFound',
+      mainI18n.t('mainWorkbenchOps.shotRefs.refNotFound', { refBizId: req.refBizId }),
+    )
   }
   if (row.shot_biz_id !== req.shotBizId) {
     throw new WorkbenchError(
       'refNotShot',
-      `参考素材 ${req.refBizId} 属于镜头 ${row.shot_biz_id}，不能用于镜头 ${req.shotBizId}`,
+      mainI18n.t('mainWorkbenchOps.shotRefs.refWrongShot', {
+        refBizId: req.refBizId,
+        ownerShotBizId: row.shot_biz_id,
+        shotBizId: req.shotBizId,
+      }),
     )
   }
   if (!String(row.mime).startsWith('image/')) {
-    throw new WorkbenchError('refNotImage', `参考素材不是图片：${req.refBizId}`)
+    throw new WorkbenchError(
+      'refNotImage',
+      mainI18n.t('mainWorkbenchOps.shotRefs.refNotImage', { refBizId: req.refBizId }),
+    )
   }
   return rowOf(db, row)
 }
@@ -160,7 +176,9 @@ export function listAdoptedShotImages(
   }[]
   return rows.map((r) => ({
     episodeBizId: String(r.episode_biz_id ?? ''),
-    episodeLabel: `第${pad2(Number(r.episode_number ?? 0))}集`,
+    episodeLabel: mainI18n.t('mainWorkbenchOps.shared.episodeLabel', {
+      episode: pad2(Number(r.episode_number ?? 0)),
+    }),
     shotBizId: String(r.shot_biz_id),
     shotLabel: `${pad2(Number(r.episode_number ?? 0))}-${pad3(Number(r.shot_number ?? 0))}`,
     versionBizId: String(r.version_biz_id),
@@ -185,7 +203,9 @@ export function importTempRefs(
   root: string,
   req: { shotBizId: string; files: string[] },
 ): ImportTempRefResult {
-  if (!String(root ?? '').trim()) throw new WorkbenchError('badRoot', '工程路径不能为空')
+  if (!String(root ?? '').trim()) {
+    throw new WorkbenchError('badRoot', mainI18n.t('mainWorkbenchOps.shared.badRoot'))
+  }
   getShot(db, req.shotBizId)
 
   const rejected: { file: string; reason: string }[] = []
@@ -203,19 +223,24 @@ export function importTempRefs(
     if (!IMAGE_EXT.has(ext)) {
       rejected.push({
         file: name,
-        reason: `不支持的图片类型 ${ext || '（无扩展名）'}，只收 .png / .jpg / .jpeg / .webp`,
+        reason: mainI18n.t('mainWorkbenchOps.shotRefs.unsupportedImageType', {
+          ext: ext || mainI18n.t('mainWorkbenchOps.shared.noExtension'),
+        }),
       })
       continue
     }
     if (!existsSync(file)) {
-      rejected.push({ file: name, reason: '文件不存在或读不到' })
+      rejected.push({ file: name, reason: mainI18n.t('mainWorkbenchOps.shotRefs.fileMissing') })
       continue
     }
     let buf: Buffer
     try {
       buf = readFileSync(file)
     } catch (e) {
-      rejected.push({ file: name, reason: `读取失败：${(e as Error).message}` })
+      rejected.push({
+        file: name,
+        reason: mainI18n.t('mainWorkbenchOps.shotRefs.readFailed', { error: (e as Error).message }),
+      })
       continue
     }
     const sha256 = sha256Buffer(buf)
@@ -237,7 +262,7 @@ export function importTempRefs(
   let imported = 0
 
   try {
-    withTransaction(db, { actor: 'user', note: '导入镜头参考素材' }, (tx) => {
+    withTransaction(db, { actor: 'user', note: mainI18n.t('mainWorkbenchOps.shotRefs.noteImportRefs') }, (tx) => {
       for (const a of accepted) {
         // 身份 = sha256（迁移 48 起全库唯一）：同内容已登记就复用文件行，
         // 只给当前镜头加一条参考关系，不复制第二份文件。
@@ -291,7 +316,7 @@ export function importTempRefs(
             shot_biz_id: req.shotBizId,
             media_file: { biz_id: fileBizId, rel_path: relPath, sha256: a.sha256 },
           },
-          note: `镜头参考素材（不建资产版本）：${a.fileName}`,
+          note: mainI18n.t('mainWorkbenchOps.shotRefs.recordImportRef', { fileName: a.fileName }),
         })
         imported++
       }
@@ -315,7 +340,9 @@ export function addShotRefFromVersion(
   root: string,
   req: { shotBizId: string; sourceVersionBizId: string },
 ): WorkbenchShotRef {
-  if (!String(root ?? '').trim()) throw new WorkbenchError('badRoot', '工程路径不能为空')
+  if (!String(root ?? '').trim()) {
+    throw new WorkbenchError('badRoot', mainI18n.t('mainWorkbenchOps.shared.badRoot'))
+  }
   getShot(db, req.shotBizId)
   const v = db
     .prepare(
@@ -336,29 +363,53 @@ export function addShotRefFromVersion(
     mime?: string
     rel_path?: string
   } | undefined
-  if (!v) throw new WorkbenchError('versionNotFound', `没有这个图片版本：${req.sourceVersionBizId}`)
+  if (!v) {
+    throw new WorkbenchError(
+      'versionNotFound',
+      mainI18n.t('mainWorkbenchOps.shared.imageVersionNotFound', {
+        versionBizId: req.sourceVersionBizId,
+      }),
+    )
+  }
   if (v.asset_type !== 'shot') {
-    throw new WorkbenchError('versionNotShot', '只能从其他镜头的图片版本添加参考素材')
+    throw new WorkbenchError(
+      'versionNotShot',
+      mainI18n.t('mainWorkbenchOps.shotRefs.versionNotShot'),
+    )
   }
   if (v.media_kind !== 'image' || !String(v.mime ?? '').startsWith('image/')) {
-    throw new WorkbenchError('versionNotImage', `版本 ${req.sourceVersionBizId} 不是图片`)
+    throw new WorkbenchError(
+      'versionNotImage',
+      mainI18n.t('mainWorkbenchOps.shared.versionNotImage', {
+        versionBizId: req.sourceVersionBizId,
+      }),
+    )
   }
   if (v.review_status !== 'adopted') {
     throw new WorkbenchError(
       'versionNotAdopted',
-      `版本 ${req.sourceVersionBizId} 还没采用（${v.review_status}），只能添加其他镜头的已采用图片`,
+      mainI18n.t('mainWorkbenchOps.shotRefs.versionNotAdopted', {
+        versionBizId: req.sourceVersionBizId,
+        reviewStatus: v.review_status,
+      }),
     )
   }
   if (v.lifecycle !== 'active') {
     throw new WorkbenchError(
       'versionFileGone',
-      `版本 ${req.sourceVersionBizId} 的文件已不可用（lifecycle=${v.lifecycle}）`,
+      mainI18n.t('mainWorkbenchOps.shotRefs.versionFileUnavailable', {
+        versionBizId: req.sourceVersionBizId,
+        lifecycle: v.lifecycle,
+      }),
     )
   }
   if (!existsSync(abs(root, String(v.rel_path ?? '')))) {
     throw new WorkbenchError(
       'versionFileMissing',
-      `版本 ${req.sourceVersionBizId} 的文件读不到：${v.rel_path}`,
+      mainI18n.t('mainWorkbenchOps.shotRefs.versionFileMissing', {
+        versionBizId: req.sourceVersionBizId,
+        relPath: v.rel_path,
+      }),
     )
   }
 
@@ -378,7 +429,7 @@ export function addShotRefFromVersion(
 
   const now = Date.now()
   const refBizId = allocateReadableId(db, 'REF')
-  withTransaction(db, { actor: 'user', note: '从其他镜头加入参考素材' }, (tx) => {
+  withTransaction(db, { actor: 'user', note: mainI18n.t('mainWorkbenchOps.shotRefs.noteAddFromVersion') }, (tx) => {
     db.prepare(
       `INSERT INTO doc_shot_ref(
          biz_id, shot_biz_id, media_file_biz_id, source_kind,
@@ -402,12 +453,17 @@ export function addShotRefFromVersion(
         source_version_biz_id: String(v.biz_id),
         source_shot_biz_id: String(v.asset_biz_id),
       },
-      note: '从其他镜头已采用图片加入参考素材（只引用，不复制、不建版本）',
+      note: mainI18n.t('mainWorkbenchOps.shotRefs.recordAddFromVersion'),
     })
   })
 
   const row = db.prepare(`${REF_SELECT} WHERE r.biz_id = ?`).get(refBizId) as ShotRefRow | undefined
-  if (!row) throw new WorkbenchError('refNotFound', `参考素材写入失败：${refBizId}`)
+  if (!row) {
+    throw new WorkbenchError(
+      'refNotFound',
+      mainI18n.t('mainWorkbenchOps.shotRefs.refWriteFailed', { refBizId }),
+    )
+  }
   return rowOf(db, row)
 }
 
@@ -422,20 +478,31 @@ export function removeShotRef(
       `SELECT biz_id, shot_biz_id, removed_at FROM doc_shot_ref WHERE biz_id = ?`,
     )
     .get(req.refBizId) as { biz_id?: string; shot_biz_id?: string; removed_at?: number | null } | undefined
-  if (!row) throw new WorkbenchError('refNotFound', `没有这条镜头参考素材：${req.refBizId}`)
+  if (!row) {
+    throw new WorkbenchError(
+      'refNotFound',
+      mainI18n.t('mainWorkbenchOps.shotRefs.refNotFound', { refBizId: req.refBizId }),
+    )
+  }
   if (String(row.shot_biz_id) !== req.shotBizId) {
-    throw new WorkbenchError('refNotShot', `参考素材 ${req.refBizId} 不属于镜头 ${req.shotBizId}`)
+    throw new WorkbenchError(
+      'refNotShot',
+      mainI18n.t('mainWorkbenchOps.shotRefs.refNotOwnedByShot', {
+        refBizId: req.refBizId,
+        shotBizId: req.shotBizId,
+      }),
+    )
   }
   if (row.removed_at) return { removed: true }
 
-  withTransaction(db, { actor: 'user', note: '移除镜头参考素材' }, (tx) => {
+  withTransaction(db, { actor: 'user', note: mainI18n.t('mainWorkbenchOps.shotRefs.noteRemoveRef') }, (tx) => {
     db.prepare(`UPDATE doc_shot_ref SET removed_at = ? WHERE biz_id = ?`).run(Date.now(), req.refBizId)
     tx.record({
       op: 'workbench-remove-shot-ref',
       entity: 'doc_shot_ref',
       before: { biz_id: req.refBizId, removed_at: null },
       after: { biz_id: req.refBizId, removed_at: Date.now() },
-      note: '移除参考素材（文件保留，不建过资产版本）',
+      note: mainI18n.t('mainWorkbenchOps.shotRefs.recordRemoveRef'),
     })
   })
   return { removed: true }

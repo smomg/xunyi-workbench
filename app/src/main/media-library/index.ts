@@ -52,6 +52,7 @@ import { withTransaction } from '../db/change-log.ts'
 import { allocateReadableId } from '../domain/readable-id.ts'
 import { sha256File } from '../project/hash.ts'
 import { listProjects } from '../registry/store.ts'
+import mainI18n from '../i18n.ts'
 
 /** 素材库的稳定错误类型：code 一起送回界面 */
 export class MediaLibraryError extends Error {
@@ -173,10 +174,12 @@ function rowsOf<T>(fn: () => T[]): T[] {
 /** 相对路径安全校验（rel_path 只是别名，也绝不允许多级跳出工程） */
 function safeRel(relPath: string): string {
   const clean = String(relPath ?? '').replace(/\\/g, '/').trim()
-  if (!clean) throw new MediaLibraryError('badPath', '文件相对路径为空')
-  if (clean.includes('..')) throw new MediaLibraryError('badPath', `路径不许跳出工程：${relPath}`)
+  if (!clean) throw new MediaLibraryError('badPath', mainI18n.t('mainMediaLibrary.errors.emptyRelPath'))
+  if (clean.includes('..')) {
+    throw new MediaLibraryError('badPath', mainI18n.t('mainMediaLibrary.errors.pathEscapesProject', { path: relPath }))
+  }
   if (clean.startsWith('/') || /^[A-Za-z]:/.test(clean)) {
-    throw new MediaLibraryError('badPath', `只接受相对工程根的路径：${relPath}`)
+    throw new MediaLibraryError('badPath', mainI18n.t('mainMediaLibrary.errors.absolutePathNotAllowed', { path: relPath }))
   }
   return clean
 }
@@ -194,10 +197,13 @@ function insideProject(root: string, target: string): string | null {
 /** 写操作：短连接（不占工程会话），事务里写完即关 */
 function withWritableProject<T>(projectPath: string, fn: (db: DatabaseSync) => T): T {
   const root = String(projectPath ?? '').trim()
-  if (!root) throw new MediaLibraryError('badPath', '项目路径不能为空')
+  if (!root) throw new MediaLibraryError('badPath', mainI18n.t('mainMediaLibrary.errors.projectPathEmpty'))
   const dbPath = join(root, FILES.db)
   if (!existsSync(dbPath)) {
-    throw new MediaLibraryError('projectUnavailable', `项目数据库不可访问：${dbPath}`)
+    throw new MediaLibraryError(
+      'projectUnavailable',
+      mainI18n.t('mainMediaLibrary.errors.projectDbUnavailable', { path: dbPath }),
+    )
   }
   const db = openDb(dbPath)
   try {
@@ -472,7 +478,17 @@ interface NameMaps {
 }
 
 function labelOfJobKind(kind: string): string {
-  return kind === 'video' ? '视频任务' : kind === 'image' ? '图片任务' : '任务'
+  return kind === 'video'
+    ? mainI18n.t('mainMediaLibrary.jobKind.video')
+    : kind === 'image'
+      ? mainI18n.t('mainMediaLibrary.jobKind.image')
+      : mainI18n.t('mainMediaLibrary.jobKind.other')
+}
+
+function jobStatusLabel(status: string): string {
+  const key = `mainMediaLibrary.jobStatus.${status}`
+  if (mainI18n.exists(key)) return mainI18n.t(key as never) as string
+  return JOB_STATUS_LABEL[status as JobStatus] ?? status
 }
 
 function loadNameMaps(db: DatabaseSync): NameMaps {
@@ -526,7 +542,7 @@ function loadNameMaps(db: DatabaseSync): NameMaps {
     const status = String(r.status ?? '')
     jobs.set(String(r.biz_id ?? ''), {
       label: labelOfJobKind(String(r.kind ?? '')),
-      status: JOB_STATUS_LABEL[status as JobStatus] ?? status,
+      status: jobStatusLabel(status),
     })
   }
 
@@ -541,7 +557,7 @@ function loadNameMaps(db: DatabaseSync): NameMaps {
     const bizId = String(r.biz_id ?? '')
     const dir = String(r.target_dir ?? '').replace(/[\\/]+$/, '')
     deliveries.set(bizId, {
-      label: dir ? basename(dir) : `交付 ${bizId}`,
+      label: dir ? basename(dir) : mainI18n.t('mainMediaLibrary.deliveryLabel', { id: bizId }),
       status: String(r.status ?? ''),
     })
   }
@@ -550,6 +566,8 @@ function loadNameMaps(db: DatabaseSync): NameMaps {
 }
 
 function reviewLabel(status: string): string {
+  const key = `mainMediaLibrary.reviewStatus.${status}`
+  if (mainI18n.exists(key)) return mainI18n.t(key as never) as string
   return MEDIA_VERSION_REVIEW_STATUS_LABEL[status as MediaVersionReviewStatus] ?? status
 }
 
@@ -630,7 +648,7 @@ export function buildReferences(db: DatabaseSync, fileBizId: string): MediaLibra
         kind: 'job',
         bizId: jobBizId,
         name: known?.label ?? labelOfJobKind(String(u.jkind ?? '')),
-        status: known?.status ?? (JOB_STATUS_LABEL[status as JobStatus] ?? status),
+        status: known?.status ?? jobStatusLabel(status),
       })
     }
   }
@@ -799,7 +817,10 @@ function detailInDb(
   fileBizId: string,
 ): MediaLibraryDetail {
   if (!hasTable(db, 'doc_media_file')) {
-    throw new MediaLibraryError('projectUnavailable', `项目数据库不完整：${project.path}`)
+    throw new MediaLibraryError(
+      'projectUnavailable',
+      mainI18n.t('mainMediaLibrary.errors.projectDbIncomplete', { path: project.path }),
+    )
   }
   const raw = readFileRow(db, fileBizId)
   const relPath = safeRel(String(raw.rel_path ?? ''))
@@ -926,8 +947,12 @@ function sourceMetaOf(
 
   if (sourceType === 'generated') {
     return {
-      importMethod: jobKind === 'video' ? '任务生成（视频）' : jobKind === 'image' ? '任务生成（图片）' : '任务生成',
-      sourceModule: '任务中心',
+      importMethod: jobKind === 'video'
+        ? mainI18n.t('mainMediaLibrary.source.generatedVideo')
+        : jobKind === 'image'
+          ? mainI18n.t('mainMediaLibrary.source.generatedImage')
+          : mainI18n.t('mainMediaLibrary.source.generated'),
+      sourceModule: mainI18n.t('mainMediaLibrary.source.module.taskCenter'),
       sourceJobBizId,
     }
   }
@@ -935,18 +960,40 @@ function sourceMetaOf(
   const atype = String(version?.atype ?? '')
   const mkind = String(version?.mkind ?? '')
   if (atype === 'shot' && mkind === 'video') {
-    return { importMethod: '外部视频导入', sourceModule: '视频生成工作台', sourceJobBizId }
+    return {
+      importMethod: mainI18n.t('mainMediaLibrary.source.externalVideoImport'),
+      sourceModule: mainI18n.t('mainMediaLibrary.source.module.videoWorkbench'),
+      sourceJobBizId,
+    }
   }
   if (atype === 'shot') {
-    return { importMethod: '分镜图片导入', sourceModule: '分镜工作台', sourceJobBizId }
+    return {
+      importMethod: mainI18n.t('mainMediaLibrary.source.shotImageImport'),
+      sourceModule: mainI18n.t('mainMediaLibrary.source.module.shotWorkbench'),
+      sourceJobBizId,
+    }
   }
   if (atype === 'character' || atype === 'scene' || atype === 'prop') {
-    return { importMethod: '资产图片导入', sourceModule: '资产工作台', sourceJobBizId }
+    return {
+      importMethod: mainI18n.t('mainMediaLibrary.source.assetImageImport'),
+      sourceModule: mainI18n.t('mainMediaLibrary.source.module.assetWorkbench'),
+      sourceJobBizId,
+    }
   }
   if (relPath.replace(/\\/g, '/').startsWith('media/imported/')) {
-    return { importMethod: '素材库导入', sourceModule: '素材库', sourceJobBizId }
+    return {
+      importMethod: mainI18n.t('mainMediaLibrary.source.libraryImport'),
+      sourceModule: mainI18n.t('mainMediaLibrary.source.module.mediaLibrary'),
+      sourceJobBizId,
+    }
   }
-  return { importMethod: '外部导入', sourceModule: sourceJobBizId ? '任务中心' : '未知', sourceJobBizId }
+  return {
+    importMethod: mainI18n.t('mainMediaLibrary.source.externalImport'),
+    sourceModule: sourceJobBizId
+      ? mainI18n.t('mainMediaLibrary.source.module.taskCenter')
+      : mainI18n.t('mainMediaLibrary.source.module.unknown'),
+    sourceJobBizId,
+  }
 }
 
 export function mediaLibraryDetail(
@@ -956,7 +1003,12 @@ export function mediaLibraryDetail(
   const { projects } = projectsOf({ projectPath })
   const project = projects[0]
   const db = openProjectReadOnly(project.path)
-  if (!db) throw new MediaLibraryError('projectUnavailable', `项目不可访问：${project.path}`)
+  if (!db) {
+    throw new MediaLibraryError(
+      'projectUnavailable',
+      mainI18n.t('mainMediaLibrary.errors.projectUnavailable', { path: project.path }),
+    )
+  }
   try {
     return detailInDb(db, project, fileBizId)
   } finally {
@@ -971,12 +1023,19 @@ export function mediaLibraryReferences(
   const { projects } = projectsOf({ projectPath })
   const project = projects[0]
   const db = openProjectReadOnly(project.path)
-  if (!db) throw new MediaLibraryError('projectUnavailable', `项目不可访问：${project.path}`)
+  if (!db) {
+    throw new MediaLibraryError(
+      'projectUnavailable',
+      mainI18n.t('mainMediaLibrary.errors.projectUnavailable', { path: project.path }),
+    )
+  }
   try {
     const hit = db
       .prepare(`SELECT 1 AS hit FROM doc_media_file WHERE biz_id = ?`)
       .get(fileBizId) as { hit?: number } | undefined
-    if (hit?.hit !== 1) throw new MediaLibraryError('notFound', `找不到素材文件：${fileBizId}`)
+    if (hit?.hit !== 1) {
+      throw new MediaLibraryError('notFound', mainI18n.t('mainMediaLibrary.errors.fileNotFound', { id: fileBizId }))
+    }
     return buildReferences(db, fileBizId)
   } finally {
     closeQuietly(db)
@@ -989,7 +1048,9 @@ function readFileRow(db: DatabaseSync, fileBizId: string): RawFileRow {
   const raw = db
     .prepare(mediaFileSelectSql(db, 'WHERE biz_id = ?'))
     .get(fileBizId) as RawFileRow | undefined
-  if (!raw) throw new MediaLibraryError('notFound', `找不到素材文件：${fileBizId}`)
+  if (!raw) {
+    throw new MediaLibraryError('notFound', mainI18n.t('mainMediaLibrary.errors.fileNotFound', { id: fileBizId }))
+  }
   return raw
 }
 
@@ -1030,10 +1091,14 @@ export function renameMedia(
 ): MediaLibraryMutationResult {
   const name = String(displayName ?? '').trim()
   if (!name) {
-    return { ok: false, reason: 'badPath', message: '显示名称不能为空' }
+    return { ok: false, reason: 'badPath', message: mainI18n.t('mainMediaLibrary.rename.emptyName') }
   }
   if ([...name].length > DISPLAY_NAME_MAX) {
-    return { ok: false, reason: 'badPath', message: `显示名称最长 ${DISPLAY_NAME_MAX} 个字符` }
+    return {
+      ok: false,
+      reason: 'badPath',
+      message: mainI18n.t('mainMediaLibrary.rename.nameTooLong', { max: DISPLAY_NAME_MAX }),
+    }
   }
   const project = projectOf(projectPath)
   return withWritableProject(project.path, (db) => {
@@ -1042,7 +1107,7 @@ export function renameMedia(
     if (String(raw.display_name ?? '') === name) {
       return { ok: true, row: rowAfter(db, project, fileBizId) }
     }
-    withTransaction(db, { actor: 'user', note: '素材库重命名显示名称' }, (tx) => {
+    withTransaction(db, { actor: 'user', note: mainI18n.t('mainMediaLibrary.notes.rename') }, (tx) => {
       ensureDisplayNameColumn(db)
       db.prepare(`UPDATE doc_media_file SET display_name = ? WHERE biz_id = ?`).run(name, fileBizId)
       tx.record({
@@ -1062,10 +1127,15 @@ export function hideMedia(projectPath: string, fileBizId: string): MediaLibraryM
     const raw = readFileRow(db, fileBizId)
     const current = lifecycleOf(String(raw.lifecycle ?? 'active'))
     if (current === 'deleted') {
-      return { ok: false, reason: 'deleted', message: '已删除的素材不能隐藏；请先恢复', refCount: buildReferences(db, fileBizId).length }
+      return {
+        ok: false,
+        reason: 'deleted',
+        message: mainI18n.t('mainMediaLibrary.hide.deletedCannotHide'),
+        refCount: buildReferences(db, fileBizId).length,
+      }
     }
     if (current !== 'hidden') {
-      withTransaction(db, { actor: 'user', note: '素材库隐藏素材' }, (tx) => {
+      withTransaction(db, { actor: 'user', note: mainI18n.t('mainMediaLibrary.notes.hide') }, (tx) => {
         db.prepare(`UPDATE doc_media_file SET lifecycle = 'hidden' WHERE biz_id = ?`).run(fileBizId)
         tx.record({
           op: 'media-library-hide',
@@ -1085,7 +1155,7 @@ export function restoreMedia(projectPath: string, fileBizId: string): MediaLibra
     const raw = readFileRow(db, fileBizId)
     const current = lifecycleOf(String(raw.lifecycle ?? 'active'))
     if (current !== 'active') {
-      withTransaction(db, { actor: 'user', note: '素材库恢复素材' }, (tx) => {
+      withTransaction(db, { actor: 'user', note: mainI18n.t('mainMediaLibrary.notes.restore') }, (tx) => {
         db.prepare(`UPDATE doc_media_file SET lifecycle = 'active', deleted_at = NULL WHERE biz_id = ?`).run(fileBizId)
         tx.record({
           op: 'media-library-restore',
@@ -1111,11 +1181,11 @@ export function trashMedia(projectPath: string, fileBizId: string): MediaLibrary
         ok: false,
         reason: 'referenced',
         refCount: refs.length,
-        message: `该素材正在被 ${refs.length} 个业务对象引用，删除可能影响相关内容。请在对应模块解除引用后再试。`,
+        message: mainI18n.t('mainMediaLibrary.trash.referenced', { count: refs.length }),
       }
     }
     if (current !== 'deleted') {
-      withTransaction(db, { actor: 'user', note: '素材库逻辑删除' }, (tx) => {
+      withTransaction(db, { actor: 'user', note: mainI18n.t('mainMediaLibrary.notes.trash') }, (tx) => {
         db.prepare(
           `UPDATE doc_media_file SET lifecycle = 'deleted', deleted_at = ? WHERE biz_id = ?`,
         ).run(Date.now(), fileBizId)
@@ -1141,7 +1211,7 @@ export function purgeMedia(projectPath: string, fileBizId: string): MediaLibrary
         ok: false,
         reason: 'referenced',
         refCount: refs.length,
-        message: `该素材仍被 ${refs.length} 个业务对象引用，不能物理删除。请先在对应模块解除引用。`,
+        message: mainI18n.t('mainMediaLibrary.purge.referenced', { count: refs.length }),
       }
     }
     const relPath = safeRel(String(raw.rel_path ?? ''))
@@ -1149,9 +1219,13 @@ export function purgeMedia(projectPath: string, fileBizId: string): MediaLibrary
     try {
       rmSync(absPath, { force: true })
     } catch (e) {
-      return { ok: false, reason: 'ioError', message: `删除文件失败：${(e as Error).message}` }
+      return {
+        ok: false,
+        reason: 'ioError',
+        message: mainI18n.t('mainMediaLibrary.purge.removeFailed', { error: (e as Error).message }),
+      }
     }
-    withTransaction(db, { actor: 'user', note: '素材库物理删除' }, (tx) => {
+    withTransaction(db, { actor: 'user', note: mainI18n.t('mainMediaLibrary.notes.purge') }, (tx) => {
       // 记录保留（UI-11 §17：已删除 + 不存在 = 「已删除，文件已清理」）
       db.prepare(
         `UPDATE doc_media_file SET lifecycle = 'deleted', status = 'file_missing', deleted_at = COALESCE(deleted_at, ?) WHERE biz_id = ?`,
@@ -1187,34 +1261,45 @@ export function relinkMedia(
   const project = projectOf(projectPath)
   const source = String(newPath ?? '').trim()
   if (!source || !isAbsolute(source)) {
-    return { ok: false, reason: 'badPath', message: '重新定位需要选择文件的绝对路径' }
+    return { ok: false, reason: 'badPath', message: mainI18n.t('mainMediaLibrary.relink.absolutePathRequired') }
   }
   return withWritableProject(project.path, (db) => {
     const raw = readFileRow(db, fileBizId)
     const relPath = safeRel(String(raw.rel_path ?? ''))
     const oldAbs = abs(project.path, relPath)
     if (existsSync(oldAbs)) {
-      return { ok: false, reason: 'notMissing', message: '登记的文件还在，不需要重新定位' }
+      return { ok: false, reason: 'notMissing', message: mainI18n.t('mainMediaLibrary.relink.fileStillPresent') }
     }
     if (!existsSync(source) || !statSync(source).isFile()) {
-      return { ok: false, reason: 'badPath', message: `选中的文件不存在：${source}` }
+      return {
+        ok: false,
+        reason: 'badPath',
+        message: mainI18n.t('mainMediaLibrary.relink.selectedMissing', { path: source }),
+      }
     }
     const expectedFamily = mimeFamily(String(raw.mime ?? ''))
     if (extFamily(source) !== expectedFamily) {
       return {
         ok: false,
         reason: 'typeMismatch',
-        message: `文件类型不一致：登记的是 ${expectedFamily}，选中的是 ${extFamily(source)}`,
+        message: mainI18n.t('mainMediaLibrary.relink.typeMismatch', {
+          expected: expectedFamily,
+          actual: extFamily(source),
+        }),
       }
     }
     let hash = ''
     try {
       hash = sha256File(source)
     } catch (e) {
-      return { ok: false, reason: 'ioError', message: `读取文件失败：${(e as Error).message}` }
+      return {
+        ok: false,
+        reason: 'ioError',
+        message: mainI18n.t('mainMediaLibrary.relink.readFailed', { error: (e as Error).message }),
+      }
     }
     if (hash !== String(raw.sha256 ?? '')) {
-      return { ok: false, reason: 'hashMismatch', message: '文件内容哈希与登记不一致，不能仅凭文件名认定原文件' }
+      return { ok: false, reason: 'hashMismatch', message: mainI18n.t('mainMediaLibrary.relink.hashMismatch') }
     }
 
     // 工程内：直接改 rel_path（不复制）；工程外：复制回登记的 rel_path
@@ -1225,7 +1310,11 @@ export function relinkMedia(
         .prepare(`SELECT 1 AS hit FROM doc_media_file WHERE rel_path = ? AND biz_id <> ?`)
         .get(inside, fileBizId) as { hit?: number } | undefined
       if (taken?.hit === 1) {
-        return { ok: false, reason: 'pathTaken', message: `该路径已被另一个素材登记：${inside}` }
+        return {
+          ok: false,
+          reason: 'pathTaken',
+          message: mainI18n.t('mainMediaLibrary.relink.pathTaken', { path: inside }),
+        }
       }
       nextRel = inside
     }
@@ -1234,11 +1323,15 @@ export function relinkMedia(
         mkdirSync(dirname(oldAbs), { recursive: true })
         copyFileSync(source, oldAbs)
       } catch (e) {
-        return { ok: false, reason: 'ioError', message: `复制文件失败：${(e as Error).message}` }
+        return {
+          ok: false,
+          reason: 'ioError',
+          message: mainI18n.t('mainMediaLibrary.relink.copyFailed', { error: (e as Error).message }),
+        }
       }
     }
 
-    withTransaction(db, { actor: 'user', note: '素材库重新定位文件' }, (tx) => {
+    withTransaction(db, { actor: 'user', note: mainI18n.t('mainMediaLibrary.notes.relink') }, (tx) => {
       db.prepare(`UPDATE doc_media_file SET rel_path = ?, status = 'ok' WHERE biz_id = ?`).run(nextRel, fileBizId)
       tx.record({
         op: 'media-library-relink',
@@ -1278,10 +1371,10 @@ export interface ExportFilesInput {
 export function exportMediaFiles(input: ExportFilesInput): MediaLibraryExportResult {
   const ids = [...new Set((input.fileBizIds ?? []).map((v) => String(v ?? '').trim()).filter(Boolean))]
   const empty: MediaLibraryExportResult = { ok: false, exported: [], failed: [] }
-  if (ids.length === 0) return { ...empty, error: '没有选中要导出的素材' }
+  if (ids.length === 0) return { ...empty, error: mainI18n.t('mainMediaLibrary.export.nothingSelected') }
   const targetDir = String(input.targetDir ?? '').trim()
   if (!targetDir || !isAbsolute(targetDir)) {
-    return { ...empty, error: '需要选择导出目标文件夹' }
+    return { ...empty, error: mainI18n.t('mainMediaLibrary.export.targetDirRequired') }
   }
   let targetIsDir = false
   try {
@@ -1289,11 +1382,18 @@ export function exportMediaFiles(input: ExportFilesInput): MediaLibraryExportRes
   } catch {
     targetIsDir = false
   }
-  if (!targetIsDir) return { ...empty, error: `目标文件夹不存在：${targetDir}` }
+  if (!targetIsDir) {
+    return { ...empty, error: mainI18n.t('mainMediaLibrary.export.targetDirMissing', { path: targetDir }) }
+  }
 
   const project = projectOf(input.projectPath)
   const db = openProjectReadOnly(project.path)
-  if (!db) return { ...empty, error: `项目不可访问：${project.path}` }
+  if (!db) {
+    return {
+      ...empty,
+      error: mainI18n.t('mainMediaLibrary.errors.projectUnavailable', { path: project.path }),
+    }
+  }
 
   const plan: { bizId: string; absPath: string; fileName: string }[] = []
   const failed: { file: string; bizId?: string; reason: string }[] = []
@@ -1309,7 +1409,11 @@ export function exportMediaFiles(input: ExportFilesInput): MediaLibraryExportRes
       const relPath = safeRel(String(raw.rel_path ?? ''))
       const absPath = abs(project.path, relPath)
       if (!existsSync(absPath)) {
-        failed.push({ file: String(raw.file_name ?? relPath), bizId: id, reason: '素材文件缺失，无法导出' })
+        failed.push({
+          file: String(raw.file_name ?? relPath),
+          bizId: id,
+          reason: mainI18n.t('mainMediaLibrary.export.fileMissing'),
+        })
         continue
       }
       plan.push({
@@ -1339,7 +1443,11 @@ export function exportMediaFiles(input: ExportFilesInput): MediaLibraryExportRes
         targetPath,
       })
     } catch (e) {
-      failed.push({ file: item.fileName, bizId: item.bizId, reason: `导出失败：${(e as Error).message}` })
+      failed.push({
+        file: item.fileName,
+        bizId: item.bizId,
+        reason: mainI18n.t('mainMediaLibrary.export.failed', { error: (e as Error).message }),
+      })
     }
   }
 
@@ -1347,7 +1455,7 @@ export function exportMediaFiles(input: ExportFilesInput): MediaLibraryExportRes
   if (exported.length > 0) {
     try {
       withWritableProject(project.path, (wdb) => {
-        withTransaction(wdb, { actor: 'user', note: '素材库导出素材' }, (tx) => {
+        withTransaction(wdb, { actor: 'user', note: mainI18n.t('mainMediaLibrary.notes.export') }, (tx) => {
           for (const item of exported) {
             tx.record({
               op: 'media-library-export',
@@ -1407,7 +1515,12 @@ export function checkImportFiles(input: ImportCheckInput): MediaLibraryImportChe
   const result: MediaLibraryImportCheckResult = { projectPath: project.path, items: [] }
   if (files.length === 0) return result
   const db = openProjectReadOnly(project.path)
-  if (!db) throw new MediaLibraryError('projectUnavailable', `项目不可访问：${project.path}`)
+  if (!db) {
+    throw new MediaLibraryError(
+      'projectUnavailable',
+      mainI18n.t('mainMediaLibrary.errors.projectUnavailable', { path: project.path }),
+    )
+  }
   try {
     const seen = new Map<string, string>()
     for (const file of files) {
@@ -1425,7 +1538,9 @@ export function checkImportFiles(input: ImportCheckInput): MediaLibraryImportChe
         reason: undefined as string | undefined,
       }
       if (!spec) {
-        item.reason = `不支持的文件类型 ${ext || '（无扩展名）'}；V1 只收图片 / 视频 / 音频与 txt / md / json`
+        item.reason = mainI18n.t('mainMediaLibrary.import.unsupported', {
+          ext: ext || mainI18n.t('mainMediaLibrary.import.noExtension'),
+        })
         result.items.push(item)
         continue
       }
@@ -1436,7 +1551,7 @@ export function checkImportFiles(input: ImportCheckInput): MediaLibraryImportChe
         item.exists = false
       }
       if (!item.exists) {
-        item.reason = '文件不存在或读不到'
+        item.reason = mainI18n.t('mainMediaLibrary.import.notFound')
         result.items.push(item)
         continue
       }
@@ -1444,7 +1559,7 @@ export function checkImportFiles(input: ImportCheckInput): MediaLibraryImportChe
       try {
         sha = sha256File(file)
       } catch (e) {
-        item.reason = `读取失败：${(e as Error).message}`
+        item.reason = mainI18n.t('mainMediaLibrary.import.readFailed', { error: (e as Error).message })
         result.items.push(item)
         continue
       }
@@ -1454,10 +1569,10 @@ export function checkImportFiles(input: ImportCheckInput): MediaLibraryImportChe
       if (dup?.biz_id) {
         item.duplicate = true
         item.duplicateOf = String(dup.biz_id)
-        item.reason = '检测到相同文件（内容哈希一致），导入时会跳过'
+        item.reason = mainI18n.t('mainMediaLibrary.import.duplicateExistingCheck')
       } else if (seen.has(sha)) {
         item.duplicate = true
-        item.reason = `与本批的「${seen.get(sha)}」内容相同，导入时会跳过`
+        item.reason = mainI18n.t('mainMediaLibrary.import.duplicateBatchCheck', { name: seen.get(sha) })
       } else {
         seen.set(sha, name)
       }
@@ -1487,7 +1602,10 @@ export function importMediaFiles(input: ImportFilesInput): MediaLibraryImportRes
 
   return withWritableProject(project.path, (db) => {
     if (!hasTable(db, 'doc_media_file')) {
-      throw new MediaLibraryError('projectUnavailable', `项目数据库不完整：${project.path}`)
+      throw new MediaLibraryError(
+        'projectUnavailable',
+        mainI18n.t('mainMediaLibrary.errors.projectDbIncomplete', { path: project.path }),
+      )
     }
     const rejected: { file: string; reason: string }[] = []
     const importedFiles: { file: string; bizId: string }[] = []
@@ -1508,14 +1626,16 @@ export function importMediaFiles(input: ImportFilesInput): MediaLibraryImportRes
       const ext = extname(file).toLowerCase()
       const spec = IMPORT_EXT[ext]
       if (!spec) {
-        const reason = `不支持的文件类型 ${ext || '（无扩展名）'}；V1 只收图片 / 视频 / 音频与 txt / md / json`
+        const reason = mainI18n.t('mainMediaLibrary.import.unsupported', {
+          ext: ext || mainI18n.t('mainMediaLibrary.import.noExtension'),
+        })
         rejected.push({ file: name, reason })
         results.push({ file, status: 'failed', reason })
         continue
       }
       if (!existsSync(file)) {
-        rejected.push({ file: name, reason: '文件不存在或读不到' })
-        results.push({ file, status: 'failed', reason: '文件不存在或读不到' })
+        rejected.push({ file: name, reason: mainI18n.t('mainMediaLibrary.import.notFound') })
+        results.push({ file, status: 'failed', reason: mainI18n.t('mainMediaLibrary.import.notFound') })
         continue
       }
       let size = 0
@@ -1524,7 +1644,7 @@ export function importMediaFiles(input: ImportFilesInput): MediaLibraryImportRes
         size = statSync(file).size
         sha256 = sha256File(file)
       } catch (e) {
-        const reason = `读取失败：${(e as Error).message}`
+        const reason = mainI18n.t('mainMediaLibrary.import.readFailed', { error: (e as Error).message })
         rejected.push({ file: name, reason })
         results.push({ file, status: 'failed', reason })
         continue
@@ -1539,8 +1659,8 @@ export function importMediaFiles(input: ImportFilesInput): MediaLibraryImportRes
           status: 'skipped',
           duplicateOf: dup?.biz_id ? String(dup.biz_id) : undefined,
           reason: dup?.biz_id
-            ? '检测到相同文件（内容哈希一致），已跳过'
-            : `与本批的「${seen.get(sha256) ?? ''}」内容相同，已跳过`,
+            ? mainI18n.t('mainMediaLibrary.import.duplicateExistingDone')
+            : mainI18n.t('mainMediaLibrary.import.duplicateBatchDone', { name: seen.get(sha256) ?? '' }),
         })
         continue
       }
@@ -1556,7 +1676,7 @@ export function importMediaFiles(input: ImportFilesInput): MediaLibraryImportRes
     const now = Date.now()
 
     try {
-      withTransaction(db, { actor: 'user', note: '素材库导入素材' }, (tx) => {
+      withTransaction(db, { actor: 'user', note: mainI18n.t('mainMediaLibrary.notes.import') }, (tx) => {
         for (const a of accepted) {
           const prefix = a.spec.prefix
           // E-32：可读 ID 只从统一发号器取；路径冲突时继续取下一个号（绝不覆盖）
@@ -1596,7 +1716,7 @@ export function importMediaFiles(input: ImportFilesInput): MediaLibraryImportRes
                 sha256: a.sha256,
                 source_type: 'imported',
               },
-              note: `导入 ${a.name}`,
+              note: mainI18n.t('mainMediaLibrary.notes.importRecord', { name: a.name }),
             })
             importedFiles.push({ file: a.name, bizId })
             results.push({ file: a.src, status: 'imported', bizId })
@@ -1604,7 +1724,7 @@ export function importMediaFiles(input: ImportFilesInput): MediaLibraryImportRes
             // 这一份失败：清掉可能已复制的文件，继续下一份
             const dest = abs(project.path, relPath)
             try { rmSync(dest, { force: true }) } catch { /* 尽力而为 */ }
-            const reason = `导入失败：${(e as Error).message}`
+            const reason = mainI18n.t('mainMediaLibrary.import.failed', { error: (e as Error).message })
             rejected.push({ file: a.name, reason })
             results.push({ file: a.src, status: 'failed', reason })
           }
@@ -1633,7 +1753,12 @@ export async function locateMedia(
   const project = projectOf(projectPath)
   const db = openProjectReadOnly(project.path)
   if (!db) {
-    return { ok: false, error: `项目不可访问：${project.path}`, path: '', exists: false }
+    return {
+      ok: false,
+      error: mainI18n.t('mainMediaLibrary.errors.projectUnavailable', { path: project.path }),
+      path: '',
+      exists: false,
+    }
   }
   try {
     let raw: RawFileRow
@@ -1647,10 +1772,15 @@ export async function locateMedia(
     const exists = existsSync(absPath)
     const folder = dirname(absPath)
     if (!exists) {
-      return { ok: false, error: '文件缺失，无法定位', path: folder, exists: false }
+      return { ok: false, error: mainI18n.t('mainMediaLibrary.locate.missing'), path: folder, exists: false }
     }
     if (!opener) {
-      return { ok: false, error: '当前环境不支持打开文件夹', path: folder, exists: true }
+      return {
+        ok: false,
+        error: mainI18n.t('mainMediaLibrary.locate.openUnsupported'),
+        path: folder,
+        exists: true,
+      }
     }
     try {
       const err = await opener(folder)
@@ -1682,7 +1812,7 @@ export function exportMediaFilesBatch(input: {
     }))
     .filter((g) => g.projectPath && g.fileBizIds.length > 0)
   if (groups.length === 0) {
-    return { ok: false, exported: [], failed: [], error: '没有选中要导出的素材' }
+    return { ok: false, exported: [], failed: [], error: mainI18n.t('mainMediaLibrary.export.nothingSelected') }
   }
   const targetDir = String(input.targetDir ?? '').trim()
   const exported: MediaLibraryExportResult['exported'] = []
@@ -1699,7 +1829,7 @@ export function exportMediaFilesBatch(input: {
     if (r.error && !firstError) firstError = r.error
   }
   const error = exported.length === 0 && failed.length === 0
-    ? (firstError ?? '没有导出任何文件')
+    ? (firstError ?? mainI18n.t('mainMediaLibrary.export.nothingExported'))
     : (firstError && exported.length === 0 ? firstError : undefined)
   return {
     ok: failed.length === 0 && !error,
@@ -1747,7 +1877,7 @@ export function trashMediaBatch(
           projectPath,
           bizId,
           displayName: r.row?.displayName || displayName || bizId,
-          reason: r.message ?? r.reason ?? '引用检查未通过',
+          reason: r.message ?? r.reason ?? mainI18n.t('mainMediaLibrary.batch.refsFailed'),
           ...(r.refCount === undefined ? {} : { refCount: r.refCount }),
         })
       }
@@ -1762,4 +1892,3 @@ export function trashMediaBatch(
   }
   return { ok: refused.length === 0, deleted, refused }
 }
-

@@ -34,6 +34,7 @@ import { dedupeRelationships } from './json.ts'
 import type { ClearTarget } from './clear.ts'
 import { sha256Text } from '../project/hash.ts'
 import { withTransaction } from '../db/change-log.ts'
+import mainI18n from '../i18n.ts'
 
 const REF_TARGET_PREVIEW: Record<string, DocObjectType> = {
   episode_biz_id: 'Episode',
@@ -223,7 +224,10 @@ function clearInfo(
         )
         .get(kind, formal) as { n?: number } | undefined
       if (Number(r?.n ?? 0) > 0) {
-        return { path: field, before: `${Number(r?.n)} 条关系` }
+        return {
+          path: field,
+          before: mainI18n.t('mainDocs.preview.relationCount', { count: Number(r?.n) }),
+        }
       }
     }
   }
@@ -267,7 +271,9 @@ function uniqueConflict(
          WHERE episode_number = ? AND biz_id <> ? AND deleted_at IS NULL`,
       )
       .get(n, formalId) as { biz_id?: string } | undefined
-    if (row?.biz_id) return `episode_number ${n} 已被 ${row.biz_id} 使用`
+    if (row?.biz_id) {
+      return mainI18n.t('mainDocs.preview.episodeNumberInUse', { number: n, id: row.biz_id })
+    }
   }
   if (type === 'Shot') {
     const n = obj.fields.shot_number
@@ -280,7 +286,9 @@ function uniqueConflict(
          WHERE episode_biz_id = ? AND shot_number = ? AND biz_id <> ? AND deleted_at IS NULL`,
       )
       .get(epFormal, n, formalId) as { biz_id?: string } | undefined
-    if (row?.biz_id) return `本集 shot_number ${n} 已被 ${row.biz_id} 使用`
+    if (row?.biz_id) {
+      return mainI18n.t('mainDocs.preview.shotNumberInUse', { number: n, id: row.biz_id })
+    }
   }
   return null
 }
@@ -360,14 +368,14 @@ function buildClearPreview(
 ): PreviewInternalResult {
   const scope = opts.clearScope
   const targets = opts.clearTargets ?? []
-  if (!scope) throw new Error('清空操作缺少范围（clearScope）')
-  if (targets.length === 0) throw new Error('清空范围没有匹配到任何存活资料（空范围不执行）')
+  if (!scope) throw new Error(mainI18n.t('mainDocs.preview.clearScopeMissing'))
+  if (targets.length === 0) throw new Error(mainI18n.t('mainDocs.clear.noTargets'))
 
   // clear 只看 Front Matter 范围；正文对象一律忽略，并明确告警（避免误以为会导入）
   const bodyObjects = OBJECT_ORDER.reduce((n, type) => n + objectsOf(doc, type).length, 0)
   if (bodyObjects > 0) {
     doc.warnings.push({
-      message: `operation: clear 只看 Front Matter 里的清空范围，正文中的 ${bodyObjects} 条对象已忽略`,
+      message: mainI18n.t('mainDocs.preview.clearBodyIgnored', { count: bodyObjects }),
     })
   }
 
@@ -382,11 +390,11 @@ function buildClearPreview(
       action: 'clear',
       fields: [{
         path: '*',
-        before: '（整条存活资料）',
-        after: '逻辑删除（行 / 版本 / 原始文件保留，号不复用）',
+        before: mainI18n.t('mainDocs.preview.clearWholeDocument'),
+        after: mainI18n.t('mainDocs.preview.clearLogicalDelete'),
         reason: 'clear-operation',
       }],
-      issues: ['清空操作：确认后逻辑删除该资料；未选择的条目保留'],
+      issues: [mainI18n.t('mainDocs.preview.clearIssue')],
     })
     objects.set(key, { type: target.type, id: target.bizId, fields: {} })
     bump(summary, 'clear')
@@ -397,7 +405,7 @@ function buildClearPreview(
     fileName: doc.meta.fileName ?? '',
     level: 'info',
     fieldPath: 'clear',
-    message: `清空操作：共 ${targets.length} 条存活资料，必须逐条确认后才会执行`,
+    message: mainI18n.t('mainDocs.preview.clearInfo', { count: targets.length }),
   })
   for (const w of doc.warnings) {
     issueDrafts.push({
@@ -415,7 +423,10 @@ function buildClearPreview(
   const files = opts.files ?? []
   const first = files[0]
   const fileName = files.length > 1
-    ? `${first?.fileName ?? doc.meta.fileName ?? ''} 等 ${files.length} 个文件`
+    ? mainI18n.t('mainDocs.preview.multiFileLabel', {
+      first: first?.fileName ?? doc.meta.fileName ?? '',
+      count: files.length,
+    })
     : (first?.fileName ?? doc.meta.fileName ?? null)
   const fileFormat = files.length > 1 ? 'multi' : (first?.format ?? doc.meta.format)
   const fileSize = files.reduce((sum, f) => sum + (Number(f.size) || 0), 0)
@@ -423,7 +434,10 @@ function buildClearPreview(
   let packageId = 0
   const issueRecords: ImportIssueRecord[] = []
 
-  withTransaction(db, { actor: 'external', note: '资料清空预览' }, (tx) => {
+  withTransaction(db, {
+    actor: 'external',
+    note: mainI18n.t('mainDocs.preview.clearPreviewNote'),
+  }, (tx) => {
     const info = db
       .prepare(
         `INSERT INTO doc_import_package(
@@ -485,7 +499,7 @@ function buildClearPreview(
         target.bizId,
         JSON.stringify(target.row),
         JSON.stringify(payload),
-        '清空操作：等待用户确认',
+        mainI18n.t('mainDocs.preview.clearPendingReason'),
       )
     }
     tx.record({
@@ -605,7 +619,7 @@ export function buildPreview(
         const uq = existingId ? uniqueConflict(db, type, obj, existingId) : null
         if (collision) {
           action = 'conflict'
-          itemIssues.push(`该 ID 已被 ${collision} 使用`)
+          itemIssues.push(mainI18n.t('mainDocs.preview.idUsedByType', { type: collision }))
         } else if (uq) {
           action = 'conflict'
           itemIssues.push(uq)
@@ -646,8 +660,11 @@ export function buildPreview(
           } else if (fields.length > 0) {
             action = 'update'
             itemIssues.push(
-              `内容冲突：${fields.map((f) => f.path).join('、')} 与已有资料不同，` +
-                `需选择采用新值或保留旧值（不会自动覆盖）`,
+              mainI18n.t('mainDocs.preview.contentConflict', {
+                fields: fields
+                  .map((f) => f.path)
+                  .join(mainI18n.t('mainDocs.common.listSeparator')),
+              }),
             )
           } else {
             action = 'skip'
@@ -744,14 +761,16 @@ export function buildPreview(
         fileName: file.fileName,
         level: 'error',
         fieldPath: 'file',
-        message: `文件读取或解析失败：${file.message ?? '未知原因'}`,
+        message: mainI18n.t('mainDocs.preview.fileReadFailed', {
+          reason: file.message ?? mainI18n.t('mainDocs.preview.unknownReason'),
+        }),
       })
     } else {
       issueDrafts.push({
         fileName: file.fileName,
         level: 'info',
         fieldPath: 'file',
-        message: `解析完成：识别 ${file.objectCount} 条资料`,
+        message: mainI18n.t('mainDocs.preview.parseDone', { count: file.objectCount }),
       })
     }
   }
@@ -761,14 +780,20 @@ export function buildPreview(
   const files = opts.files ?? []
   const first = files[0]
   const fileName = files.length > 1
-    ? `${first?.fileName ?? doc.meta.fileName ?? ''} 等 ${files.length} 个文件`
+    ? mainI18n.t('mainDocs.preview.multiFileLabel', {
+      first: first?.fileName ?? doc.meta.fileName ?? '',
+      count: files.length,
+    })
     : (first?.fileName ?? doc.meta.fileName ?? null)
   const fileFormat = files.length > 1 ? 'multi' : (first?.format ?? doc.meta.format)
   const fileSize = files.reduce((sum, f) => sum + (Number(f.size) || 0), 0)
   const summaryJson = JSON.stringify({ ...summary, files })
   let packageId = 0
   const issueRecords: ImportIssueRecord[] = []
-  withTransaction(db, { actor: 'external', note: '资料导入预览' }, (tx) => {
+  withTransaction(db, {
+    actor: 'external',
+    note: mainI18n.t('mainDocs.preview.importPreviewNote'),
+  }, (tx) => {
     const info = db
       .prepare(
         `INSERT INTO doc_import_package(
@@ -836,7 +861,9 @@ export function buildPreview(
         null,
         row ? JSON.stringify(row) : null,
         JSON.stringify(payload),
-        item.issues.length ? item.issues.join('；') : null,
+        item.issues.length
+          ? item.issues.join(mainI18n.t('mainDocs.common.sentenceSeparator'))
+          : null,
       )
     }
     tx.record({

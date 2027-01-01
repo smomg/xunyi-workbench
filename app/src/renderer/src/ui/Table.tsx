@@ -9,6 +9,7 @@
  */
 
 import { useEffect, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export interface TableColumn<T> {
@@ -56,6 +57,7 @@ export default function Table<T>({
   ariaLabel,
   pageSize,
 }: TableProps<T>): React.JSX.Element {
+  const { t } = useTranslation()
   const [page, setPage] = useState(0)
   const pageCount = pageSize && pageSize > 0 ? Math.max(1, Math.ceil(rows.length / pageSize)) : 1
   const currentPage = Math.min(page, pageCount - 1)
@@ -85,7 +87,7 @@ export default function Table<T>({
         <tbody>
           {loading ? (
             <tr className="ui-table-state-row">
-              <td colSpan={columns.length}>正在加载…</td>
+              <td colSpan={columns.length}>{t('ui.table.loading')}</td>
             </tr>
           ) : error ? (
             <tr className="ui-table-state-row">
@@ -93,7 +95,7 @@ export default function Table<T>({
             </tr>
           ) : rows.length === 0 ? (
             <tr className="ui-table-state-row">
-              <td colSpan={columns.length}>{empty ?? '没有数据。'}</td>
+              <td colSpan={columns.length}>{empty ?? t('ui.table.empty')}</td>
             </tr>
           ) : (
             visible.map((row, index) => {
@@ -123,9 +125,9 @@ export default function Table<T>({
         </tbody>
       </table>
       {pageCount > 1 && (
-        <div className="ui-table-pager" role="navigation" aria-label="表格分页">
+        <div className="ui-table-pager" role="navigation" aria-label={t('ui.table.paginationAria')}>
           <span className="ui-table-pager-hint">
-            第 {currentPage + 1} / {pageCount} 页 · 共 {rows.length} 条
+            {t('ui.table.pageInfo', { page: currentPage + 1, pages: pageCount, total: rows.length })}
           </span>
           <button
             type="button"
@@ -133,7 +135,7 @@ export default function Table<T>({
             disabled={currentPage === 0}
             onClick={() => setPage((p) => Math.max(0, p - 1))}
           >
-            上一页
+            {t('ui.table.previous')}
           </button>
           <button
             type="button"
@@ -141,7 +143,7 @@ export default function Table<T>({
             disabled={currentPage >= pageCount - 1}
             onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
           >
-            下一页
+            {t('ui.table.next')}
           </button>
         </div>
       )}

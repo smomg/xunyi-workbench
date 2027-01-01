@@ -22,7 +22,8 @@ import type {
   VideoReviewStatus,
 } from './status.ts'
 // 资料中心「整理创作资料」的 ID 索引条目（排版与文本在 shared/ai-instructions.ts）
-import type { GuideIndexEntry } from './ai-instructions.ts'
+  import type { GuideIndexEntry } from './ai-instructions.ts'
+  import type { AppLanguage } from './i18n/language.ts'
 // 规范包的文件清单（组装在 shared/guide-package.ts）
 import type { GuidePackageFileInfo } from './guide-package.ts'
 
@@ -1662,7 +1663,8 @@ export interface AppSettingsView {
   /** R-041：启动自动打开上次项目（不可用则回「我的项目」），不提供开关 */
   launchIntoProjects: true
   closeAction: CloseActionView
-  language: 'zh-CN'
+    /** 用户选择：跟随系统 / 简体中文 / English */
+    language: AppLanguage
   /** 空串 = 还没设置（用系统文档目录默认） */
   defaultProjectDir: string
   defaultProjectDirIsCustom: boolean
@@ -1695,7 +1697,8 @@ export interface AppSettingsView {
 }
 
 export interface AppSettingsPatch {
-  closeAction?: CloseActionView
+    closeAction?: CloseActionView
+    language?: AppLanguage
   defaultProjectDir?: string | null
   logLevel?: LogLevelView
   desktopNotifications?: boolean

@@ -43,6 +43,7 @@ import {
   projectLogInfo,
   projectLogWarn,
 } from '../project/project-log.ts'
+import mainI18n from '../i18n.ts'
 
 interface PlanReq {
   root: string
@@ -137,15 +138,15 @@ async function runExport(db: DatabaseSync, req: RunReq): Promise<ExportReport> {
   }
   if (req.retryFailedOnly) {
     if (!hasFrom) {
-      throw new ExportError('missingRecord', '只重试失败项时必须指定原交付记录')
+      throw new ExportError('missingRecord', mainI18n.t('mainApi.export.missingRecord'))
     }
     return retryFailedExport(db, req.root, fromId, onProgress)
   }
 
   const targetDir = String(req.targetDir ?? '').trim()
-  if (!targetDir) throw new ExportError('badTarget', '没有选择导出目录')
+  if (!targetDir) throw new ExportError('badTarget', mainI18n.t('mainExport.errors.noExportDir'))
   if (!req.scope || !req.selection || !req.versionMode) {
-    throw new ExportError('badRequest', '缺少导出参数（范围 / 内容 / 版本策略）')
+    throw new ExportError('badRequest', mainI18n.t('mainApi.export.badRequest'))
   }
   const plan = planExport(db, {
     root: req.root,
@@ -164,11 +165,14 @@ async function runExport(db: DatabaseSync, req: RunReq): Promise<ExportReport> {
     targetDir,
   })
   if (!plan.canExport) {
-    const detail = plan.errors.map((e) => e.message).slice(0, 3).join('；')
-    throw new ExportError('precheckFailed', `预检未通过，不能导出：${detail}`)
+    const detail = plan.errors
+      .map((e) => e.message)
+      .slice(0, 3)
+      .join(mainI18n.t('mainApi.export.detailSeparator'))
+    throw new ExportError('precheckFailed', mainI18n.t('mainApi.export.precheckFailed', { detail }))
   }
   if (plan.stats.items === 0) {
-    throw new ExportError('noItems', '预检没有可交付文件：所选版本可能已删除或未采用，请重新选择')
+    throw new ExportError('noItems', mainI18n.t('mainApi.export.noItems'))
   }
   return exportPackage(db, req.root, plan, targetDir, {
     ...(hasFrom ? { freshPackageDir: true } : {}),

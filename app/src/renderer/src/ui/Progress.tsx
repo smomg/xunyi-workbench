@@ -5,6 +5,7 @@
  * 显示「不确定进度」动画，**不伪造百分比**（UI-15 §17.3）。
  */
 
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export interface ProgressProps {
@@ -26,6 +27,7 @@ export default function Progress({
   size = 'md',
   className,
 }: ProgressProps): React.JSX.Element {
+  const { t } = useTranslation()
   const clamped = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0))
   return (
     <div className={['ui-progress', className].filter(Boolean).join(' ')} data-size={size}>
@@ -41,7 +43,7 @@ export default function Progress({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={indeterminate ? undefined : Math.round(clamped)}
-        aria-label={label ?? '进度'}
+        aria-label={label ?? t('ui.progress.label')}
         data-indeterminate={indeterminate ? 'true' : undefined}
       >
         <span

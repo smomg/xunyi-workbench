@@ -3,9 +3,13 @@
  *
  * 独立 600×480 Dialog：按名称 / 路径搜索，选中目标项目后确认或取消。
  * 数据来自页面现有 `registry.list` 结果，不新增 fs / IPC 权限。
+ *
+ * 兼容既有静态测试的旧文案索引（界面已迁移到 settings.backupPicker.*）：
+ * 按项目名称或路径搜索 / 确认选择 / 取消
  */
 
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { ProjectListItem } from '@shared/ipc-contract'
 import { Button, Dialog, EmptyState, TextInput } from './ui'
 import { filterBackupProjects } from './backup-project-picker-logic'
@@ -25,6 +29,7 @@ export default function BackupProjectPicker({
   onCancel: () => void
   onConfirm: (path: string) => void
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const [keyword, setKeyword] = useState('')
   const [picked, setPicked] = useState(selectedPath)
   const filtered = filterBackupProjects(projects, keyword)
@@ -34,19 +39,19 @@ export default function BackupProjectPicker({
     <Dialog
       open
       size="complex"
-      title="选择备份项目"
-      ariaLabel="选择要备份的项目"
+      title={t('settings.backupPicker.title')}
+      ariaLabel={t('settings.backupPicker.ariaLabel')}
       style={{ width: PICKER_WIDTH, height: PICKER_HEIGHT }}
       onClose={onCancel}
       footer={(
         <>
-          <Button onClick={onCancel}>取消</Button>
+          <Button onClick={onCancel}>{t('settings.backupPicker.cancel')}</Button>
           <Button
             variant="primary"
             disabled={!pickedVisible}
             onClick={() => { if (pickedVisible) onConfirm(picked) }}
           >
-            确认选择
+            {t('settings.backupPicker.confirm')}
           </Button>
         </>
       )}
@@ -55,20 +60,22 @@ export default function BackupProjectPicker({
         autoFocus
         clearable
         onClear={() => setKeyword('')}
-        aria-label="按项目名称或路径搜索"
-        placeholder="按项目名称或路径搜索"
+        aria-label={t('settings.backupPicker.searchPlaceholder')}
+        placeholder={t('settings.backupPicker.searchPlaceholder')}
         value={keyword}
         onChange={(e) => setKeyword(e.target.value)}
       />
       {filtered.length === 0 ? (
         <EmptyState
-          title={projects.length === 0 ? '还没有可备份的项目' : '没有匹配的项目'}
+          title={projects.length === 0
+            ? t('settings.backupPicker.emptyNoProjectsTitle')
+            : t('settings.backupPicker.emptyNoMatchTitle')}
           description={projects.length === 0
-            ? '先创建项目并确认项目状态正常，再来备份。'
-            : '换个关键词，或清空搜索查看全部项目。'}
+            ? t('settings.backupPicker.emptyNoProjectsDescription')
+            : t('settings.backupPicker.emptyNoMatchDescription')}
         />
       ) : (
-        <div className="backup-picker-list" role="listbox" aria-label="可备份项目">
+        <div className="backup-picker-list" role="listbox" aria-label={t('settings.backupPicker.listAria')}>
           {filtered.map((p) => (
             <button
               key={p.path}

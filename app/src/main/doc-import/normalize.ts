@@ -19,6 +19,7 @@ import type {
   ParseIssue,
 } from './types.ts'
 import { objectsOf } from './types.ts'
+import mainI18n from '../i18n.ts'
 
 /**
  * 关系类型（E14-A §6.2 + asset_reference + asset_variant）：
@@ -219,7 +220,7 @@ function warnField(
   detail: string,
 ): void {
   warnings.push({
-    message: `${type}(${id}).${field} ${detail}`,
+    message: mainI18n.t('mainDocs.normalize.fieldWarning', { type, id, field, detail }),
     objectType: type,
     objectId: id,
     fieldPath: field,
@@ -237,7 +238,7 @@ function normalizeValue(
   if (INTERNAL_ARRAY_FIELDS.has(field)) {
     const list = normalizeStringList(raw)
     if (list === null) {
-      warnField(warnings, type, id, field, '期望字符串数组，已忽略')
+      warnField(warnings, type, id, field, mainI18n.t('mainDocs.normalize.expectStringArray'))
       return { ok: false }
     }
     return { ok: true, value: list }
@@ -249,7 +250,7 @@ function normalizeValue(
   if (NUMERIC_FIELDS.has(field)) {
     const n = typeof raw === 'number' ? raw : Number(String(raw).trim())
     if (!Number.isFinite(n)) {
-      warnField(warnings, type, id, field, `不是数字：${String(raw)}`)
+      warnField(warnings, type, id, field, mainI18n.t('mainDocs.normalize.notNumber', { value: String(raw) }))
       return { ok: false }
     }
     return { ok: true, value: n }
@@ -262,7 +263,7 @@ function normalizeValue(
   if (typeof raw === 'number' || typeof raw === 'boolean') {
     return { ok: true, value: String(raw) }
   }
-  warnField(warnings, type, id, field, `类型不支持（${typeof raw}），已忽略`)
+  warnField(warnings, type, id, field, mainI18n.t('mainDocs.normalize.unsupportedType', { value: typeof raw }))
   return { ok: false }
 }
 
@@ -323,7 +324,10 @@ export function normalizeObject(
     }
   }
   if (!id) {
-    warnings.push({ message: `${type} 缺少对象 ID，已跳过`, objectType: type })
+    warnings.push({
+      message: mainI18n.t('mainDocs.normalize.missingObjectId', { type }),
+      objectType: type,
+    })
     return null
   }
   const skipKeys = new Set(['id', 'biz_id', 'temp_id', 'code'])
@@ -334,7 +338,7 @@ export function normalizeObject(
     const key = normalizeFieldNameFor(type, rawKey)
     if (!allowed.includes(key)) {
       warnings.push({
-        message: `${type}(${id}) 未知字段 ${rawKey}，已忽略`,
+        message: mainI18n.t('mainDocs.normalize.unknownField', { type, id, field: rawKey }),
         objectType: type,
         objectId: id,
         fieldPath: rawKey,
@@ -374,7 +378,7 @@ export function pushObject(doc: ExchangeDoc, obj: ExchangeObject): void {
     case 'Project':
       if (doc.project) {
         doc.warnings.push({
-          message: `Project 重复出现，保留第一个（忽略 ${obj.id}）`,
+          message: mainI18n.t('mainDocs.normalize.duplicateProject', { id: obj.id }),
           objectType: 'Project',
           objectId: obj.id,
         })
@@ -582,8 +586,12 @@ export function mergeObjectInto(
     if (sameFields({ v: target.fields[field] }, { v: value })) continue
     const key = `${target.type}:${target.id}`
     const list = conflicts.get(key) ?? []
-    const msg = `${label}.${field} 多来源内容不一致（保留先出现的值）：` +
-      `${showValue(target.fields[field])} ≠ ${showValue(value)}`
+    const msg = mainI18n.t('mainDocs.normalize.mergeConflict', {
+      label,
+      field,
+      first: showValue(target.fields[field]),
+      second: showValue(value),
+    })
     if (!list.includes(msg)) list.push(msg)
     conflicts.set(key, list)
   }
@@ -635,7 +643,7 @@ export function collapseDuplicateObjects(doc: ExchangeDoc): InternalConflictMap 
       }
       if (sameFields(exists.fields, obj.fields)) {
         doc.warnings.push({
-          message: `同 ID 同内容，已去重：${type}(${obj.id})`,
+          message: mainI18n.t('mainDocs.normalize.duplicateSameId', { type, id: obj.id }),
           objectType: type,
           objectId: obj.id,
         })
@@ -644,10 +652,11 @@ export function collapseDuplicateObjects(doc: ExchangeDoc): InternalConflictMap 
       const fields = diffFields(exists.fields, obj.fields)
       const key = `${type}:${obj.id}`
       const list2 = conflicts.get(key) ?? []
-      list2.push(
-        `${type}(${obj.id}) 同 ID 内容不同（内部冲突），差异字段：${fields.join('、')}；` +
-          `保留先出现的版本，需人工确认`,
-      )
+      list2.push(mainI18n.t('mainDocs.normalize.internalConflict', {
+        type,
+        id: obj.id,
+        fields: fields.join(mainI18n.t('mainDocs.common.listSeparator')),
+      }))
       conflicts.set(key, list2)
     }
     if (kept.length !== list.length) setObjectsOf(doc, type, kept)

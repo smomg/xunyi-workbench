@@ -15,6 +15,7 @@
 
 import type { DatabaseSync } from 'node:sqlite'
 import { withTransaction } from '../db/change-log.ts'
+import mainI18n from '../i18n.ts'
 
 export type DefaultMediaKind = 'image' | 'video'
 
@@ -73,7 +74,12 @@ function readVersion(db: DatabaseSync, versionBizId: string): VersionDbRow {
   const row = db.prepare(`${SELECT_VERSION} WHERE v.biz_id = ?`).get(versionBizId) as
     | VersionDbRow
     | undefined
-  if (!row) throw new MediaDefaultError('versionNotFound', `没有这个媒体版本：${versionBizId}`)
+  if (!row) {
+    throw new MediaDefaultError(
+      'versionNotFound',
+      mainI18n.t('mainProjectMedia.default.versionNotFound', { id: versionBizId }),
+    )
+  }
   return row
 }
 
@@ -159,17 +165,25 @@ export function setMediaDefault(
   opts: { viewKind?: string; note?: string } = {},
 ): SetMediaDefaultResult {
   const id = String(versionBizId ?? '').trim()
-  if (!id) throw new MediaDefaultError('badKey', 'versionBizId 不能为空')
+  if (!id) {
+    throw new MediaDefaultError(
+      'badKey',
+      mainI18n.t('mainProjectMedia.default.versionIdRequired'),
+    )
+  }
 
   const row = readVersion(db, id)
   if (isMediaVersionDeleted(row)) {
-    throw new MediaDefaultError('versionDeleted', `版本 ${id} 已删除，不能设为默认`)
+    throw new MediaDefaultError(
+      'versionDeleted',
+      mainI18n.t('mainProjectMedia.default.versionDeleted', { id }),
+    )
   }
   const reviewStatus = normalizeReviewStatus(String(row.review_status ?? ''))
   if (reviewStatus !== 'adopted') {
     throw new MediaDefaultError(
       'notAdopted',
-      `只有「采用」过的版本才能设为默认（当前是 ${reviewStatus}）`,
+      mainI18n.t('mainProjectMedia.default.notAdopted', { status: reviewStatus }),
     )
   }
 
@@ -197,7 +211,9 @@ export function setMediaDefault(
     }
   }
 
-  const note = opts.note ?? (key.mediaKind === 'video' ? '设置默认视频' : '设置默认图')
+  const note = opts.note ?? (key.mediaKind === 'video'
+    ? mainI18n.t('mainProjectMedia.default.defaultVideoNote')
+    : mainI18n.t('mainProjectMedia.default.defaultImageNote'))
   withTransaction(db, { actor: 'user', note }, (tx) => {
     // 先清同一键的旧默认（部分唯一索引 WHERE is_default=1 不允许两行）
     db.prepare(
@@ -251,7 +267,12 @@ export function clearMediaDefault(
   opts: { note?: string } = {},
 ): ClearMediaDefaultResult {
   const id = String(versionBizId ?? '').trim()
-  if (!id) throw new MediaDefaultError('badKey', 'versionBizId 不能为空')
+  if (!id) {
+    throw new MediaDefaultError(
+      'badKey',
+      mainI18n.t('mainProjectMedia.default.versionIdRequired'),
+    )
+  }
 
   const row = readVersion(db, id)
   const key = keyOf(row)
@@ -259,7 +280,10 @@ export function clearMediaDefault(
     return { versionBizId: id, changed: false, previousVersionBizId: null, key }
   }
 
-  withTransaction(db, { actor: 'user', note: opts.note ?? '取消默认' }, (tx) => {
+  withTransaction(db, {
+    actor: 'user',
+    note: opts.note ?? mainI18n.t('mainProjectMedia.default.clearNote'),
+  }, (tx) => {
     db.prepare(`UPDATE doc_media_version SET is_default = 0 WHERE biz_id = ?`).run(id)
     tx.record({
       op: 'media-clear-default',

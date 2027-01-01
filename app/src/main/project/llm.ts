@@ -9,6 +9,7 @@
 import type { ChatRequest, ChatResult, ConnectionConfig, CredentialResolver, ModelConfig } from '../adapters/types.ts'
 import { createLlmAdapter } from '../adapters/registry.ts'
 import { getSecretStore, secretResolver } from '../secrets/store.ts'
+import mainI18n from '../i18n.ts'
 
 export class LlmError extends Error {
   readonly code: string
@@ -32,7 +33,10 @@ export function target(): LlmTarget {
   try {
     credentials = secretResolver(getSecretStore())
   } catch {
-    throw new LlmError('noSecretStore', '凭据库还没准备好（缺少数据目录）')
+    throw new LlmError(
+      'noSecretStore',
+      mainI18n.t('mainProjectCore.llm.secretStoreUnavailable'),
+    )
   }
 
   const conn: ConnectionConfig = {
@@ -66,7 +70,10 @@ export async function chat(req: ChatRequest): Promise<ChatResult & { model: stri
   if (!has) {
     throw new LlmError(
       'noKey',
-      `还没有填 ${t.label} 的 API Key —— 去「设置」页填上（键名 ${t.conn.credentialRef}）`,
+      mainI18n.t('mainProjectCore.llm.missingKey', {
+        label: t.label,
+        credentialRef: t.conn.credentialRef ?? '',
+      }),
     )
   }
   const adapter = createLlmAdapter(t.conn, { credentials: t.credentials })

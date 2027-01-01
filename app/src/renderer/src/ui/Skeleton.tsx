@@ -4,6 +4,7 @@
  * 纯展示，不做延迟动画队列；`lines` 用于列表 / 详情正文占位。
  */
 
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export interface SkeletonProps {
@@ -23,15 +24,16 @@ export default function Skeleton({
   lines = 1,
   rounded = false,
   className,
-  ariaLabel = '正在加载',
+  ariaLabel,
 }: SkeletonProps): React.JSX.Element {
+  const { t } = useTranslation()
   const count = Math.max(1, Math.floor(lines))
   return (
     <span
       className={['ui-skeleton', className].filter(Boolean).join(' ')}
       data-rounded={rounded ? 'true' : undefined}
       role="status"
-      aria-label={ariaLabel}
+      aria-label={ariaLabel ?? t('ui.skeleton.loading')}
       aria-busy="true"
     >
       {Array.from({ length: count }).map((_, i) => (

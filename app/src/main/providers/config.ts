@@ -26,6 +26,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { getAppMeta } from '../app-meta.ts'
+import mainI18n from '../i18n.ts'
 
 export const PROVIDERS_FILE = 'providers.json'
 export const PROVIDERS_VERSION = 2
@@ -197,7 +198,7 @@ const RATIO_RE = /^\d{1,3}:\d{1,3}$/
 
 function dataDirOf(dir?: string): string {
   const base = dir ?? getAppMeta().dataDir
-  if (!base) throw new Error('没有应用数据目录 —— 先 setAppMeta({ dataDir })')
+  if (!base) throw new Error(mainI18n.t('mainProviders.config.noDataDir'))
   return base
 }
 
@@ -221,20 +222,20 @@ function isLoopbackHost(host: string): boolean {
  */
 export function assertSafeBaseUrl(raw: string): string {
   const value = String(raw ?? '').trim()
-  if (!value) throw new Error('服务商地址（baseUrl）不能为空')
+  if (!value) throw new Error(mainI18n.t('mainProviders.config.baseUrlEmpty'))
   let url: URL
   try {
     url = new URL(value)
   } catch {
-    throw new Error(`服务商地址不是合法 URL：${value}`)
+    throw new Error(mainI18n.t('mainProviders.config.baseUrlInvalid', { value }))
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error(`服务商地址只支持 http/https：${value}`)
+    throw new Error(mainI18n.t('mainProviders.config.baseUrlProtocol', { value }))
   }
   if (url.protocol === 'http:' && !isLoopbackHost(url.hostname)) {
-    throw new Error(`非本机服务商地址必须使用 HTTPS：${value}`)
+    throw new Error(mainI18n.t('mainProviders.config.baseUrlHttps', { value }))
   }
-  if (!url.hostname) throw new Error(`服务商地址缺少主机名：${value}`)
+  if (!url.hostname) throw new Error(mainI18n.t('mainProviders.config.baseUrlMissingHost', { value }))
   return value.replace(/\/+$/, '')
 }
 
@@ -261,12 +262,12 @@ export function normalizeProviderConfig(raw: unknown): OpenAIImageConfig {
   const o = (raw ?? {}) as Record<string, unknown>
   const baseUrl = assertSafeBaseUrl(String(o.baseUrl ?? ''))
   const model = typeof o.model === 'string' ? o.model.trim() : ''
-  if (!model) throw new Error('模型名（model）不能为空')
+  if (!model) throw new Error(mainI18n.t('mainProviders.config.modelEmpty'))
 
   const imageSizeRaw = typeof o.imageSize === 'string' ? o.imageSize.trim() : ''
   const imageSize = imageSizeRaw || DEFAULT_IMAGE_SIZE
   if (!SIZE_RE.test(imageSize)) {
-    throw new Error(`尺寸格式不对：${imageSize}（应为「宽x高」，如 1024x1024）`)
+    throw new Error(mainI18n.t('mainProviders.config.sizeFormat', { size: imageSize }))
   }
 
   const extraHeaders = asHeaders(o.extraHeaders)
@@ -487,7 +488,9 @@ function migrateLegacy(raw: Record<string, unknown>): ProviderStoreFile {
     const credentialRef = `provider.${id}.apiKey`
     store.providers.push({
       id,
-      name: id === OPENAI_IMAGE_PROVIDER_ID ? 'OpenAI 兼容图片' : id,
+      name: id === OPENAI_IMAGE_PROVIDER_ID
+        ? mainI18n.t('mainProviders.providerNames.openaiImage')
+        : id,
       type: id === OPENAI_IMAGE_PROVIDER_ID ? 'openai-image' : 'openai-compatible',
       baseUrl: config.baseUrl,
       authType: 'bearer',
@@ -646,7 +649,9 @@ export function getProviderConfig(
 
 function providerIdOfLegacy(providerId: string): string {
   const id = providerId.trim()
-  if (!ID_RE.test(id)) throw new Error(`providerId 不合法（只允许字母数字与 . _ -）：${providerId}`)
+  if (!ID_RE.test(id)) {
+    throw new Error(mainI18n.t('mainProviders.config.providerIdInvalid', { providerId }))
+  }
   return id
 }
 
@@ -685,7 +690,9 @@ export function saveProviderConfig(
   if (!provider) {
     provider = {
       id,
-      name: id === OPENAI_IMAGE_PROVIDER_ID ? 'OpenAI 兼容图片' : id,
+      name: id === OPENAI_IMAGE_PROVIDER_ID
+        ? mainI18n.t('mainProviders.providerNames.openaiImage')
+        : id,
       type: id === OPENAI_IMAGE_PROVIDER_ID ? 'openai-image' : 'openai-compatible',
       baseUrl: normalized.baseUrl,
       authType: 'bearer',
@@ -764,13 +771,13 @@ function validateProviderInput(input: CreateProviderInput, existing?: ProviderRe
   supportsInpaint?: boolean
 } {
   const name = String(input.name ?? '').trim()
-  if (!name) throw new Error('服务商名称不能为空')
-  if (name.length > 100) throw new Error('服务商名称不能超过 100 字符')
+  if (!name) throw new Error(mainI18n.t('mainProviders.config.nameEmpty'))
+  if (name.length > 100) throw new Error(mainI18n.t('mainProviders.config.nameTooLong'))
   const type: ProviderType = normalizeProviderType(input.type)
   const baseUrl = assertSafeBaseUrl(String(input.baseUrl ?? ''))
   const authType: AuthType = input.authType === 'none' ? 'none' : 'bearer'
   const note = input.note === undefined ? (existing?.note ?? '') : String(input.note).trim()
-  if (note.length > 500) throw new Error('备注不能超过 500 字符')
+  if (note.length > 500) throw new Error(mainI18n.t('mainProviders.config.noteTooLong'))
   const defaultModelId = input.defaultModelId === undefined
     ? (existing?.defaultModelId ?? null)
     : (input.defaultModelId?.trim() || null)
@@ -828,7 +835,9 @@ export function createProvider(input: CreateProviderInput, dir?: string): Provid
 export function updateProvider(id: string, input: UpdateProviderInput, dir?: string): ProviderRecord {
   const store = readProviderStore(dir)
   const existing = store.providers.find((p) => p.id === id)
-  if (!existing) throw new Error(`没有这个服务商：${id}`)
+  if (!existing) {
+    throw new Error(mainI18n.t('mainProviders.common.providerNotFound', { id }))
+  }
   const fields = validateProviderInput({
     name: input.name ?? existing.name,
     type: input.type ?? existing.type,
@@ -863,7 +872,7 @@ export function removeProvider(id: string, options: { force?: boolean } = {}, di
   const models = store.models.filter((m) => m.providerId === id)
   const isDefault = store.defaults.image?.providerId === id || store.defaults.video?.providerId === id
   if ((models.length > 0 || isDefault) && !options.force) {
-    const err = new Error('该服务商下还有模型或是默认模型所属；请先更换默认模型，或确认连带删除')
+    const err = new Error(mainI18n.t('mainProviders.config.providerInUse'))
     ;(err as Error & { code?: string }).code = 'providerInUse'
     throw err
   }
@@ -899,7 +908,9 @@ export function getModelRecord(providerId: string, modelId: string, dir?: string
 
 function assertModelProvider(store: ProviderStoreFile, providerId: string): ProviderRecord {
   const provider = store.providers.find((p) => p.id === providerId)
-  if (!provider) throw new Error(`没有这个服务商：${providerId}`)
+  if (!provider) {
+    throw new Error(mainI18n.t('mainProviders.common.providerNotFound', { id: providerId }))
+  }
   return provider
 }
 
@@ -907,9 +918,9 @@ export function createModel(input: CreateModelInput, dir?: string): ModelRecord 
   const store = readProviderStore(dir)
   assertModelProvider(store, input.providerId)
   const modelId = String(input.modelId ?? '').trim()
-  if (!modelId) throw new Error('模型 ID 不能为空')
+  if (!modelId) throw new Error(mainI18n.t('mainProviders.config.modelIdEmpty'))
   if (store.models.some((m) => m.providerId === input.providerId && m.modelId === modelId)) {
-    throw new Error(`该服务商下已有模型 ID：${modelId}`)
+    throw new Error(mainI18n.t('mainProviders.config.modelIdExists', { modelId }))
   }
   const kind: ModelKind = input.kind === 'video' ? 'video' : 'image'
   const t = now()
@@ -950,7 +961,12 @@ export function updateModel(input: UpdateModelInput, dir?: string): ModelRecord 
   const record = store.models.find(
     (m) => m.providerId === input.providerId && m.modelId === input.modelId,
   )
-  if (!record) throw new Error(`没有这个模型：${input.providerId}/${input.modelId}`)
+  if (!record) {
+    throw new Error(mainI18n.t('mainProviders.common.modelNotFound', {
+      providerId: input.providerId,
+      modelId: input.modelId,
+    }))
+  }
   if (input.displayName !== undefined) {
     const name = String(input.displayName).trim()
     record.displayName = name || record.modelId
@@ -977,7 +993,7 @@ export function removeModel(providerId: string, modelId: string, dir?: string): 
   const isDefault = (store.defaults.image && store.defaults.image.providerId === providerId && store.defaults.image.modelId === modelId) ||
     (store.defaults.video && store.defaults.video.providerId === providerId && store.defaults.video.modelId === modelId)
   if (isDefault) {
-    const err = new Error('该模型是默认模型；请先更换或取消默认，再删除')
+    const err = new Error(mainI18n.t('mainProviders.config.defaultModelInUse'))
     ;(err as Error & { code?: string }).code = 'defaultModel'
     throw err
   }
@@ -998,24 +1014,32 @@ export function checkCapabilities(kind: ModelKind, raw: Partial<ModelCapabilitie
   const cap = normalizeCapabilities({ ...emptyCapabilities(kind), ...raw })
   const errors: string[] = []
   if (kind === 'image') {
-    if (cap.textToVideo || cap.imageToVideo) errors.push('图片模型不能声明视频生成能力')
-    if (cap.firstLastFrame) errors.push('「首尾帧」只属于视频模型')
-    if (cap.audio) errors.push('「音频输出」只属于视频模型')
-    if (cap.durationsSec.length > 0) errors.push('图片模型不能声明时长参数')
-    if (!cap.textToImage && !cap.imageToImage) errors.push('图片模型至少要支持文生图或图生图之一')
+    if (cap.textToVideo || cap.imageToVideo) errors.push(mainI18n.t('mainProviders.capability.imageNoVideo'))
+    if (cap.firstLastFrame) errors.push(mainI18n.t('mainProviders.capability.firstLastFrameOnlyVideo'))
+    if (cap.audio) errors.push(mainI18n.t('mainProviders.capability.audioOnlyVideo'))
+    if (cap.durationsSec.length > 0) errors.push(mainI18n.t('mainProviders.capability.imageNoDuration'))
+    if (!cap.textToImage && !cap.imageToImage) errors.push(mainI18n.t('mainProviders.capability.imageNeedsGeneration'))
   } else {
-    if (cap.textToImage || cap.imageToImage) errors.push('视频模型不能声明图片生成能力')
-    if (cap.localEdit) errors.push('「局部编辑」只属于图片模型')
-    if (!cap.textToVideo && !cap.imageToVideo) errors.push('视频模型至少要支持文生视频或图生视频之一')
+    if (cap.textToImage || cap.imageToImage) errors.push(mainI18n.t('mainProviders.capability.videoNoImage'))
+    if (cap.localEdit) errors.push(mainI18n.t('mainProviders.capability.localEditOnlyImage'))
+    if (!cap.textToVideo && !cap.imageToVideo) errors.push(mainI18n.t('mainProviders.capability.videoNeedsGeneration'))
   }
   if (!Number.isInteger(cap.candidateCount) || cap.candidateCount < 1 || cap.candidateCount > 16) {
-    errors.push('候选数必须是 1–16 的整数')
+    errors.push(mainI18n.t('mainProviders.capability.candidateCountRange'))
   }
-  for (const r of cap.aspectRatios) if (!RATIO_RE.test(r)) errors.push(`比例格式不对：${r}`)
-  for (const s of cap.sizes) if (!SIZE_RE.test(s)) errors.push(`尺寸格式不对：${s}`)
-  for (const r of cap.resolutions) if (!r.trim()) errors.push('分辨率不能为空')
+  for (const r of cap.aspectRatios) {
+    if (!RATIO_RE.test(r)) errors.push(mainI18n.t('mainProviders.capability.ratioFormat', { ratio: r }))
+  }
+  for (const s of cap.sizes) {
+    if (!SIZE_RE.test(s)) errors.push(mainI18n.t('mainProviders.capability.sizeFormat', { size: s }))
+  }
+  for (const r of cap.resolutions) {
+    if (!r.trim()) errors.push(mainI18n.t('mainProviders.capability.resolutionEmpty'))
+  }
   for (const d of cap.durationsSec) {
-    if (!Number.isFinite(d) || d <= 0 || d > 600) errors.push(`时长不合法：${d}（秒）`)
+    if (!Number.isFinite(d) || d <= 0 || d > 600) {
+      errors.push(mainI18n.t('mainProviders.capability.durationInvalid', { duration: d }))
+    }
   }
   return { ok: errors.length === 0, errors }
 }
@@ -1027,7 +1051,9 @@ export function verifyModel(providerId: string, modelId: string, dir?: string): 
 } {
   const store = readProviderStore(dir)
   const record = store.models.find((m) => m.providerId === providerId && m.modelId === modelId)
-  if (!record) throw new Error(`没有这个模型：${providerId}/${modelId}`)
+  if (!record) {
+    throw new Error(mainI18n.t('mainProviders.common.modelNotFound', { providerId, modelId }))
+  }
   const check = checkCapabilities(record.kind, record.capabilities)
   if (!check.ok) return { model: record, check }
   record.capabilityVerified = true
@@ -1049,7 +1075,9 @@ export function setProviderLastTest(
 ): ProviderRecord {
   const store = readProviderStore(dir)
   const provider = store.providers.find((p) => p.id === providerId)
-  if (!provider) throw new Error(`没有这个服务商：${providerId}`)
+  if (!provider) {
+    throw new Error(mainI18n.t('mainProviders.common.providerNotFound', { id: providerId }))
+  }
   provider.lastTest = lastTest
   provider.updatedAt = now()
   writeProviderStore(store, dir)
@@ -1076,20 +1104,33 @@ export function setDefaultModel(
   const providerId = String(ref.providerId ?? '').trim()
   const modelId = String(ref.modelId ?? '').trim()
   const provider = store.providers.find((p) => p.id === providerId)
-  if (!provider) throw new Error(`没有这个服务商：${providerId}`)
+  if (!provider) {
+    throw new Error(mainI18n.t('mainProviders.common.providerNotFound', { id: providerId }))
+  }
   const model = store.models.find((m) => m.providerId === providerId && m.modelId === modelId)
-  if (!model) throw new Error(`没有这个模型：${providerId}/${modelId}`)
-  if (model.kind !== kind) throw new Error(`模型类型不匹配：${modelId} 是 ${model.kind} 模型`)
-  if (model.disabled) throw new Error('模型已停用，不能设为默认')
+  if (!model) {
+    throw new Error(mainI18n.t('mainProviders.common.modelNotFound', { providerId, modelId }))
+  }
+  if (model.kind !== kind) {
+    throw new Error(mainI18n.t('mainProviders.config.modelTypeMismatch', {
+      modelId,
+      kind: model.kind,
+    }))
+  }
+  if (model.disabled) throw new Error(mainI18n.t('mainProviders.config.modelDisabled'))
   const status = providerStatusOf(provider, store)
   if (status === 'unconfigured' || status === 'incomplete') {
-    throw new Error('服务商配置不完整，不能设为默认')
+    throw new Error(mainI18n.t('mainProviders.config.providerIncomplete'))
   }
   if (status === 'failed' || status === 'unavailable') {
-    throw new Error('服务商当前不可用，不能设为默认')
+    throw new Error(mainI18n.t('mainProviders.config.providerUnavailable'))
   }
   const check = checkCapabilities(model.kind, model.capabilities)
-  if (!check.ok) throw new Error('模型能力配置不完整：' + check.errors.join('；'))
+  if (!check.ok) {
+    throw new Error(mainI18n.t('mainProviders.config.capabilityIncomplete', {
+      errors: check.errors.join(mainI18n.t('mainProviders.separators.error')),
+    }))
+  }
   store.defaults[kind] = { providerId, modelId }
   writeProviderStore(store, dir)
   return store.defaults
@@ -1127,23 +1168,39 @@ export function modelStatusOf(model: ModelRecord, store: ProviderStoreFile): Mod
 export function capabilitySummary(kind: ModelKind, cap: ModelCapabilities): string[] {
   const out: string[] = []
   if (kind === 'image') {
-    if (cap.textToImage) out.push('文生图')
-    if (cap.imageToImage) out.push('图生图')
-    if (cap.multiReference) out.push('多参考图')
-    if (cap.localEdit) out.push('局部编辑')
+    if (cap.textToImage) out.push(mainI18n.t('mainProviders.capability.summary.textToImage'))
+    if (cap.imageToImage) out.push(mainI18n.t('mainProviders.capability.summary.imageToImage'))
+    if (cap.multiReference) out.push(mainI18n.t('mainProviders.capability.summary.multiReferenceImage'))
+    if (cap.localEdit) out.push(mainI18n.t('mainProviders.capability.summary.localEdit'))
   } else {
-    if (cap.textToVideo) out.push('文生视频')
-    if (cap.imageToVideo) out.push('图生视频')
-    if (cap.multiReference) out.push('多参考')
-    if (cap.firstLastFrame) out.push('首尾帧')
-    if (cap.audio) out.push('音频')
+    if (cap.textToVideo) out.push(mainI18n.t('mainProviders.capability.summary.textToVideo'))
+    if (cap.imageToVideo) out.push(mainI18n.t('mainProviders.capability.summary.imageToVideo'))
+    if (cap.multiReference) out.push(mainI18n.t('mainProviders.capability.summary.multiReferenceVideo'))
+    if (cap.firstLastFrame) out.push(mainI18n.t('mainProviders.capability.summary.firstLastFrame'))
+    if (cap.audio) out.push(mainI18n.t('mainProviders.capability.summary.audio'))
   }
-  if (cap.aspectRatios.length > 0) out.push(`比例 ${cap.aspectRatios.join('/')}`)
-  if (cap.sizes.length > 0) out.push(`尺寸 ${cap.sizes.join('/')}`)
-  if (cap.resolutions.length > 0) out.push(`分辨率 ${cap.resolutions.join('/')}`)
-  if (cap.durationsSec.length > 0) out.push(`时长 ${cap.durationsSec.join('/')}s`)
+  if (cap.aspectRatios.length > 0) {
+    out.push(mainI18n.t('mainProviders.capability.summary.aspectRatio', {
+      values: cap.aspectRatios.join('/'),
+    }))
+  }
+  if (cap.sizes.length > 0) {
+    out.push(mainI18n.t('mainProviders.capability.summary.sizes', {
+      values: cap.sizes.join('/'),
+    }))
+  }
+  if (cap.resolutions.length > 0) {
+    out.push(mainI18n.t('mainProviders.capability.summary.resolutions', {
+      values: cap.resolutions.join('/'),
+    }))
+  }
+  if (cap.durationsSec.length > 0) {
+    out.push(mainI18n.t('mainProviders.capability.summary.duration', {
+      values: cap.durationsSec.join('/'),
+    }))
+  }
   // 候选数已废弃：不再出现在能力摘要 / 设置表格里（张数是工具层拆分）
-  if (cap.costEstimate) out.push('费用查询')
+  if (cap.costEstimate) out.push(mainI18n.t('mainProviders.capability.summary.costEstimate'))
   return out
 }
 

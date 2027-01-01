@@ -12,6 +12,7 @@
 
 import type { DatabaseSync } from 'node:sqlite'
 import { withTransaction } from '../db/change-log.ts'
+import mainI18n from '../i18n.ts'
 
 export interface MediaUsageInput {
   /** 被引用的媒体版本（doc_media_version.biz_id） */
@@ -33,7 +34,10 @@ export function recordMediaUsage(db: DatabaseSync, input: MediaUsageInput): bool
   const targetBizId = String(input.targetBizId ?? '').trim()
   if (!mediaVersionBizId || !targetType || !targetBizId) return false
 
-  return withTransaction(db, { actor: 'system', note: '记录媒体使用关系' }, (tx) => {
+  return withTransaction(db, {
+    actor: 'system',
+    note: mainI18n.t('mainProjectMedia.usage.note'),
+  }, (tx) => {
     const info = db
       .prepare(
         `INSERT OR IGNORE INTO doc_media_usage(

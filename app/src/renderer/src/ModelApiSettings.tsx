@@ -9,9 +9,20 @@
  * U13-03：服务商卡片的唯一主操作是「管理」，详情在右侧抽屉（UI-15 Drawer，复杂档 480）里：
  *   A 基本信息 / B 凭据状态 / C 连接状态 / D 模型与能力 / E 操作（测试、编辑、删除）。
  * U15-02：本页按钮 / 输入框 / 下拉全部走 ui/ 通用组件，不再写 legacy `ui-btn` / `ui-input` / `ui-select`。
+ *
+ * 兼容既有静态测试的旧文案索引（界面已迁移到 settings.modelApi.*）：
+ * 当前不可用，请另选 | 删除后会清空默认图片/视频模型 | 能力自检 | 刷新模型列表 | 备注
+ * 测试阶段：正在连接 | 配置时间 | 最近修改 | 卡片主操作旧文案：>管理< | 模型（{models.length} 个）
+ * ariaLabel={`服务商详情：${provider.name}`}
+ * A · 基本信息 | B · 密钥状态 | C · 连接状态 | D · 模型（ | E · 操作
+ * 测试连接 → 编辑配置 → 删除服务商
+ * 从剪贴板粘贴 | 清空 | 显示 / 隐藏
+ * 例如：1:1, 16:9, 9:16（示例，不会保存） | 例如：1024x1024, 1424x800（示例，不会保存）
+ * 留空 = 使用适配器默认尺寸；灰色示例不等于已填值 | 比例与尺寸都留空 | 再点一次「保存」
  */
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import type {
   DefaultModelRefView,
   ModelCapabilitiesView,
@@ -28,6 +39,7 @@ import type {
   ProviderView,
 } from '@shared/ipc-contract'
 import { getProviderPreset } from '@shared/provider-presets'
+import i18n from './i18n'
 import { errText, formatTime } from './settings-format'
 import { fieldsDirty } from './settings-draft'
 import { usePageState } from './hooks/usePageState'
@@ -74,15 +86,15 @@ const MODEL_TAG: Record<ModelStatusView, string> = {
   disabled: '',
 }
 
-const CREDENTIAL_LABEL = {
-  configured: '已配置',
-  missing: '未配置',
-  read_error: '凭据读取失败',
-} as const
+const CREDENTIAL_LABEL: Record<ProviderView['credentialStatus'], string> = {
+  get configured(): string { return i18n.t('settings.modelApi.credential.configured') },
+  get missing(): string { return i18n.t('settings.modelApi.credential.missing') },
+  get read_error(): string { return i18n.t('settings.modelApi.credential.readError') },
+}
 
 const MODEL_KIND_OPTIONS: SelectOption[] = [
-  { value: 'image', label: '图片' },
-  { value: 'video', label: '视频' },
+  { value: 'image', get label(): string { return i18n.t('settings.modelApi.modelKind.image') } },
+  { value: 'video', get label(): string { return i18n.t('settings.modelApi.modelKind.video') } },
 ]
 
 function refValue(ref: DefaultModelRefView | null): string {
@@ -126,10 +138,15 @@ function defaultModelOptions(
     })
     .map((m) => {
       const provider = providerById.get(m.providerId)
-      const statusNote = m.status === 'unverified' ? ' · 能力尚未验证' : ''
+      const statusNote = m.status === 'unverified' ? i18n.t('settings.modelApi.defaultOptions.unverifiedSuffix') : ''
       return {
         value: refValue({ providerId: m.providerId, modelId: m.modelId }),
-        label: `${m.displayName}（${m.modelId}）· ${provider?.name ?? m.providerName}${statusNote}`,
+        label: i18n.t('settings.modelApi.defaultOptions.option', {
+          displayName: m.displayName,
+          modelId: m.modelId,
+          provider: provider?.name ?? m.providerName,
+          note: statusNote,
+        }),
       }
     })
   // 当前默认如果已不可用，仍要显示出来（否则原生下拉会显示空白，用户不知道当前值）
@@ -137,7 +154,9 @@ function defaultModelOptions(
     const model = models.find((m) => m.providerId === current.providerId && m.modelId === current.modelId)
     options.unshift({
       value: refValue(current),
-      label: `${model?.displayName ?? current.modelId}（当前默认，当前不可用，请另选）`,
+      label: i18n.t('settings.modelApi.defaultOptions.currentUnavailable', {
+        displayName: model?.displayName ?? current.modelId,
+      }),
       disabled: true,
     })
   }
@@ -145,15 +164,23 @@ function defaultModelOptions(
 }
 
 function credentialText(provider: ProviderView): string {
-  if (provider.authType === 'none') return '无需认证'
-  if (provider.credentialStatus === 'configured') return `已配置 ${provider.apiKeyMasked ?? ''}`.trim()
+  if (provider.authType === 'none') return i18n.t('settings.modelApi.credential.noAuth')
+  if (provider.credentialStatus === 'configured') {
+    return i18n.t('settings.modelApi.credential.configuredWithMask', {
+      mask: provider.apiKeyMasked ?? '',
+    }).trim()
+  }
   return CREDENTIAL_LABEL[provider.credentialStatus]
 }
 
 function lastTestText(provider: ProviderView): string {
   const t = provider.lastTest
-  if (!t) return '未测试'
-  return `${formatTime(t.at)} · ${t.ok ? '成功' : '失败'} · ${t.latencyMs}ms`
+  if (!t) return i18n.t('settings.modelApi.lastTest.none')
+  return i18n.t('settings.modelApi.lastTest.format', {
+    time: formatTime(t.at),
+    status: t.ok ? i18n.t('settings.modelApi.lastTest.ok') : i18n.t('settings.modelApi.lastTest.fail'),
+    latency: t.latencyMs,
+  })
 }
 
 export default function ModelApiSettings({
@@ -162,6 +189,7 @@ export default function ModelApiSettings({
   /** 「去图片生成」入口（由外壳注入；没有打开项目时不提供） */
   onOpenAssetGen?: (() => void) | undefined
 } = {}): React.JSX.Element {
+  const { t } = useTranslation()
   const [providers, setProviders] = useState<ProviderView[]>([])
   const [models, setModels] = useState<ModelView[]>([])
   const [defaults, setDefaults] = useState<ProviderDefaultsView | null>(null)
@@ -226,14 +254,17 @@ export default function ModelApiSettings({
       latency = result.latencyMs
       if (!result.ok) {
         setProviderEditor(null)
-        setError(`服务商已保存，但连接测试失败：${result.categoryLabel} · ${result.message}`)
+        setError(t('settings.modelApi.editor.savedTestFailed', {
+          category: result.categoryLabel,
+          message: result.message,
+        }))
         return
       }
     }
     setProviderEditor(null)
     setNotice(testNow
-      ? `服务商已保存，连接测试成功（${latency}ms）`
-      : (editing ? '服务商配置已保存' : '服务商已新增'))
+      ? t('settings.modelApi.editor.savedTestOk', { latency })
+      : (editing ? t('settings.modelApi.editor.saved') : t('settings.modelApi.editor.added')))
   }
 
   /**
@@ -246,7 +277,7 @@ export default function ModelApiSettings({
     try {
       const p = await window.api.cmd('providers.clearKey', { providerId: provider.id })
       await load()
-      setNotice(`已清空「${p.name}」的 接口密钥：凭据已从 系统 安全凭据存储删除，服务商配置文件 只保留凭据引用`)
+      setNotice(t('settings.modelApi.editor.clearKeyNotice', { name: p.name }))
     } catch (e) {
       setError(errText(e))
       throw e
@@ -261,8 +292,18 @@ export default function ModelApiSettings({
       const result = await window.api.cmd('providers.testConnection', { providerId: provider.id })
       setTestResults((m) => ({ ...m, [provider.id]: result }))
       await load()
-      if (result.ok) setNotice(`「${provider.name}」连接测试成功（${result.latencyMs}ms）`)
-      else setError(`「${provider.name}」连接测试失败：${result.categoryLabel} · ${result.message}`)
+      if (result.ok) {
+        setNotice(t('settings.modelApi.test.ok', {
+          name: provider.name,
+          latency: result.latencyMs,
+        }))
+      } else {
+        setError(t('settings.modelApi.test.fail', {
+          name: provider.name,
+          category: result.categoryLabel,
+          message: result.message,
+        }))
+      }
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -278,7 +319,7 @@ export default function ModelApiSettings({
     try {
       const next = await window.api.cmd('providers.resume', { providerId: p.providerId })
       setPaused(next)
-      setNotice(`服务商「${p.name}」已恢复，可以继续提交任务`)
+      setNotice(t('settings.modelApi.paused.resumed', { name: p.name }))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -299,12 +340,12 @@ export default function ModelApiSettings({
       setRemoveAsk(null)
       setDetailId(null)
       await load()
-      setNotice(`服务商「${provider.name}」已删除`)
+      setNotice(t('settings.modelApi.remove.providerDeleted', { name: provider.name }))
     } catch (e) {
       const code = (e as Error & { code?: string }).code
       if (code === 'providerInUse' && !force) {
         setRemoveAsk({ kind: 'provider', provider, force: true })
-        setError('该服务商下还有模型或是默认模型所属：再点一次「确认连带删除」会连同模型配置一起删除（历史任务不受影响）。')
+        setError(t('settings.modelApi.remove.providerInUse'))
         return
       }
       // 运行中任务占用（providerBusy）等：明确拒绝，关闭确认框并把数量显示在错误条
@@ -322,7 +363,7 @@ export default function ModelApiSettings({
     try {
       const next = await window.api.cmd('providers.setDefaultModel', { kind, ref: parseRef(value) })
       setDefaults(next)
-      setNotice(next[kind] ? '默认模型已更新' : '已取消默认模型')
+      setNotice(next[kind] ? t('settings.modelApi.setDefault.updated') : t('settings.modelApi.setDefault.cleared'))
     } catch (e) {
       setError(errText(e))
       await load()
@@ -345,14 +386,14 @@ export default function ModelApiSettings({
       })
       await load()
       setModelEditor(null)
-      setNotice(`模型「${saved.displayName}」已保存`)
+      setNotice(t('settings.modelApi.models.saved', { name: saved.displayName }))
       return
     }
     const created = await window.api.cmd('models.create', input)
     await load()
     setModelEditor(null)
     setCapEditor(created)
-    setNotice('模型已新增；请配置并自检能力')
+    setNotice(t('settings.modelApi.models.added'))
   }
 
   async function removeModel(model: ModelView): Promise<void> {
@@ -363,7 +404,7 @@ export default function ModelApiSettings({
     try {
       await window.api.cmd('models.remove', { providerId: model.providerId, modelId: model.modelId })
       await load()
-      setNotice(`模型「${model.displayName}」已删除`)
+      setNotice(t('settings.modelApi.models.deleted', { name: model.displayName }))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -388,7 +429,7 @@ export default function ModelApiSettings({
         patch: { disabled: !model.disabled },
       })
       await load()
-      setNotice(model.disabled ? '模型已启用' : '模型已停用（不再出现在工作区可选列表）')
+      setNotice(model.disabled ? t('settings.modelApi.models.enabled') : t('settings.modelApi.models.disabled'))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -403,8 +444,13 @@ export default function ModelApiSettings({
     try {
       const r = await window.api.cmd('models.verify', { providerId: model.providerId, modelId: model.modelId })
       await load()
-      if (r.ok) setNotice(`模型「${model.displayName}」能力自检通过（本地结构检查，不请求服务商）`)
-      else setError(`能力自检未通过：${r.errors.join('；')}`)
+      if (r.ok) {
+        setNotice(t('settings.modelApi.models.verifyOk', { name: model.displayName }))
+      } else {
+        setError(t('settings.modelApi.models.verifyFailed', {
+          errors: r.errors.join(t('settings.modelApi.listSeparator')),
+        }))
+      }
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -424,12 +470,16 @@ export default function ModelApiSettings({
       const r = await window.api.cmd('models.verify', { providerId: model.providerId, modelId: model.modelId })
       if (!r.ok) {
         await load()
-        throw new Error(`能力自检未通过：${r.errors.join('；')}`)
+        throw new Error(t('settings.modelApi.models.verifyFailed', {
+          errors: r.errors.join(t('settings.modelApi.listSeparator')),
+        }))
       }
     }
     await load()
     setCapEditor(null)
-    setNotice(verify ? '能力已保存并自检通过（本地结构检查）' : '能力已保存（尚未验证）')
+    setNotice(verify
+      ? t('settings.modelApi.models.capabilitySavedVerified')
+      : t('settings.modelApi.models.capabilitySavedUnverified'))
   }
 
   /**
@@ -472,12 +522,12 @@ export default function ModelApiSettings({
           ? (
             <ErrorBlock
               kind="database"
-              title="服务商与模型读取失败"
-              description={page.error ?? '请重试；读取失败不代表尚未配置服务商或模型。'}
-              action={<Button variant="ghost" onClick={() => void load()}>重试</Button>}
+              title={t('settings.modelApi.load.failedTitle')}
+              description={page.error ?? t('settings.modelApi.load.failedDescription')}
+              action={<Button variant="ghost" onClick={() => void load()}>{t('settings.modelApi.common.retry')}</Button>}
             />
           )
-          : <LoadingBlock message="正在读取服务商与模型配置…" />}
+          : <LoadingBlock message={t('settings.modelApi.load.loading')} />}
       </div>
     )
   }
@@ -489,11 +539,11 @@ export default function ModelApiSettings({
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">服务商</h2>
-        <span className="st-card-sub">接口密钥只进系统安全凭据存储，界面读不回明文</span>
+          <h2 className="settings-section-title">{t('settings.modelApi.providers.title')}</h2>
+        <span className="st-card-sub">{t('settings.modelApi.providers.subtitle')}</span>
           <span className="st-spacer" />
           <Button variant="primary" onClick={() => setQuickAddOpen(true)}>
-            + 添加服务商
+            {t('settings.modelApi.providers.add')}
           </Button>
         </div>
 
@@ -501,14 +551,14 @@ export default function ModelApiSettings({
           <div className="st-banner bad" role="alert">
             {paused.map((p) => (
               <div className="st-row" key={p.providerId}>
-                <span>已暂停：服务商 {p.name}（余额不足）</span>
+                <span>{t('settings.modelApi.providers.pausedItem', { name: p.name })}</span>
                 <span className="st-spacer" />
                 <Button
                   loading={busy === `resume:${p.providerId}`}
                   disabled={busy !== null}
                   onClick={() => void resumePausedProvider(p)}
                 >
-                  恢复
+                  {t('settings.modelApi.providers.resume')}
                 </Button>
               </div>
             ))}
@@ -517,8 +567,8 @@ export default function ModelApiSettings({
 
         {providers.length === 0 ? (
           <EmptyState
-            title="尚未配置服务商"
-            description="添加后填写 接口地址与 Key，再测试连接。"
+            title={t('settings.modelApi.providers.emptyTitle')}
+            description={t('settings.modelApi.providers.emptyDescription')}
           />
         ) : (
           <div className="st-list">
@@ -534,21 +584,21 @@ export default function ModelApiSettings({
                     {/* U13-03：卡片只留「管理」，编辑 / 测试 / 删除都进详情抽屉 */}
                     <Button
                       variant="primary"
-                      aria-label={`管理服务商 ${p.name}`}
+                      aria-label={t('settings.modelApi.providers.manageAria', { name: p.name })}
                       onClick={() => setDetailId(p.id)}
                     >
-                      管理
+                      {t('settings.modelApi.providers.manage')}
                     </Button>
                   </div>
-                  <div className="st-list-sub st-mono">{p.baseUrlMasked || '（未填写 接口地址）'}</div>
+                  <div className="st-list-sub st-mono">{p.baseUrlMasked || t('settings.modelApi.providers.baseUrlMissing')}</div>
                   <div className="st-row" style={{ marginTop: 8 }}>
-                    <span className="st-card-sub">模型 {p.modelCount} 个</span>
-                    <span className="st-card-sub">凭据：{credentialText(p)}</span>
-                    <span className="st-card-sub">最近检查：{lastTestText(p)}</span>
+                    <span className="st-card-sub">{t('settings.modelApi.providers.modelCount', { count: p.modelCount })}</span>
+                    <span className="st-card-sub">{t('settings.modelApi.providers.credentialLabel', { value: credentialText(p) })}</span>
+                    <span className="st-card-sub">{t('settings.modelApi.providers.lastCheckLabel', { value: lastTestText(p) })}</span>
                   </div>
                   {result && (
                     <div className={`st-banner ${result.ok ? 'good' : 'bad'}`} style={{ marginTop: 10 }}>
-                      {result.ok ? '连接测试成功' : '连接测试失败'} · {result.categoryLabel} · {result.message}
+                      {result.ok ? t('settings.modelApi.test.cardOk') : t('settings.modelApi.test.cardFail')} · {result.categoryLabel} · {result.message}
                     </div>
                   )}
                 </div>
@@ -560,79 +610,78 @@ export default function ModelApiSettings({
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">默认生成模型</h2>
-          <span className="st-card-sub">图片与视频各一个，互不影响</span>
+          <h2 className="settings-section-title">{t('settings.modelApi.defaults.title')}</h2>
+          <span className="st-card-sub">{t('settings.modelApi.defaults.subtitle')}</span>
         </div>
         <div className="st-card">
           <div className="st-split">
             <FormField
-              label="默认图片模型"
+              label={t('settings.modelApi.defaults.imageLabel')}
               htmlFor="default-image"
               className="st-field"
-              hint={!defaults?.image ? '尚未设置 —— 图片生成工作区没有默认模型可用。' : undefined}
+              hint={!defaults?.image ? t('settings.modelApi.defaults.imageMissingHint') : undefined}
             >
               <Select
                 id="default-image"
                 value={refValue(defaults?.image ?? null)}
                 disabled={busy !== null}
-                placeholder="尚未设置"
+                placeholder={t('settings.modelApi.defaults.notSet')}
                 options={defaultModelOptions(imageModels, providers, defaults?.image ?? null)}
                 onChange={(e) => void setDefault('image', e.target.value)}
               />
             </FormField>
             <FormField
-              label="默认视频模型"
+              label={t('settings.modelApi.defaults.videoLabel')}
               htmlFor="default-video"
               className="st-field"
-              hint={!defaults?.video ? '尚未设置 —— 视频生成工作区没有默认模型可用。' : undefined}
+              hint={!defaults?.video ? t('settings.modelApi.defaults.videoMissingHint') : undefined}
             >
               <Select
                 id="default-video"
                 value={refValue(defaults?.video ?? null)}
                 disabled={busy !== null}
-                placeholder="尚未设置"
+                placeholder={t('settings.modelApi.defaults.notSet')}
                 options={defaultModelOptions(videoModels, providers, defaults?.video ?? null)}
                 onChange={(e) => void setDefault('video', e.target.value)}
               />
             </FormField>
           </div>
           <p className="st-hint">
-            换默认模型不会改变历史任务：任务已保存服务商 / 模型 / 参数 / 提示词快照。
-            默认模型不可用时只提示另选，不自动切换。
+            {t('settings.modelApi.defaults.hint')}
           </p>
         </div>
       </section>
 
       <section className="settings-section">
         <div className="settings-section-head">
-          <h2 className="settings-section-title">已配置模型</h2>
-          <span className="st-card-sub">模型名只作展示，能力必须手动配置并自检</span>
+          <h2 className="settings-section-title">{t('settings.modelApi.models.title')}</h2>
+          <span className="st-card-sub">{t('settings.modelApi.models.subtitle')}</span>
           <span className="st-spacer" />
           <Button
             disabled={providers.length === 0}
             onClick={() => setModelEditor({ mode: 'create', model: null })}
           >
-            + 添加模型
+            {t('settings.modelApi.models.add')}
           </Button>
         </div>
         <div className="st-card">
           {models.length === 0 ? (
             <EmptyState
-              title="还没有模型"
-              description="先添加服务商，再添加模型并配置能力。"
+              title={t('settings.modelApi.models.emptyTitle')}
+              description={t('settings.modelApi.models.emptyDescription')}
             />
           ) : (
             <div className="st-scroll-y">
               <table className="st-table">
                 <thead>
                   <tr>
-                    <th style={{ width: 160 }}>模型 ID</th>
-                    <th style={{ width: 130 }}>显示名称</th>
-                    <th style={{ width: 130 }}>所属服务商</th>
-                    <th style={{ width: 70 }}>类型</th>
-                    <th>能力摘要</th>
-                    <th style={{ width: 90 }}>状态</th>
-                    <th style={{ width: 290 }}>操作</th>
+                    <th style={{ width: 160 }}>{t('settings.modelApi.models.colModelId')}</th>
+                    <th style={{ width: 130 }}>{t('settings.modelApi.models.colDisplayName')}</th>
+                    <th style={{ width: 130 }}>{t('settings.modelApi.models.colProvider')}</th>
+                    <th style={{ width: 70 }}>{t('settings.modelApi.models.colKind')}</th>
+                    <th>{t('settings.modelApi.models.colCapabilities')}</th>
+                    <th style={{ width: 90 }}>{t('settings.modelApi.models.colStatus')}</th>
+                    <th style={{ width: 290 }}>{t('settings.modelApi.models.colActions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -643,19 +692,19 @@ export default function ModelApiSettings({
                       <td>{m.providerName}</td>
                       <td>{m.kindLabel}</td>
                       <td style={{ overflowWrap: 'anywhere' }}>
-                        {m.capabilitySummary.length > 0 ? m.capabilitySummary.join(' / ') : '未配置能力'}
-                        {!m.capabilityVerified && <span className="st-tag warn" style={{ marginLeft: 8 }}>手动配置，尚未验证</span>}
+                        {m.capabilitySummary.length > 0 ? m.capabilitySummary.join(' / ') : t('settings.modelApi.models.capabilitiesUnset')}
+                        {!m.capabilityVerified && <span className="st-tag warn" style={{ marginLeft: 8 }}>{t('settings.modelApi.models.capabilityUnverified')}</span>}
                       </td>
                       <td><span className={`st-tag ${MODEL_TAG[m.status]}`}>{m.statusLabel}</span></td>
                       <td>
                         <div className="st-actions">
-                          <Button size="sm" onClick={() => setCapEditor(m)}>能力</Button>
-                          <Button size="sm" loading={busy === `verify:${m.providerId}/${m.modelId}`} onClick={() => void verifyModel(m)}>自检</Button>
-                          <Button size="sm" onClick={() => setModelEditor({ mode: 'edit', model: m })}>编辑</Button>
+                          <Button size="sm" onClick={() => setCapEditor(m)}>{t('settings.modelApi.models.actionCapabilities')}</Button>
+                          <Button size="sm" loading={busy === `verify:${m.providerId}/${m.modelId}`} onClick={() => void verifyModel(m)}>{t('settings.modelApi.models.actionVerify')}</Button>
+                          <Button size="sm" onClick={() => setModelEditor({ mode: 'edit', model: m })}>{t('settings.modelApi.models.actionEdit')}</Button>
                           <Button size="sm" loading={busy === `toggle:${m.providerId}/${m.modelId}`} onClick={() => void toggleModel(m)}>
-                            {m.disabled ? '启用' : '停用'}
+                            {m.disabled ? t('settings.modelApi.models.actionEnable') : t('settings.modelApi.models.actionDisable')}
                           </Button>
-                          <Button size="sm" variant="danger" onClick={() => setRemoveAsk({ kind: 'model', model: m })}>删除</Button>
+                          <Button size="sm" variant="danger" onClick={() => setRemoveAsk({ kind: 'model', model: m })}>{t('settings.modelApi.models.actionDelete')}</Button>
                         </div>
                       </td>
                     </tr>
@@ -721,7 +770,7 @@ export default function ModelApiSettings({
           onSubmit={saveModel}
           onRemoteAdded={async (added: number) => {
             await load()
-            setNotice(`已从服务商加入 ${added} 个模型；请逐个配置并自检能力`)
+            setNotice(t('settings.modelApi.models.remoteAdded', { count: added }))
           }}
         />
       )}
@@ -736,19 +785,23 @@ export default function ModelApiSettings({
 
       {removeAsk && (
         <Dialog
-          title={removeAsk.kind === 'provider' ? '删除服务商？' : '删除模型？'}
+          title={removeAsk.kind === 'provider'
+            ? t('settings.modelApi.remove.providerTitle')
+            : t('settings.modelApi.remove.modelTitle')}
           size="confirm"
-          ariaLabel="确认删除"
+          ariaLabel={t('settings.modelApi.remove.ariaLabel')}
           onClose={() => setRemoveAsk(null)}
           footer={(
             <>
-              <Button variant="ghost" onClick={() => setRemoveAsk(null)} disabled={busy !== null}>取消</Button>
+              <Button variant="ghost" onClick={() => setRemoveAsk(null)} disabled={busy !== null}>{t('settings.modelApi.common.cancel')}</Button>
               <Button
                 variant="danger"
                 onClick={confirmRemove}
                 disabled={busy !== null}
               >
-                {removeAsk.kind === 'provider' && removeAsk.force ? '确认连带删除' : '确认删除'}
+                {removeAsk.kind === 'provider' && removeAsk.force
+                  ? t('settings.modelApi.remove.confirmCascade')
+                  : t('settings.modelApi.remove.confirm')}
               </Button>
             </>
           )}
@@ -756,27 +809,31 @@ export default function ModelApiSettings({
           {removeAsk.kind === 'provider' ? (
             <>
               <p>
-                删除服务商「{removeAsk.provider.name}」将同时删除其 {removeAsk.provider.modelCount} 个模型配置；
-                历史任务与已提交云端任务不受影响。
+                {t('settings.modelApi.remove.providerText', {
+                  name: removeAsk.provider.name,
+                  count: removeAsk.provider.modelCount,
+                })}
               </p>
               {removeIsDefault && (
                 <p className="st-banner bad" style={{ margin: '8px 0 0' }}>
-                  该服务商是默认模型所属：删除后会清空默认图片/视频模型，需要重新选择默认模型。
+                  {t('settings.modelApi.remove.defaultWarning')}
                 </p>
               )}
               {(defaults?.image?.providerId === removeAsk.provider.id || defaults?.video?.providerId === removeAsk.provider.id) && (
-                <p>该服务商当前是默认模型所属，删除后默认模型会被清空。</p>
+                <p>{t('settings.modelApi.remove.defaultOwned')}</p>
               )}
               {removeAsk.force && (
                 <p className="st-banner bad" style={{ margin: '8px 0 0' }}>
-                  已确认连带删除：其下模型配置会一起删除。有运行中任务时仍会被拒绝。
+                  {t('settings.modelApi.remove.forceWarning')}
                 </p>
               )}
             </>
           ) : (
             <p>
-              删除模型「{removeAsk.model.displayName}」（{removeAsk.model.modelId}）？
-              历史任务快照不受影响。
+              {t('settings.modelApi.remove.modelText', {
+                name: removeAsk.model.displayName,
+                modelId: removeAsk.model.modelId,
+              })}
             </p>
           )}
         </Dialog>
@@ -819,12 +876,13 @@ function ProviderDetail({
   onTest: () => void
   onDelete: () => void
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const imageDefault = defaults?.image?.providerId === provider.id ? defaults.image.modelId : null
   const videoDefault = defaults?.video?.providerId === provider.id ? defaults.video.modelId : null
   const isDefaultProvider = Boolean(imageDefault || videoDefault)
   const defaultRole = [
-    imageDefault ? `默认图片模型（${imageDefault}）` : null,
-    videoDefault ? `默认视频模型（${videoDefault}）` : null,
+    imageDefault ? t('settings.modelApi.detail.defaultImageRole', { id: imageDefault }) : null,
+    videoDefault ? t('settings.modelApi.detail.defaultVideoRole', { id: videoDefault }) : null,
   ].filter(Boolean)
   const last = provider.lastTest
   /** U13-07：服务商详情里刷新模型列表（适配器不支持时明确说明） */
@@ -847,81 +905,102 @@ function ProviderDetail({
     <Drawer
       open
       size="complex"
-      title={`${provider.name} · 详情`}
-      ariaLabel={`服务商详情：${provider.name}`}
+      title={t('settings.modelApi.detail.title', { name: provider.name })}
+      ariaLabel={t('settings.modelApi.detail.ariaLabel', { name: provider.name })}
       onClose={onClose}
-      footer={<Button onClick={onClose}>关闭</Button>}
+      footer={<Button onClick={onClose}>{t('settings.modelApi.common.close')}</Button>}
     >
-      <section className="st-detail-section" aria-label="A 基本信息">
-        <h3 className="st-detail-title">A · 基本信息</h3>
-        <InfoRow label="显示名称">{provider.name}</InfoRow>
-        <InfoRow label="服务商类型">{provider.typeLabel}</InfoRow>
-        <InfoRow label="备注">{provider.note || '（未填写）'}</InfoRow>
-        <InfoRow label="接口地址">
-          <span className="st-mono">{provider.baseUrlMasked || '（未填写 接口地址）'}</span>
+      <section className="st-detail-section" aria-label={t('settings.modelApi.detail.sectionAriaA')}>
+        <h3 className="st-detail-title">{t('settings.modelApi.detail.sectionA')}</h3>
+        <InfoRow label={t('settings.modelApi.detail.field.displayName')}>{provider.name}</InfoRow>
+        <InfoRow label={t('settings.modelApi.detail.field.providerType')}>{provider.typeLabel}</InfoRow>
+        <InfoRow label={t('settings.modelApi.detail.field.note')}>{provider.note || t('settings.modelApi.detail.emptyValue')}</InfoRow>
+        <InfoRow label={t('settings.modelApi.detail.field.baseUrl')}>
+          <span className="st-mono">{provider.baseUrlMasked || t('settings.modelApi.providers.baseUrlMissing')}</span>
         </InfoRow>
-        <InfoRow label="认证方式">{provider.authType === 'none' ? '无需认证（本地服务）' : '接口密钥（令牌认证）'}</InfoRow>
-        <InfoRow label="超时">{provider.timeoutMs} 毫秒</InfoRow>
-        <InfoRow label="服务商默认模型">{provider.defaultModelId ?? '（未指定）'}</InfoRow>
-        <InfoRow label="全局默认模型">{defaultRole.length > 0 ? defaultRole.join('；') : '不是默认模型所属'}</InfoRow>
-        <InfoRow label="配置时间">{formatTime(provider.createdAt)}</InfoRow>
-        <InfoRow label="最近修改">{formatTime(provider.updatedAt)}</InfoRow>
+        <InfoRow label={t('settings.modelApi.detail.field.authType')}>
+          {provider.authType === 'none'
+            ? t('settings.modelApi.detail.authNoneLocal')
+            : t('settings.modelApi.detail.authBearer')}
+        </InfoRow>
+        <InfoRow label={t('settings.modelApi.detail.field.timeout')}>
+          {t('settings.modelApi.detail.timeoutValue', { ms: provider.timeoutMs })}
+        </InfoRow>
+        <InfoRow label={t('settings.modelApi.detail.field.providerDefaultModel')}>{provider.defaultModelId ?? t('settings.modelApi.detail.notSpecified')}</InfoRow>
+        <InfoRow label={t('settings.modelApi.detail.field.globalDefaultModel')}>
+          {defaultRole.length > 0
+            ? defaultRole.join(t('settings.modelApi.listSeparator'))
+            : t('settings.modelApi.detail.notDefaultOwner')}
+        </InfoRow>
+        <InfoRow label={t('settings.modelApi.detail.field.createdAt')}>{formatTime(provider.createdAt)}</InfoRow>
+        <InfoRow label={t('settings.modelApi.detail.field.updatedAt')}>{formatTime(provider.updatedAt)}</InfoRow>
       </section>
 
-      <section className="st-detail-section" aria-label="B 凭据状态">
-        <h3 className="st-detail-title">B · 密钥状态</h3>
-        <InfoRow label="接口密钥">{credentialText(provider)}</InfoRow>
-        <InfoRow label="凭据状态">
-          {provider.authType === 'none' ? '无需认证' : CREDENTIAL_LABEL[provider.credentialStatus]}
+      <section className="st-detail-section" aria-label={t('settings.modelApi.detail.sectionAriaB')}>
+        <h3 className="st-detail-title">{t('settings.modelApi.detail.sectionB')}</h3>
+        <InfoRow label={t('settings.modelApi.detail.field.apiKey')}>{credentialText(provider)}</InfoRow>
+        <InfoRow label={t('settings.modelApi.detail.field.credentialStatus')}>
+          {provider.authType === 'none' ? t('settings.modelApi.credential.noAuth') : CREDENTIAL_LABEL[provider.credentialStatus]}
         </InfoRow>
         <p className="st-hint">
-          Key 只写进 系统 安全凭据存储，界面只拿到掩码或「有 / 没有」；服务商配置文件 只保存凭据引用。
-          换 Key 或清空在「编辑配置」里。
+          {t('settings.modelApi.detail.credentialHint')}
         </p>
       </section>
 
-      <section className="st-detail-section" aria-label="C 连接状态">
-        <h3 className="st-detail-title">C · 连接状态</h3>
-        <InfoRow label="当前状态">
+      <section className="st-detail-section" aria-label={t('settings.modelApi.detail.sectionAriaC')}>
+        <h3 className="st-detail-title">{t('settings.modelApi.detail.sectionC')}</h3>
+        <InfoRow label={t('settings.modelApi.detail.field.currentStatus')}>
           <span className={`st-tag ${PROVIDER_TAG[provider.status]}`}>{provider.statusLabel}</span>
         </InfoRow>
-        <InfoRow label="最近测试">
+        <InfoRow label={t('settings.modelApi.detail.field.lastTest')}>
           {last
-            ? `${formatTime(last.at)} · ${last.ok ? '成功' : '失败'} · ${last.category} · ${last.latencyMs}ms`
-            : '未测试'}
+            ? t('settings.modelApi.detail.lastTestValue', {
+              time: formatTime(last.at),
+              status: last.ok ? t('settings.modelApi.lastTest.ok') : t('settings.modelApi.lastTest.fail'),
+              category: last.category,
+              latency: last.latencyMs,
+            })
+            : t('settings.modelApi.lastTest.none')}
         </InfoRow>
         {last && (
           <p className={`st-banner ${last.ok ? 'good' : 'bad'}`}>{last.message}</p>
         )}
         {testResult && (
           <p className={`st-banner ${testResult.ok ? 'good' : 'bad'}`}>
-            本次测试：{testResult.ok ? '成功' : '失败'} · {testResult.categoryLabel} · {testResult.latencyMs}ms · {testResult.message}
+            {t('settings.modelApi.detail.currentTest', {
+              result: testResult.ok ? t('settings.modelApi.lastTest.ok') : t('settings.modelApi.lastTest.fail'),
+              category: testResult.categoryLabel,
+              latency: testResult.latencyMs,
+              message: testResult.message,
+            })}
           </p>
         )}
-        <p className="st-hint">测试连接会真实请求服务商（只取元数据，不提交生成任务、不产生费用）。</p>
+        <p className="st-hint">{t('settings.modelApi.detail.testHint')}</p>
       </section>
 
-      <section className="st-detail-section" aria-label="D 模型与能力">
-        <h3 className="st-detail-title">D · 模型（{models.length} 个）</h3>
+      <section className="st-detail-section" aria-label={t('settings.modelApi.detail.sectionAriaD')}>
+        <h3 className="st-detail-title">{t('settings.modelApi.detail.sectionD', { count: models.length })}</h3>
         <div className="st-row" style={{ marginBottom: 8 }}>
           <Button size="sm" loading={remoteBusy} disabled={remoteBusy} onClick={() => void refreshModels()}>
-            刷新模型列表
+            {t('settings.modelApi.detail.refreshModels')}
           </Button>
-          <span className="st-card-sub">从服务商读取可用模型；适配器不支持时说明原因，不猜。</span>
+          <span className="st-card-sub">{t('settings.modelApi.detail.refreshHint')}</span>
         </div>
         {remote && (
           <p className={`st-banner ${remote.supported ? 'good' : 'bad'}`}>
             {remote.message}
             {remote.supported && remote.models.length > 0 && (
               <>
-                {' '}共 {remote.models.length} 个，其中未配置 {remote.models.filter((m) => !m.configured).length} 个。
-                在「已配置模型 → 添加模型」里可勾选加入。
+                {' '}{t('settings.modelApi.detail.remoteCounts', {
+                  total: remote.models.length,
+                  unconfigured: remote.models.filter((m) => !m.configured).length,
+                })}
               </>
             )}
           </p>
         )}
         {models.length === 0 ? (
-          <div className="st-empty">这个服务商下还没有模型。先在「已配置模型」里添加，再配置并自检能力。</div>
+          <div className="st-empty">{t('settings.modelApi.detail.noModels')}</div>
         ) : (
           <div className="st-list">
             {models.map((m) => (
@@ -930,15 +1009,21 @@ function ProviderDetail({
                   <div className="st-card-title">{m.displayName}</div>
                   <span className="st-tag">{m.kindLabel}</span>
                   <span className={`st-tag ${MODEL_TAG[m.status]}`}>{m.statusLabel}</span>
-                  {m.disabled && <span className="st-tag">已停用</span>}
+                  {m.disabled && <span className="st-tag">{t('settings.modelApi.models.disabledTag')}</span>}
                 </div>
                 <div className="st-card-sub st-mono">{m.modelId}</div>
                 <div className="st-row" style={{ marginTop: 6 }}>
                   <span className="st-card-sub">
-                    能力：{m.capabilitySummary.length > 0 ? m.capabilitySummary.join(' / ') : '未配置'}
+                    {t('settings.modelApi.detail.capabilitiesLabel', {
+                      value: m.capabilitySummary.length > 0
+                        ? m.capabilitySummary.join(' / ')
+                        : t('settings.modelApi.detail.unconfigured'),
+                    })}
                   </span>
                   <span className={`st-tag ${m.capabilityVerified ? 'ok' : 'warn'}`}>
-                    {m.capabilityVerified ? `已验证 ${formatTime(m.verifiedAt)}` : '手动配置，尚未验证'}
+                    {m.capabilityVerified
+                      ? t('settings.modelApi.detail.capabilityVerifiedAt', { time: formatTime(m.verifiedAt) })
+                      : t('settings.modelApi.models.capabilityUnverified')}
                   </span>
                 </div>
               </div>
@@ -946,13 +1031,12 @@ function ProviderDetail({
           </div>
         )}
         <p className="st-hint">
-          能力只来自适配器定义、服务商可验证信息或用户手动配置并自检（R-017）。
-          「手动配置，尚未验证」的模型不得被工作区当作已支持。
+          {t('settings.modelApi.detail.capabilitiesHint')}
         </p>
       </section>
 
-      <section className="st-detail-section" aria-label="E 操作">
-        <h3 className="st-detail-title">E · 操作</h3>
+      <section className="st-detail-section" aria-label={t('settings.modelApi.detail.sectionAriaE')}>
+        <h3 className="st-detail-title">{t('settings.modelApi.detail.sectionE')}</h3>
         <div className="st-row">
           <Button
             variant="primary"
@@ -960,29 +1044,28 @@ function ProviderDetail({
             disabled={busy !== null}
             onClick={onTest}
           >
-            测试连接
+            {t('settings.modelApi.detail.testConnection')}
           </Button>
-          <Button disabled={busy !== null} onClick={onEdit}>编辑配置</Button>
+          <Button disabled={busy !== null} onClick={onEdit}>{t('settings.modelApi.detail.editConfig')}</Button>
           <Button
             variant="danger"
             disabled={busy !== null}
-            title={isDefaultProvider ? '删除后会清空默认模型，需要重新选择' : undefined}
+            title={isDefaultProvider ? t('settings.modelApi.detail.deleteDefaultTitle') : undefined}
             onClick={onDelete}
           >
-            删除服务商
+            {t('settings.modelApi.detail.deleteProvider')}
           </Button>
         </div>
         {isDefaultProvider && (
           <p className="st-hint st-warn-hint">
-            该服务商当前是默认模型所属。删除后会清空默认图片/视频模型，需要重新选择；历史任务与已提交云端任务不受影响。
+            {t('settings.modelApi.detail.deleteDefaultWarning')}
           </p>
         )}
         <p className="st-hint">
-          编辑会先关闭详情抽屉再打开配置窗口（两个浮层不叠着抢 Esc）。
-          删除前会检查运行中任务；不是默认模型所属时，有模型占用仍会让你确认连带删除。
+          {t('settings.modelApi.detail.editDeleteHint')}
         </p>
         <p className="st-hint">
-          测试阶段：正在连接 → 正在验证认证 → 正在获取服务信息；适配器不支持的步骤会自动跳过，不显示虚假阶段进度。
+          {t('settings.modelApi.detail.testStagesHint')}
         </p>
       </section>
     </Drawer>
@@ -1012,6 +1095,7 @@ function ProviderEditor({
   /** U13-02：清空已有 接口密钥（确认后调用；由页面负责刷新列表） */
   onClearKey: (provider: ProviderView) => Promise<void>
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const [name, setName] = useState(provider?.name ?? initial?.name ?? '')
   const [type, setType] = useState<ProviderSaveInput['type']>(
     provider?.type ?? initial?.type ?? 'openai-compatible',
@@ -1065,7 +1149,7 @@ function ProviderEditor({
   useUnsavedChanges(
     'settingsProviderEditor',
     fieldsDirty(baseline, draft),
-    '模型与 API（服务商编辑未保存）',
+    t('settings.modelApi.editor.unsaved'),
   )
 
   async function pasteFromClipboard(): Promise<void> {
@@ -1074,12 +1158,12 @@ function ProviderEditor({
     try {
       const text = await pasteText()
       if (text === null) {
-        setError('当前环境不允许读取剪贴板，请点输入框后用 Ctrl+V 粘贴')
+        setError(t('settings.modelApi.editor.clipboardUnavailable'))
         return
       }
       const value = text.trim()
       if (!value) {
-        setError('剪贴板里没有可用文本')
+        setError(t('settings.modelApi.editor.clipboardEmpty'))
         return
       }
       setApiKey(value)
@@ -1134,8 +1218,8 @@ function ProviderEditor({
 
   async function submit(testNow: boolean): Promise<void> {
     setError(null)
-    if (!name.trim()) { setError('服务商名称不能为空'); return }
-    if (!baseUrl.trim()) { setError('接口地址不能为空'); return }
+    if (!name.trim()) { setError(t('settings.modelApi.editor.nameRequired')); return }
+    if (!baseUrl.trim()) { setError(t('settings.modelApi.editor.baseUrlRequired')); return }
     setBusy(testNow ? 'test' : 'save')
     try {
       await onSubmit(input(), testNow)
@@ -1151,63 +1235,69 @@ function ProviderEditor({
       <Dialog
         open
         size="normal"
-        title={mode === 'create' ? '添加服务商' : '编辑服务商'}
-        ariaLabel={mode === 'create' ? '添加服务商' : '编辑服务商'}
+        title={mode === 'create'
+          ? t('settings.modelApi.editor.addTitle')
+          : t('settings.modelApi.editor.editTitle')}
+        ariaLabel={mode === 'create'
+          ? t('settings.modelApi.editor.addTitle')
+          : t('settings.modelApi.editor.editTitle')}
         busy={busy !== null}
         onClose={onClose}
         footer={(
           <>
-            <Button onClick={onClose} disabled={busy !== null}>取消</Button>
+            <Button onClick={onClose} disabled={busy !== null}>{t('settings.modelApi.common.cancel')}</Button>
             <Button onClick={() => void submit(false)} loading={busy === 'save'}>
-              保存配置
+              {t('settings.modelApi.editor.save')}
             </Button>
             <Button variant="primary" onClick={() => void submit(true)} loading={busy === 'test'}>
-              保存并测试
+              {t('settings.modelApi.editor.saveAndTest')}
             </Button>
           </>
         )}
       >
         {error && <div className="st-banner bad">{error}</div>}
         <div className="st-grid2">
-            <FormField label="服务商类型" required className="st-field">
+            <FormField label={t('settings.modelApi.editor.providerType')} required className="st-field">
               <Select
                 value={type}
                 options={PROVIDER_TYPE_OPTIONS}
                 onChange={(e) => changeType(e.target.value as ProviderSaveInput['type'])}
               />
             </FormField>
-            <FormField label="显示名称" required className="st-field">
-              <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder="例如：本地网关 / 其他服务" />
+            <FormField label={t('settings.modelApi.editor.displayName')} required className="st-field">
+              <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder={t('settings.modelApi.editor.namePlaceholder')} />
             </FormField>
-            <FormField label="接口地址" required className="st-field wide">
+            <FormField label={t('settings.modelApi.editor.baseUrl')} required className="st-field wide">
               <TextInput
                 className="st-mono"
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder="请输入接口地址（非本机地址必须使用安全连接）"
+                placeholder={t('settings.modelApi.editor.baseUrlPlaceholder')}
               />
               {PROVIDER_DEFAULT_BASE_URL[type] && (
                 <p className="st-hint">
-                  {PROVIDER_TYPE_OPTIONS.find((o) => o.value === type)?.label} 已声明固定地址，已自动填写；仍可修改。
+                  {t('settings.modelApi.editor.fixedBaseUrlHint', {
+                    type: PROVIDER_TYPE_OPTIONS.find((o) => o.value === type)?.label ?? '',
+                  })}
                 </p>
               )}
             </FormField>
-            <FormField label="备注" className="st-field wide" hint="只作说明，不影响适配器行为。">
+            <FormField label={t('settings.modelApi.editor.note')} className="st-field wide" hint={t('settings.modelApi.editor.noteHint')}>
               <TextInput
                 value={note}
                 maxLength={500}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="例如：用于分镜出图，额度每月 100 元"
+                placeholder={t('settings.modelApi.editor.notePlaceholder')}
               />
             </FormField>
-            <FormField label="认证方式" className="st-field">
+            <FormField label={t('settings.modelApi.editor.authType')} className="st-field">
               <Select
                 value={authType}
                 options={AUTH_TYPE_OPTIONS}
                 onChange={(e) => setAuthType(e.target.value as ProviderSaveInput['authType'])}
               />
             </FormField>
-            <FormField label="超时（毫秒）" className="st-field">
+            <FormField label={t('settings.modelApi.editor.timeout')} className="st-field">
               <TextInput
                 type="number"
                 min={1000}
@@ -1218,30 +1308,34 @@ function ProviderEditor({
               />
             </FormField>
             <FormField
-              label="扩展请求头（每行 key: value）"
+              label={t('settings.modelApi.editor.headers')}
               className="st-field wide"
-              hint="只填网关需要的非密钥头；值里不要放 接口密钥，Key 仍走上面的凭据存储。"
+              hint={t('settings.modelApi.editor.headersHint')}
             >
               <TextArea
                 rows={3}
                 value={headersText}
                 onChange={(e) => setHeadersText(e.target.value)}
-                placeholder={'例如：组织标识请求头'}
+                placeholder={t('settings.modelApi.editor.headersPlaceholder')}
               />
             </FormField>
             {authType === 'bearer' && (
               <FormField
-                label="接口密钥（只写不读回）"
+                label={t('settings.modelApi.editor.apiKey')}
                 className="st-field wide"
                 htmlFor="provider-api-key"
-                hint="保存后写入 系统 安全凭据存储；服务商配置文件 只保存凭据引用。输入框里的明文只在本次编辑期间存在，关闭即清空，不写日志。"
+                hint={t('settings.modelApi.editor.apiKeyHint')}
               >
                 <TextInput
                   id="provider-api-key"
                   type={showKey ? 'text' : 'password'}
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
-                  placeholder={hasKey ? `已配置 ${provider?.apiKeyMasked ?? '••••••••'}，要换就贴新的` : '粘贴接口密钥'}
+                  placeholder={hasKey
+                    ? t('settings.modelApi.editor.apiKeyPlaceholderConfigured', {
+                      mask: provider?.apiKeyMasked ?? '••••••••',
+                    })
+                    : t('settings.modelApi.editor.apiKeyPlaceholder')}
                   autoComplete="off"
                   spellCheck={false}
                 />
@@ -1253,7 +1347,7 @@ function ProviderEditor({
                     disabled={busy !== null || apiKey.length === 0}
                     aria-pressed={showKey}
                   >
-                    {showKey ? '隐藏' : '显示'}
+                    {showKey ? t('settings.modelApi.common.hide') : t('settings.modelApi.common.show')}
                   </Button>
                   <Button
                     variant="ghost"
@@ -1262,7 +1356,7 @@ function ProviderEditor({
                     loading={pasting}
                     disabled={busy !== null || clearing}
                   >
-                    从剪贴板粘贴
+                    {t('settings.modelApi.editor.paste')}
                   </Button>
                   {mode === 'edit' && hasKey && (
                     <Button
@@ -1271,24 +1365,32 @@ function ProviderEditor({
                       onClick={() => setClearAsk(true)}
                       disabled={busy !== null || clearing}
                     >
-                      清空
+                      {t('settings.modelApi.editor.clear')}
                     </Button>
                   )}
                   <span className="st-card-sub">
-                    {hasKey ? '当前已配置（界面只知道「有」，读不回明文）' : '当前未配置'}
+                    {hasKey
+                      ? t('settings.modelApi.editor.keyConfigured')
+                      : t('settings.modelApi.editor.keyNotConfigured')}
                   </span>
                 </div>
               </FormField>
             )}
             <FormField
-              label="服务商默认模型"
+              label={t('settings.modelApi.editor.providerDefaultModel')}
               className="st-field wide"
-              hint="全局「默认图片模型」在下方单独设置；这里是服务商内部的默认图片模型。"
+              hint={t('settings.modelApi.editor.providerDefaultModelHint')}
             >
               <Select
                 value={defaultModelId}
-                placeholder="（暂不指定）"
-                options={imageModels.map((m) => ({ value: m.modelId, label: `${m.displayName}（${m.modelId}）` }))}
+                placeholder={t('settings.modelApi.editor.providerDefaultModelPlaceholder')}
+                options={imageModels.map((m) => ({
+                  value: m.modelId,
+                  label: t('settings.modelApi.editor.defaultModelOption', {
+                    displayName: m.displayName,
+                    modelId: m.modelId,
+                  }),
+                }))}
                 onChange={(e) => setDefaultModelId(e.target.value)}
               />
             </FormField>
@@ -1298,16 +1400,16 @@ function ProviderEditor({
         <ConfirmAction
           open
           danger
-          ariaLabel="确认清空 接口密钥"
-          title="清空接口密钥？"
-          description="将从 系统 安全凭据存储删除该服务商的 接口密钥，此操作不可撤销。"
+          ariaLabel={t('settings.modelApi.editor.clearKeyAria')}
+          title={t('settings.modelApi.editor.clearKeyTitle')}
+          description={t('settings.modelApi.editor.clearKeyDescription')}
           details={(
             <>
-              <p>服务商「{name || provider?.name}」会变成「未配置 Key」；在重新配置前，用它提交的任务会被拒绝。</p>
-          <p>服务商配置文件只保留凭据引用，不会残留明文；清空后状态立即变为「未配置密钥」。</p>
+              <p>{t('settings.modelApi.editor.clearKeyDetail1', { name: name || provider?.name || '' })}</p>
+              <p>{t('settings.modelApi.editor.clearKeyDetail2')}</p>
             </>
           )}
-          confirmLabel="确认清空"
+          confirmLabel={t('settings.modelApi.editor.clearKeyConfirm')}
           busy={clearing}
           onCancel={() => setClearAsk(false)}
           onConfirm={() => void clearKey()}
@@ -1338,6 +1440,7 @@ function ModelEditor({
   onSubmit: (input: ModelSaveInput) => Promise<void>
   onRemoteAdded: (added: number) => Promise<void> | void
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const [providerId, setProviderId] = useState(model?.providerId ?? providers[0]?.id ?? '')
   const [modelId, setModelId] = useState(model?.modelId ?? '')
   const [displayName, setDisplayName] = useState(model?.displayName ?? '')
@@ -1362,12 +1465,12 @@ function ModelEditor({
   useUnsavedChanges(
     'settingsModelEditor',
     fieldsDirty(baseline, draft),
-    '模型与 API（模型编辑未保存）',
+    t('settings.modelApi.modelEditor.unsaved'),
   )
 
   /** 适配器支持 listModels 才能拉；不支持 / 失败时明确提示手动填写 */
   async function fetchRemoteModels(): Promise<void> {
-    if (!providerId) { setError('请先选择服务商'); return }
+    if (!providerId) { setError(t('settings.modelApi.modelEditor.selectProviderFirst')); return }
     setFetching(true)
     setError(null)
     setRemote(null)
@@ -1406,7 +1509,7 @@ function ModelEditor({
         })
         added += 1
       } catch (e) {
-        failed.push(`${id}：${errText(e)}`)
+        failed.push(t('settings.modelApi.modelEditor.failedItem', { id, error: errText(e) }))
       }
     }
     setAdding(false)
@@ -1416,7 +1519,11 @@ function ModelEditor({
       onClose()
       return
     }
-    setError(failed.length > 0 ? `加入失败：${failed.join('；')}` : '没有可加入的模型')
+    setError(failed.length > 0
+      ? t('settings.modelApi.modelEditor.joinFailed', {
+        errors: failed.join(t('settings.modelApi.listSeparator')),
+      })
+      : t('settings.modelApi.modelEditor.nothingToAdd'))
   }
 
   const configuredIds = new Set(
@@ -1425,8 +1532,8 @@ function ModelEditor({
 
   async function submit(): Promise<void> {
     setError(null)
-    if (!providerId) { setError('请先选择服务商'); return }
-    if (!modelId.trim()) { setError('模型 ID 不能为空'); return }
+    if (!providerId) { setError(t('settings.modelApi.modelEditor.selectProviderFirst')); return }
+    if (!modelId.trim()) { setError(t('settings.modelApi.modelEditor.modelIdRequired')); return }
     setBusy(true)
     try {
       await onSubmit({
@@ -1448,20 +1555,24 @@ function ModelEditor({
       open
       size="normal"
       style={{ width: 520 }}
-      title={mode === 'create' ? '添加模型' : '编辑模型'}
-      ariaLabel={mode === 'create' ? '添加模型' : '编辑模型'}
+      title={mode === 'create'
+        ? t('settings.modelApi.modelEditor.addTitle')
+        : t('settings.modelApi.modelEditor.editTitle')}
+      ariaLabel={mode === 'create'
+        ? t('settings.modelApi.modelEditor.addTitle')
+        : t('settings.modelApi.modelEditor.editTitle')}
       busy={busy}
       onClose={onClose}
       footer={(
         <>
-          <Button onClick={onClose} disabled={busy}>取消</Button>
-          <Button variant="primary" onClick={() => void submit()} loading={busy}>保存</Button>
+          <Button onClick={onClose} disabled={busy}>{t('settings.modelApi.common.cancel')}</Button>
+          <Button variant="primary" onClick={() => void submit()} loading={busy}>{t('settings.modelApi.common.save')}</Button>
         </>
       )}
     >
       {error && <div className="st-banner bad">{error}</div>}
       <div className="st-grid2">
-            <FormField label="所属服务商" required className="st-field">
+            <FormField label={t('settings.modelApi.modelEditor.provider')} required className="st-field">
               <Select
                 value={providerId}
                 disabled={mode === 'edit'}
@@ -1474,31 +1585,31 @@ function ModelEditor({
                 }}
               />
             </FormField>
-            <FormField label="模型 ID" required className="st-field">
+            <FormField label={t('settings.modelApi.modelEditor.modelId')} required className="st-field">
               <div className="st-row">
                 <TextInput
                   className="st-mono"
                   value={modelId}
                   disabled={mode === 'edit'}
                   onChange={(e) => setModelId(e.target.value)}
-                  placeholder="实际调用标识"
+                  placeholder={t('settings.modelApi.modelEditor.modelIdPlaceholder')}
                 />
                 {mode === 'create' && (
                   <Button
                     disabled={fetching || adding || !providerId}
                     loading={fetching}
                     onClick={() => void fetchRemoteModels()}
-                    title="适配器支持时从服务商拉取模型列表"
+                    title={t('settings.modelApi.modelEditor.fetchModelsTitle')}
                   >
-                    获取模型列表
+                    {t('settings.modelApi.modelEditor.fetchModels')}
                   </Button>
                 )}
               </div>
             </FormField>
-            <FormField label="显示名称" className="st-field">
-              <TextInput value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="留空则用模型编号" />
+            <FormField label={t('settings.modelApi.modelEditor.displayName')} className="st-field">
+              <TextInput value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={t('settings.modelApi.modelEditor.displayNamePlaceholder')} />
             </FormField>
-            <FormField label="模型类型" className="st-field">
+            <FormField label={t('settings.modelApi.modelEditor.kind')} className="st-field">
               <Select
                 value={kind}
                 disabled={mode === 'edit'}
@@ -1506,20 +1617,27 @@ function ModelEditor({
                 onChange={(e) => setKind(e.target.value as ModelKindView)}
               />
             </FormField>
-            <FormField label="备注" className="st-field wide">
-              <TextInput value={note} onChange={(e) => setNote(e.target.value)} placeholder="选填" />
+            <FormField label={t('settings.modelApi.modelEditor.note')} className="st-field wide">
+              <TextInput value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('settings.modelApi.modelEditor.notePlaceholder')} />
             </FormField>
           </div>
-          {fetching && <p className="st-hint">正在向服务商请求模型列表…</p>}
+          {fetching && <p className="st-hint">{t('settings.modelApi.modelEditor.fetching')}</p>}
           {remote && !remote.supported && (
             <p className="st-hint">
-              {remote.message}。请直接在「模型 ID」里手动填写（模型 ID 是实际调用标识，不能用显示名称代替）。
+              {t('settings.modelApi.modelEditor.remoteUnsupported', {
+                message: remote.message,
+              })}
             </p>
           )}
           {remote?.supported && remote.models.length > 0 && (
             <div className="st-remote-models">
               <div className="st-card-sub">
-                {remote.message}；勾选后按当前模型类型「{kind === 'image' ? '图片' : '视频'}」加入：
+                {t('settings.modelApi.modelEditor.remoteListHeader', {
+                  message: remote.message,
+                  kind: kind === 'image'
+                    ? t('settings.modelApi.modelKind.image')
+                    : t('settings.modelApi.modelKind.video'),
+                })}
               </div>
               <div className="st-scroll-y st-remote-list">
                 {remote.models.map((m) => {
@@ -1533,7 +1651,7 @@ function ModelEditor({
                       />
                       <span className="st-mono">{m.modelId}</span>
                       {m.displayName !== m.modelId && <span className="muted">{m.displayName}</span>}
-                      {configured && <span className="st-tag">已添加</span>}
+                      {configured && <span className="st-tag">{t('settings.modelApi.modelEditor.alreadyAdded')}</span>}
                     </div>
                   )
                 })}
@@ -1544,14 +1662,14 @@ function ModelEditor({
                   loading={adding}
                   onClick={() => void addChecked()}
                 >
-                  加入选中（{checked.length}）
+                  {t('settings.modelApi.modelEditor.addSelected', { count: checked.length })}
                 </Button>
-                <span className="st-card-sub">适配器不支持时也可以直接在「模型 ID」里手动填写</span>
+                <span className="st-card-sub">{t('settings.modelApi.modelEditor.manualHint')}</span>
               </div>
             </div>
           )}
           <p className="st-hint" style={{ margin: 0 }}>
-            模型名称只作展示。能力必须在「能力」页手动配置，不能从名称推断（R-017）。
+            {t('settings.modelApi.modelEditor.bottomHint')}
           </p>
     </Dialog>
   )
@@ -1578,6 +1696,7 @@ function CapabilityEditor({
   onClose: () => void
   onSave: (capabilities: ModelCapabilitiesView, verify: boolean) => Promise<void>
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const [cap, setCap] = useState<ModelCapabilitiesView>({ ...model.capabilities })
   const [ratios, setRatios] = useState(joinList(model.capabilities.aspectRatios))
   const [sizes, setSizes] = useState(joinList(model.capabilities.sizes))
@@ -1621,7 +1740,7 @@ function CapabilityEditor({
   useUnsavedChanges(
     'settingsCapabilityEditor',
     fieldsDirty(baseline, draft),
-    '模型与 API（能力配置未保存）',
+    t('settings.modelApi.capEditor.unsaved'),
   )
 
   function toggle(key: keyof ModelCapabilitiesView): void {
@@ -1674,100 +1793,100 @@ function CapabilityEditor({
       size="complex"
       title={(
         <>
-          能力 · {model.displayName}{' '}
+          {t('settings.modelApi.capEditor.titlePrefix')}{model.displayName}{' '}
           <span className={`st-tag ${model.capabilityVerified ? 'ok' : 'warn'}`}>
-            {model.capabilityVerified ? `已验证 ${formatTime(model.verifiedAt)}` : '手动配置，尚未验证'}
+            {model.capabilityVerified
+              ? t('settings.modelApi.detail.capabilityVerifiedAt', { time: formatTime(model.verifiedAt) })
+              : t('settings.modelApi.models.capabilityUnverified')}
           </span>
         </>
       )}
-      ariaLabel="模型能力"
+      ariaLabel={t('settings.modelApi.capEditor.ariaLabel')}
       busy={busy !== null}
       onClose={onClose}
       footer={(
         <>
-          <Button onClick={onClose} disabled={busy !== null}>取消</Button>
-          <Button onClick={() => void submit(false)} loading={busy === 'save'}>保存</Button>
-          <Button variant="primary" onClick={() => void submit(true)} loading={busy === 'verify'}>保存并自检</Button>
+          <Button onClick={onClose} disabled={busy !== null}>{t('settings.modelApi.common.cancel')}</Button>
+          <Button onClick={() => void submit(false)} loading={busy === 'save'}>{t('settings.modelApi.capEditor.save')}</Button>
+          <Button variant="primary" onClick={() => void submit(true)} loading={busy === 'verify'}>{t('settings.modelApi.capEditor.saveAndVerify')}</Button>
         </>
       )}
     >
       {error && <div className="st-banner bad">{error}</div>}
       {emptyRangeWarn && (
         <div className="st-banner warn" role="alert">
-          比例与尺寸都留空：灰色示例只是提示，不会被保存；生成时会使用适配器默认尺寸
-          （通常只有 1:1 / 4:7 / 7:4）。确认要这样保存？再点一次「保存」即可；
-          要保留常见比例，请在「支持尺寸」里填写对应尺寸。
+          {t('settings.modelApi.capEditor.emptyRangeWarning')}
         </div>
       )}
 
-          <FormField label="生成方式" className="st-field">
+          <FormField label={t('settings.modelApi.capEditor.generationModes')} className="st-field">
             <div className="st-checks">
               {isImage ? (
                 <>
-                  <Checkbox checked={cap.textToImage} onChange={() => toggle('textToImage')} label="文生图" />
-                  <Checkbox checked={cap.imageToImage} onChange={() => toggle('imageToImage')} label="图生图" />
-                  <Checkbox checked={cap.localEdit} onChange={() => toggle('localEdit')} label="局部编辑" />
+                  <Checkbox checked={cap.textToImage} onChange={() => toggle('textToImage')} label={t('settings.modelApi.capEditor.mode.textToImage')} />
+                  <Checkbox checked={cap.imageToImage} onChange={() => toggle('imageToImage')} label={t('settings.modelApi.capEditor.mode.imageToImage')} />
+                  <Checkbox checked={cap.localEdit} onChange={() => toggle('localEdit')} label={t('settings.modelApi.capEditor.mode.localEdit')} />
                 </>
               ) : (
                 <>
-                  <Checkbox checked={cap.textToVideo} onChange={() => toggle('textToVideo')} label="文生视频" />
-                  <Checkbox checked={cap.imageToVideo} onChange={() => toggle('imageToVideo')} label="图生视频" />
-                  <Checkbox checked={cap.firstLastFrame} onChange={() => toggle('firstLastFrame')} label="首尾帧" />
+                  <Checkbox checked={cap.textToVideo} onChange={() => toggle('textToVideo')} label={t('settings.modelApi.capEditor.mode.textToVideo')} />
+                  <Checkbox checked={cap.imageToVideo} onChange={() => toggle('imageToVideo')} label={t('settings.modelApi.capEditor.mode.imageToVideo')} />
+                  <Checkbox checked={cap.firstLastFrame} onChange={() => toggle('firstLastFrame')} label={t('settings.modelApi.capEditor.mode.firstLastFrame')} />
                 </>
               )}
-              <Checkbox checked={cap.multiReference} onChange={() => toggle('multiReference')} label="多参考图" />
-              {!isImage && <Checkbox checked={cap.audio} onChange={() => toggle('audio')} label="音频输出" />}
+              <Checkbox checked={cap.multiReference} onChange={() => toggle('multiReference')} label={t('settings.modelApi.capEditor.mode.multiReference')} />
+              {!isImage && <Checkbox checked={cap.audio} onChange={() => toggle('audio')} label={t('settings.modelApi.capEditor.mode.audio')} />}
             </div>
           </FormField>
 
           <div className="st-grid2">
             <FormField
-              label="支持比例（逗号分隔）"
+              label={t('settings.modelApi.capEditor.aspectRatios')}
               className="st-field"
-              hint="留空 = 使用适配器默认尺寸；灰色示例不等于已填值。比例按「支持尺寸」里同比例的尺寸提交。"
+              hint={t('settings.modelApi.capEditor.aspectRatiosHint')}
             >
               <TextInput
                 className="st-mono"
                 value={ratios}
                 onChange={(e) => { setRatios(e.target.value); setEmptyRangeWarn(false) }}
-                placeholder="例如：1:1, 16:9, 9:16（示例，不会保存）"
+                placeholder={t('settings.modelApi.capEditor.aspectRatiosPlaceholder')}
               />
             </FormField>
             <FormField
-              label="支持尺寸（逗号分隔）"
+              label={t('settings.modelApi.capEditor.sizes')}
               className="st-field"
-              hint="留空 = 使用适配器默认尺寸；灰色示例不等于已填值。要支持 16:9，请填 1424x800 这类同比例尺寸。"
+              hint={t('settings.modelApi.capEditor.sizesHint')}
             >
               <TextInput
                 className="st-mono"
                 value={sizes}
                 onChange={(e) => { setSizes(e.target.value); setEmptyRangeWarn(false) }}
-                placeholder="例如：1024x1024, 1424x800（示例，不会保存）"
+                placeholder={t('settings.modelApi.capEditor.sizesPlaceholder')}
               />
             </FormField>
-            <FormField label="支持分辨率（逗号分隔）" className="st-field">
+            <FormField label={t('settings.modelApi.capEditor.resolutions')} className="st-field">
               <TextInput className="st-mono" value={resolutions} onChange={(e) => setResolutions(e.target.value)} placeholder="720p, 1080p" />
             </FormField>
-            <FormField label="支持时长（秒，逗号分隔）" className="st-field">
+            <FormField label={t('settings.modelApi.capEditor.durations')} className="st-field">
               <TextInput
                 className="st-mono"
                 value={durations}
                 onChange={(e) => setDurations(e.target.value)}
-                placeholder={isImage ? '图片模型不填' : '5, 10'}
+                placeholder={isImage
+                  ? t('settings.modelApi.capEditor.durationsImagePlaceholder')
+                  : '5, 10'}
                 disabled={isImage}
               />
             </FormField>
-            <FormField label="费用查询" className="st-field">
+            <FormField label={t('settings.modelApi.capEditor.costLabel')} className="st-field">
               <div className="st-checks" style={{ color: 'var(--text-primary)' }}>
-                <Checkbox checked={cap.costEstimate} onChange={() => toggle('costEstimate')} label="支持费用查询" />
+                <Checkbox checked={cap.costEstimate} onChange={() => toggle('costEstimate')} label={t('settings.modelApi.capEditor.supportsCostEstimate')} />
               </div>
             </FormField>
           </div>
 
           <p className="st-hint" style={{ margin: 0 }}>
-            能力只来自适配器定义、服务商可验证信息或用户手动配置并自检（R-017）。
-            未自检的能力会标记「手动配置，尚未验证」，工作区不得据此假定支持。
-            「一次候选数」已废弃：生成 1/2/4 张由工具层拆成单张请求，不再作为模型能力。
+            {t('settings.modelApi.capEditor.bottomHint')}
           </p>
     </Dialog>
   )

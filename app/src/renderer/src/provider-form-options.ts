@@ -3,19 +3,38 @@
  *
  * 快速配置弹窗与完整高级表单共用同一批类型 / 认证选项，
  * 避免两处各写一套导致下拉文字不一致。
+ *
+ * i18n：label 使用 getter 按当前语言即时解析，保留原有导出常量与 JSX
+ * `options={PROVIDER_TYPE_OPTIONS}` 用法；调用方通过 useTranslation() 在语言变化时重渲染。
  */
 
+import i18n from './i18n'
 import type { SelectOption } from './ui'
 
 export const PROVIDER_TYPE_OPTIONS: SelectOption[] = [
-  { value: 'openai-image', label: '官方预置适配器（OpenAI 兼容图片）' },
-  { value: 'openai-compatible', label: 'OpenAI 兼容适配器' },
-  { value: 'vylai-queue', label: 'Vylai 图片队列（GPT-Image）' },
+  {
+    value: 'openai-image',
+    get label(): string { return i18n.t('settings.providerOptions.providerType.openaiImage') },
+  },
+  {
+    value: 'openai-compatible',
+    get label(): string { return i18n.t('settings.providerOptions.providerType.openaiCompatible') },
+  },
+  {
+    value: 'vylai-queue',
+    get label(): string { return i18n.t('settings.providerOptions.providerType.vylaiQueue') },
+  },
 ]
 
 export const AUTH_TYPE_OPTIONS: SelectOption[] = [
-  { value: 'bearer', label: 'API Key（Bearer）' },
-  { value: 'none', label: '无需认证（本地服务）' },
+  {
+    value: 'bearer',
+    get label(): string { return i18n.t('settings.providerOptions.authType.bearer') },
+  },
+  {
+    value: 'none',
+    get label(): string { return i18n.t('settings.providerOptions.authType.none') },
+  },
 ]
 
 /**

@@ -28,6 +28,7 @@ import { defaultViewKind } from '../../shared/view-kind.ts'
 import { isShotDurationMissing } from '../../shared/shot-rules.ts'
 import { WorkbenchError, readShotPrompts } from './shots.ts'
 import { episodeLabel, sceneLabel, shotLabel } from './tree.ts'
+import mainI18n from '../i18n.ts'
 
 interface ShotRow {
   biz_id: string
@@ -67,7 +68,12 @@ function getShot(db: DatabaseSync, shotBizId: string): ShotRow {
   const row = db
     .prepare(`SELECT * FROM doc_shot WHERE biz_id = ? AND deleted_at IS NULL LIMIT 1`)
     .get(shotBizId) as ShotRow | undefined
-  if (!row) throw new WorkbenchError('shotNotFound', `没有这个镜头：${shotBizId}`)
+  if (!row) {
+    throw new WorkbenchError(
+      'shotNotFound',
+      mainI18n.t('mainWorkbenchOps.shared.shotNotFound', { shotBizId }),
+    )
+  }
   return row
 }
 
@@ -82,7 +88,12 @@ function getVersion(db: DatabaseSync, versionBizId: string): VersionRow {
        WHERE v.biz_id = ?`,
     )
     .get(versionBizId) as VersionRow | undefined
-  if (!row) throw new WorkbenchError('versionNotFound', `没有这个图片版本：${versionBizId}`)
+  if (!row) {
+    throw new WorkbenchError(
+      'versionNotFound',
+      mainI18n.t('mainWorkbenchOps.shared.imageVersionNotFound', { versionBizId }),
+    )
+  }
   return row
 }
 
@@ -103,16 +114,30 @@ function assertShotImage(v: VersionRow, shotBizId: string): void {
   if (v.asset_type !== 'shot' || v.asset_biz_id !== shotBizId) {
     throw new WorkbenchError(
       'versionNotShot',
-      `图片版本 ${v.biz_id} 不属于镜头 ${shotBizId}（实际挂在 ${v.asset_type}/${v.asset_biz_id}）`,
+      mainI18n.t('mainWorkbenchOps.images.versionNotOwnedByShot', {
+        versionBizId: v.biz_id,
+        shotBizId,
+        assetType: v.asset_type,
+        assetBizId: v.asset_biz_id,
+      }),
     )
   }
   if (v.media_kind !== 'image') {
-    throw new WorkbenchError('versionNotImage', `版本 ${v.biz_id} 不是图片（${v.media_kind}）`)
+    throw new WorkbenchError(
+      'versionNotImage',
+      mainI18n.t('mainWorkbenchOps.images.versionNotImageWithKind', {
+        versionBizId: v.biz_id,
+        mediaKind: v.media_kind,
+      }),
+    )
   }
   if (v.lifecycle !== 'active') {
     throw new WorkbenchError(
       'versionFileGone',
-      `图片版本 ${v.biz_id} 的文件已不可用（lifecycle=${v.lifecycle}）`,
+      mainI18n.t('mainWorkbenchOps.images.versionFileUnavailable', {
+        versionBizId: v.biz_id,
+        lifecycle: v.lifecycle,
+      }),
     )
   }
 }
@@ -128,11 +153,13 @@ export function setCurrentUse(
   if (v.review_status !== 'adopted') {
     throw new WorkbenchError(
       'notAdopted',
-      `只有「已采用」的图片才能设为当前使用图片（当前 ${v.review_status}）`,
+      mainI18n.t('mainWorkbenchOps.images.setCurrentRequiresAdopted', {
+        reviewStatus: v.review_status,
+      }),
     )
   }
 
-  withTransaction(db, { actor: 'user', note: '设为当前使用图片' }, (tx) => {
+  withTransaction(db, { actor: 'user', note: mainI18n.t('mainWorkbenchOps.images.noteSetCurrentUse') }, (tx) => {
     db.prepare(
       `UPDATE doc_shot SET current_use_media_version_biz_id = ?, updated_at = ? WHERE biz_id = ?`,
     ).run(v.biz_id, Date.now(), String(shot.biz_id))
@@ -141,7 +168,7 @@ export function setCurrentUse(
       entity: 'doc_shot',
       before: { current_use_media_version_biz_id: shot.current_use_media_version_biz_id },
       after: { current_use_media_version_biz_id: v.biz_id },
-      note: '镜头级当前使用图片（R-033）',
+      note: mainI18n.t('mainWorkbenchOps.images.recordSetCurrentUse'),
     })
   })
   return { currentUseMediaVersionBizId: v.biz_id }
@@ -153,7 +180,7 @@ export function clearCurrentUse(
 ): { currentUseMediaVersionBizId: null } {
   const shot = getShot(db, req.shotBizId)
   if (shot.current_use_media_version_biz_id) {
-    withTransaction(db, { actor: 'user', note: '清除当前使用图片' }, (tx) => {
+    withTransaction(db, { actor: 'user', note: mainI18n.t('mainWorkbenchOps.images.noteClearCurrentUse') }, (tx) => {
       db.prepare(
         `UPDATE doc_shot SET current_use_media_version_biz_id = NULL, updated_at = ? WHERE biz_id = ?`,
       ).run(Date.now(), String(shot.biz_id))
@@ -175,23 +202,32 @@ export function clearCurrentUse(
 export function unadoptImage(db: DatabaseSync, req: { versionBizId: string }): AssetVersionChange {
   const v = getVersion(db, req.versionBizId)
   if (v.media_kind !== 'image') {
-    throw new WorkbenchError('versionNotImage', `版本 ${v.biz_id} 不是图片`)
+    throw new WorkbenchError(
+      'versionNotImage',
+      mainI18n.t('mainWorkbenchOps.shared.versionNotImage', { versionBizId: v.biz_id }),
+    )
   }
   if (v.asset_type !== 'shot') {
-    throw new WorkbenchError('versionNotShot', '仅镜头图片支持在分镜工作台撤销采用')
+    throw new WorkbenchError(
+      'versionNotShot',
+      mainI18n.t('mainWorkbenchOps.images.unadoptImageOnly'),
+    )
   }
   if (isDeleted(v)) {
-    throw new WorkbenchError('versionDeleted', `版本 ${v.biz_id} 已删除，不能撤销采用`)
+    throw new WorkbenchError(
+      'versionDeleted',
+      mainI18n.t('mainWorkbenchOps.images.versionDeletedUnadopt', { versionBizId: v.biz_id }),
+    )
   }
   if (v.review_status !== 'adopted') {
     return changeOf(v)
   }
 
-  withTransaction(db, { actor: 'user', note: '撤销镜头图片采用' }, () => {
+  withTransaction(db, { actor: 'user', note: mainI18n.t('mainWorkbenchOps.images.noteUnadopt') }, () => {
     // 审核状态只经 transitionReview（仅镜头图片 adopted → candidate，UI-08）
     transitionReview(db, v.biz_id, 'unadopt', {
       op: 'workbench-unadopt-image',
-      note: '撤销采用：不删文件，历史任务引用不变',
+      note: mainI18n.t('mainWorkbenchOps.images.recordUnadopt'),
     })
     db.prepare(
       `DELETE FROM doc_media_usage WHERE media_version_biz_id = ? AND target_type IN ('asset','shot')`,
@@ -211,10 +247,16 @@ export function unadoptImage(db: DatabaseSync, req: { versionBizId: string }): A
   export function deleteImage(db: DatabaseSync, req: { versionBizId: string }): AssetVersionChange {
   const v = getVersion(db, req.versionBizId)
   if (v.media_kind !== 'image') {
-    throw new WorkbenchError('versionNotImage', `版本 ${v.biz_id} 不是图片`)
+    throw new WorkbenchError(
+      'versionNotImage',
+      mainI18n.t('mainWorkbenchOps.shared.versionNotImage', { versionBizId: v.biz_id }),
+    )
   }
   if (v.asset_type !== 'shot') {
-    throw new WorkbenchError('versionNotShot', '仅镜头图片支持在分镜工作台删除')
+    throw new WorkbenchError(
+      'versionNotShot',
+      mainI18n.t('mainWorkbenchOps.images.deleteImageOnly'),
+    )
   }
   if (isDeleted(v)) return changeOf(v)
 
@@ -228,15 +270,18 @@ export function unadoptImage(db: DatabaseSync, req: { versionBizId: string }): A
   if (jobRef > 0) {
     throw new WorkbenchError(
       'imageReferencedByJob',
-      `图片版本 ${v.biz_id} 已被 ${jobRef} 个历史任务引用，不能删除（历史任务快照必须保持可追溯）`,
+      mainI18n.t('mainWorkbenchOps.images.imageReferencedByJob', {
+        versionBizId: v.biz_id,
+        count: jobRef,
+      }),
     )
   }
 
-  withTransaction(db, { actor: 'user', note: '删除镜头图片（逻辑删除）' }, () => {
+  withTransaction(db, { actor: 'user', note: mainI18n.t('mainWorkbenchOps.images.noteDeleteImage') }, () => {
     // 审核状态只经 transitionReview（候选/已采用 → deleted）
     transitionReview(db, v.biz_id, 'delete', {
       op: 'workbench-delete-image',
-      note: '镜头图片逻辑删除；文件不物理删除',
+      note: mainI18n.t('mainWorkbenchOps.images.recordDeleteImage'),
     })
     db.prepare(
       `DELETE FROM doc_media_usage WHERE media_version_biz_id = ? AND target_type IN ('asset','shot')`,
@@ -256,18 +301,24 @@ export function unadoptImage(db: DatabaseSync, req: { versionBizId: string }): A
   export function deleteVideo(db: DatabaseSync, req: { versionBizId: string }): AssetVersionChange {
     const v = getVersion(db, req.versionBizId)
     if (v.media_kind !== 'video') {
-      throw new WorkbenchError('versionNotVideo', `版本 ${v.biz_id} 不是视频`)
+      throw new WorkbenchError(
+        'versionNotVideo',
+        mainI18n.t('mainWorkbenchOps.images.versionNotVideo', { versionBizId: v.biz_id }),
+      )
     }
     if (v.asset_type !== 'shot') {
-      throw new WorkbenchError('versionNotShot', '仅镜头视频支持在分镜工作台删除')
+      throw new WorkbenchError(
+        'versionNotShot',
+        mainI18n.t('mainWorkbenchOps.images.deleteVideoOnly'),
+      )
     }
     if (isDeleted(v)) return changeOf(v)
 
-    withTransaction(db, { actor: 'user', note: '删除镜头视频（逻辑删除）' }, () => {
+    withTransaction(db, { actor: 'user', note: mainI18n.t('mainWorkbenchOps.images.noteDeleteVideo') }, () => {
       // 审核状态只经 transitionReview（视频 * → deleted，同时清默认位）
       transitionReview(db, v.biz_id, 'delete', {
         op: 'workbench-delete-video',
-        note: '镜头视频逻辑删除；文件与任务历史保留',
+        note: mainI18n.t('mainWorkbenchOps.images.recordDeleteVideo'),
       })
       db.prepare(
         `DELETE FROM doc_media_usage WHERE media_version_biz_id = ? AND target_type IN ('asset','shot')`,
@@ -365,14 +416,17 @@ export function videoEntry(
   if (runningJob) {
     return {
       enabled: false,
-      reason: `当前镜头有进行中的视频任务 ${runningJob.jobBizId}（${JOB_STATUS_LABEL[runningJob.status]}），完成或取消后才能再次提交。`,
+      reason: mainI18n.t('mainWorkbenchOps.images.runningVideoTask', {
+        jobBizId: runningJob.jobBizId,
+        statusLabel: JOB_STATUS_LABEL[runningJob.status],
+      }),
       adoptedImages: images,
       runningJob,
     }
   }
   return {
     enabled: images.length > 0,
-    reason: images.length > 0 ? null : '请先为当前镜头准备并采用一张图片。',
+    reason: images.length > 0 ? null : mainI18n.t('mainWorkbenchOps.images.prepareImageFirst'),
     adoptedImages: images,
     runningJob: null,
   }
@@ -523,7 +577,7 @@ export function shotAssetRefs(
     if (!knownKeys.has(key)) {
       throw new WorkbenchError(
         'assetNotReferenced',
-        `资产引用 ${key} 不在镜头 ${shotBizId} 的关联资产里（只允许为本镜关联的资产选图）`,
+        mainI18n.t('mainWorkbenchOps.images.assetRefNotInShot', { key, shotBizId }),
       )
     }
   }
@@ -535,27 +589,42 @@ export function shotAssetRefs(
       if (!wanted) return assetRefRowOf(ref, null, false)
       const version = readAssetImageVersion(db, wanted)
       if (!version) {
-        throw new WorkbenchError('assetImageVersionNotFound', `资产图片版本不存在：${wanted}`)
+        throw new WorkbenchError(
+          'assetImageVersionNotFound',
+          mainI18n.t('mainWorkbenchOps.images.assetImageVersionNotFound', { versionBizId: wanted }),
+        )
       }
       if (version.asset_type !== ref.kind || version.asset_biz_id !== ref.assetBizId) {
         throw new WorkbenchError(
           'assetImageVersionMismatch',
-          `图片版本 ${wanted} 不属于 ${ref.kind}/${ref.assetBizId}（实际挂在 ${version.asset_type}/${version.asset_biz_id}）`,
+          mainI18n.t('mainWorkbenchOps.images.assetImageVersionMismatch', {
+            versionBizId: wanted,
+            kind: ref.kind,
+            assetBizId: ref.assetBizId,
+            actualType: version.asset_type,
+            actualAssetBizId: version.asset_biz_id,
+          }),
         )
       }
       if (version.media_kind !== 'image') {
-        throw new WorkbenchError('assetImageVersionNotImage', `资产图片版本 ${wanted} 不是图片`)
+        throw new WorkbenchError(
+          'assetImageVersionNotImage',
+          mainI18n.t('mainWorkbenchOps.images.assetImageVersionNotImage', { versionBizId: wanted }),
+        )
       }
       if (version.review_status !== 'adopted') {
         throw new WorkbenchError(
           'assetImageVersionNotAdopted',
-          `资产图片版本 ${wanted} 还没有采用，不能作为生成参考（先采用再选）`,
+          mainI18n.t('mainWorkbenchOps.images.assetImageVersionNotAdopted', { versionBizId: wanted }),
         )
       }
       if (version.lifecycle !== 'active') {
         throw new WorkbenchError(
           'assetImageVersionUnavailable',
-          `资产图片版本 ${wanted} 的文件已不可用（lifecycle=${version.lifecycle}）`,
+          mainI18n.t('mainWorkbenchOps.images.assetImageVersionUnavailable', {
+            versionBizId: wanted,
+            lifecycle: version.lifecycle,
+          }),
         )
       }
       return assetRefRowOf(ref, version, false)
@@ -575,7 +644,7 @@ export function videoContext(
   if (v.review_status !== 'adopted') {
     throw new WorkbenchError(
       'inputVersionNotAdopted',
-      `镜头图片版本 ${v.biz_id} 还没采用，不能作为视频输入`,
+      mainI18n.t('mainWorkbenchOps.images.inputVersionNotAdopted', { versionBizId: v.biz_id }),
     )
   }
 
@@ -614,7 +683,7 @@ export function videoContext(
         ? ` ${String(scene.name ?? scene.scene_name ?? scene.location_description)}`
         : ''
     }`
-    : '未分场'
+    : mainI18n.t('mainWorkbenchOps.images.noScene')
 
   // 资产引用 + 每项**实际使用的资产图片版本**（B-02：显式选择优先；没选用默认并记录版本 ID）
   const refs = shotAssetRefs(db, String(shot.biz_id), req.assetRefs)

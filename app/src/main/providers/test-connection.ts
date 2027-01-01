@@ -14,6 +14,7 @@ import {
   DEFAULT_TIMEOUT_MS,
 } from './config.ts'
 import { redactSecrets } from '../util/redact.ts'
+import mainI18n from '../i18n.ts'
 
 export interface TestConnectionOptions {
   /** 生产用全局 fetch；测试可注入 */
@@ -24,15 +25,15 @@ export interface TestConnectionOptions {
 
 /** 输出给界面的错误类别中文名（不含任何凭据） */
 export const CONNECTION_CATEGORY_LABELS: Record<ConnectionCategory, string> = {
-  ok: '连接正常',
-  auth: 'Key 无效或未配置',
-  network: '网络失败',
-  rejected: '服务商拒绝访问',
-  rate_limit: '频率受限',
-  unavailable: '服务暂时不可用',
-  unsupported: '接口不支持',
-  timeout: '连接超时',
-  unknown: '未知错误',
+  get ok() { return mainI18n.t('mainProviders.connectionCategory.ok') },
+  get auth() { return mainI18n.t('mainProviders.connectionCategory.auth') },
+  get network() { return mainI18n.t('mainProviders.connectionCategory.network') },
+  get rejected() { return mainI18n.t('mainProviders.connectionCategory.rejected') },
+  get rate_limit() { return mainI18n.t('mainProviders.connectionCategory.rate_limit') },
+  get unavailable() { return mainI18n.t('mainProviders.connectionCategory.unavailable') },
+  get unsupported() { return mainI18n.t('mainProviders.connectionCategory.unsupported') },
+  get timeout() { return mainI18n.t('mainProviders.connectionCategory.timeout') },
+  get unknown() { return mainI18n.t('mainProviders.connectionCategory.unknown') },
 }
 
 function joinUrl(base: string, path: string): string {
@@ -93,10 +94,22 @@ export async function testProviderConnection(
   const at = started
   const baseUrl = String(provider.baseUrl ?? '').trim()
   if (!baseUrl) {
-    return { ok: false, category: 'unknown', message: '服务商地址为空', latencyMs: 0, at }
+    return {
+      ok: false,
+      category: 'unknown',
+      message: mainI18n.t('mainProviders.testConnection.baseUrlEmpty'),
+      latencyMs: 0,
+      at,
+    }
   }
   if (provider.authType === 'bearer' && !apiKey) {
-    return { ok: false, category: 'auth', message: '未配置 API Key', latencyMs: 0, at }
+    return {
+      ok: false,
+      category: 'auth',
+      message: mainI18n.t('mainProviders.common.apiKeyNotConfigured'),
+      latencyMs: 0,
+      at,
+    }
   }
 
   const fetchImpl = options.fetchImpl ?? fetch
@@ -116,10 +129,11 @@ export async function testProviderConnection(
     }
     const text = await res.text().catch(() => '')
     const detail = redactSecrets(providerMessageOf(text))
+    const suffix = detail ? mainI18n.t('mainProviders.format.colonDetail', { detail }) : ''
     return {
       ok: false,
       category: categoryOfStatus(res.status),
-      message: `HTTP ${res.status}${detail ? `：${detail}` : ''}`,
+      message: mainI18n.t('mainProviders.common.http', { status: res.status, suffix }),
       latencyMs,
       at,
     }
@@ -127,8 +141,10 @@ export async function testProviderConnection(
     const latencyMs = Date.now() - started
     const category = categoryOfThrown(e)
     const message = category === 'timeout'
-      ? `连接超时（${limit}ms）`
-      : `连接失败：${redactSecrets((e as Error)?.message ?? String(e))}`
+      ? mainI18n.t('mainProviders.common.connectionTimeout', { ms: limit })
+      : mainI18n.t('mainProviders.common.connectionFailed', {
+        error: redactSecrets((e as Error)?.message ?? String(e)),
+      })
     return { ok: false, category, message, latencyMs, at }
   }
 }

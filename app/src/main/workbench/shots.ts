@@ -31,6 +31,7 @@ import { listShotRefs } from './shot-refs.ts'
 import { readPendingResults } from '../project/asset-pending.ts'
 import { listAssetReferenceViews } from '../project/asset-relations.ts'
 import { failedGenerationKeys } from '../project/generation-failures.ts'
+import mainI18n from '../i18n.ts'
 
 export class WorkbenchError extends Error {
   readonly code: string
@@ -218,7 +219,12 @@ function readShot(db: DatabaseSync, shotBizId: string): DocShotRow {
   const row = db
     .prepare(`SELECT * FROM doc_shot WHERE biz_id = ? AND deleted_at IS NULL`)
     .get(shotBizId) as DocShotRow | undefined
-  if (!row) throw new WorkbenchError('shotNotFound', `没有这个镜头：${shotBizId}`)
+  if (!row) {
+    throw new WorkbenchError(
+      'shotNotFound',
+      mainI18n.t('mainWorkbenchOps.shared.shotNotFound', { shotBizId }),
+    )
+  }
   return row
 }
 

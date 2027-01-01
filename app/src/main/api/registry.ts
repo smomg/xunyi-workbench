@@ -23,6 +23,7 @@ import {
 import { clearCover, setCover } from '../registry/cover.ts'
 import { relocate } from '../registry/relocate.ts'
 import { checkProjectOpen } from '../project/open-check.ts'
+import mainI18n from '../i18n.ts'
 
 /** 「最近打开」统计口径：最近 7 天（UI-02 §5.3） */
 const RECENT_MS = 7 * 24 * 60 * 60 * 1000
@@ -167,7 +168,7 @@ export const registryApi = {
         source: 'explicit',
         path: explicit,
         name: null,
-        reason: check.reason ?? '指定的项目无法打开',
+        reason: check.reason ?? mainI18n.t('mainApi.registry.explicitCannotOpen'),
       }
     }
 
@@ -194,7 +195,7 @@ export const registryApi = {
       source: 'lastOpened',
       path: candidate.path,
       name: candidate.name,
-      reason: check.reason ?? '上次打开的项目无法打开',
+      reason: check.reason ?? mainI18n.t('mainApi.registry.lastOpenedCannotOpen'),
     }
   },
 }

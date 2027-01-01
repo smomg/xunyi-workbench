@@ -9,11 +9,27 @@
  * 判不出来的保持各适配器现有分类，**不猜**。
  */
 
-/** 任务书规定的固定文案（用户可见，不改写） */
+import mainI18n from '../i18n.ts'
+
+/**
+ * 任务书规定的固定文案（用户可见，不改写）。
+ * 保留原导出常量供旧测试比对；运行时请走下面的 i18n 函数，
+ * 文案复用已迁移的 mainProviders.openaiImage.* key，避免重复定义。
+ */
 export const INSUFFICIENT_BALANCE_MESSAGE = 'API 余额不足，请充值后重试；已暂停该服务商的后续提交'
 
-/** 内容被拒绝的文案前缀 */
+/** 内容被拒绝的文案前缀（兼容旧测试；运行时请用 contentRejectedMessage） */
 export const CONTENT_REJECTED_MESSAGE = '服务商拒绝生成：内容被拒绝'
+
+/** 运行时余额不足文案（mainI18n 跟随当前语言） */
+export function insufficientBalanceMessage(): string {
+  return mainI18n.t('mainProviders.openaiImage.insufficientBalance')
+}
+
+/** 运行时内容拒绝文案（mainI18n 跟随当前语言） */
+export function contentRejectedMessage(status: number, suffix = ''): string {
+  return mainI18n.t('mainProviders.openaiImage.contentRejected', { status, suffix })
+}
 
 /** 余额不足的响应体特征（大小写不敏感） */
 const BALANCE_RE = /insufficient[_\s-]?balance|balance[_\s-]?insufficient|quota|余额|欠费/i

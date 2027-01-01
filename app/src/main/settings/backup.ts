@@ -31,6 +31,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync, backup as sqliteBackup } from 'node:sqlite'
 import { getAppMeta } from '../app-meta.ts'
+import mainI18n from '../i18n.ts'
 import { openDb } from '../db/connection.ts'
 import { readManifest } from '../project/manifest.ts'
 import { BACKUPS_ROOT } from '../project/layout.ts'
@@ -168,7 +169,7 @@ export interface RestoreDiagnosticInfo {
 
 function dataDirOf(dir?: string): string {
   const base = dir ?? getAppMeta().dataDir
-  if (!base) throw new Error('没有应用数据目录 —— 先 setAppMeta({ dataDir })')
+  if (!base) throw new Error(mainI18n.t('mainStorage.dataDirMissing'))
   return base
 }
 
@@ -200,7 +201,9 @@ export function estimateProjectBackup(root: string, at = new Date()): {
   suggestedName: string
 } {
   const abs = resolve(String(root ?? '').trim())
-  if (!abs || !existsSync(abs)) throw new Error(`项目目录不存在：${abs}`)
+  if (!abs || !existsSync(abs)) {
+    throw new Error(mainI18n.t('mainBackup.errors.projectDirMissing', { path: abs }))
+  }
   const meta = readProjectMeta(abs)
   const files = listProjectFiles(abs, join(abs, BACKUPS_ROOT))
   let bytes = 0
@@ -211,11 +214,11 @@ export function estimateProjectBackup(root: string, at = new Date()): {
     projectName: meta.projectName,
     bytes,
     fileCount: files.length,
-    suggestedName: `${safeName(meta.projectName)}_备份_${stampOf(at)}`,
+    suggestedName: `${safeName(meta.projectName)}_${mainI18n.t('mainBackup.names.backupTag')}_${stampOf(at)}`,
   }
 }
 
-function safeName(name: string, fallback = '项目'): string {
+function safeName(name: string, fallback = mainI18n.t('mainBackup.names.defaultProject')): string {
   const cleaned = String(name ?? '')
     .replace(/[\\/:*?"<>|]/g, '_')
     .replace(/[\r\n\t]/g, ' ')
@@ -241,7 +244,7 @@ function safeJoin(base: string, rel: string): string {
   const target = resolve(base, rel)
   const normalizedBase = resolve(base)
   if (target !== normalizedBase && !target.startsWith(normalizedBase + sep)) {
-    throw new Error(`备份包内路径越界：${rel}`)
+    throw new Error(mainI18n.t('mainBackup.errors.pathTraversal', { path: rel }))
   }
   return target
 }
@@ -467,7 +470,9 @@ async function snapshotDatabase(srcDb: string, destDb: string): Promise<BackupDa
   }
   const integrity = integrityOf(destDb)
   if (integrity !== 'ok') {
-    throw new Error(`数据库快照完整性校验失败：${integrity || '无法读取'}`)
+    throw new Error(mainI18n.t('mainBackup.errors.snapshotIntegrity', {
+      integrity: integrity || mainI18n.t('mainBackup.unreadable'),
+    }))
   }
   return {
     file: destDb.split(sep).join('/'),
@@ -484,7 +489,7 @@ function readProjectMeta(root: string): { projectId: string; projectName: string
   } catch {
     projectId = ''
   }
-  if (!projectId) throw new Error('项目缺少 manifest.json 或 entityId，无法确定项目 ID')
+  if (!projectId) throw new Error(mainI18n.t('mainBackup.errors.projectMissingManifest'))
   let projectName = basename(root)
   try {
     const db = new DatabaseSync(join(root, 'project.db'), { readOnly: true })
@@ -502,21 +507,30 @@ function readProjectMeta(root: string): { projectId: string; projectName: string
 
 function backupInfoText(manifest: BackupManifest): string {
   return [
-    '寻意 · 短剧工作台 · 项目备份',
-    `项目：${manifest.projectName ?? ''}`,
-    `项目 ID：${manifest.projectId ?? ''}`,
-    `备份时间：${manifest.createdAt}`,
-    `软件版本：${manifest.appVersion}`,
-    `格式版本：${manifest.formatVersion}`,
-    `文件数量：${manifest.fileCount}`,
-    `数据库：${manifest.database.file}（${manifest.database.integrity}）`,
-    `一致性：${manifest.consistency
-      ? (manifest.consistency.status === 'consistent'
-        ? '一致（引用清单全部按 sha256 校验通过，复制期间无写入）'
-        : `部分一致（引用 ${manifest.consistency.referencedFiles} 个，缺失 ${manifest.consistency.missingFiles.length} 个，复制期间变化 ${manifest.consistency.changedFiles.length} 个 —— 详见 manifest.json）`)
-      : '未记录（旧格式备份）'}`,
+    mainI18n.t('mainBackup.info.projectTitle'),
+    mainI18n.t('mainBackup.info.projectName', { name: manifest.projectName ?? '' }),
+    mainI18n.t('mainBackup.info.projectId', { id: manifest.projectId ?? '' }),
+    mainI18n.t('mainBackup.info.backupTime', { time: manifest.createdAt }),
+    mainI18n.t('mainBackup.info.appVersion', { version: manifest.appVersion }),
+    mainI18n.t('mainBackup.info.formatVersion', { version: manifest.formatVersion }),
+    mainI18n.t('mainBackup.info.fileCount', { count: manifest.fileCount }),
+    mainI18n.t('mainBackup.info.database', {
+      file: manifest.database.file,
+      integrity: manifest.database.integrity,
+    }),
+    mainI18n.t('mainBackup.info.consistency', {
+      status: manifest.consistency
+        ? (manifest.consistency.status === 'consistent'
+          ? mainI18n.t('mainBackup.info.consistencyConsistent')
+          : mainI18n.t('mainBackup.info.consistencyPartial', {
+            referenced: manifest.consistency.referencedFiles,
+            missing: manifest.consistency.missingFiles.length,
+            changed: manifest.consistency.changedFiles.length,
+          }))
+        : mainI18n.t('mainBackup.info.consistencyUnknown'),
+    }),
     '',
-    '本备份不含 API Key、Windows 安全凭据或可重建缓存。',
+    mainI18n.t('mainBackup.info.projectNotice'),
     '',
   ].join('\n')
 }
@@ -535,10 +549,15 @@ function backupRootOf(backupPath: string): string {
 
 function readBackupManifest(backupRoot: string): BackupManifest {
   const file = join(backupRoot, MANIFEST_NAME)
-  if (!existsSync(file)) throw new Error(`备份包缺少 ${MANIFEST_NAME}：${backupRoot}`)
+  if (!existsSync(file)) {
+    throw new Error(mainI18n.t('mainBackup.errors.manifestMissing', {
+      manifest: MANIFEST_NAME,
+      path: backupRoot,
+    }))
+  }
   const parsed = JSON.parse(readFileSync(file, 'utf8')) as BackupManifest
   if (!parsed || typeof parsed !== 'object' || !parsed.database) {
-    throw new Error(`备份清单格式不对：${file}`)
+    throw new Error(mainI18n.t('mainBackup.errors.manifestMalformed', { path: file }))
   }
   return parsed
 }
@@ -575,29 +594,36 @@ export function checkBackup(backupPath: string): BackupCheckResult {
   }
   const m = manifest
   const formatVersion = Number(m.formatVersion ?? 0)
-  if (!Number.isInteger(formatVersion) || formatVersion <= 0) errors.push('备份格式版本缺失')
-  else if (formatVersion > BACKUP_FORMAT_VERSION) errors.push(`备份格式版本过新：${formatVersion}`)
+  if (!Number.isInteger(formatVersion) || formatVersion <= 0) {
+    errors.push(mainI18n.t('mainBackup.check.formatMissing'))
+  } else if (formatVersion > BACKUP_FORMAT_VERSION) {
+    errors.push(mainI18n.t('mainBackup.check.formatTooNew', { version: formatVersion }))
+  }
 
   let databaseOk = false
   try {
     const dbFile = safeJoin(backupRoot, m.database.file)
     if (!existsSync(dbFile)) {
-      errors.push('备份数据库文件不存在')
+      errors.push(mainI18n.t('mainBackup.check.databaseMissing'))
     } else {
       const size = statSync(dbFile).size
       if (m.database.size !== undefined && Number(m.database.size) !== size) {
-        errors.push('备份数据库大小与清单不一致')
+        errors.push(mainI18n.t('mainBackup.check.databaseSizeMismatch'))
       }
       const hash = sha256File(dbFile)
       if (m.database.sha256 && hash !== m.database.sha256) {
-        errors.push('备份数据库校验值不一致')
+        errors.push(mainI18n.t('mainBackup.check.databaseHashMismatch'))
       }
       const integrity = integrityOf(dbFile)
       databaseOk = integrity === 'ok'
-      if (!databaseOk) errors.push(`备份数据库完整性校验失败：${integrity || '无法读取'}`)
+      if (!databaseOk) {
+        errors.push(mainI18n.t('mainBackup.check.databaseIntegrity', {
+          integrity: integrity || mainI18n.t('mainBackup.unreadable'),
+        }))
+      }
     }
   } catch (e) {
-    errors.push(`备份数据库读取失败：${(e as Error).message}`)
+    errors.push(mainI18n.t('mainBackup.check.databaseReadFailed', { error: (e as Error).message }))
   }
 
   const files = Array.isArray(m.files) ? m.files : []
@@ -605,18 +631,21 @@ export function checkBackup(backupPath: string): BackupCheckResult {
     try {
       const file = safeJoin(backupRoot, entry.path)
       if (!existsSync(file)) {
-        errors.push(`备份文件缺失：${entry.path}`)
+        errors.push(mainI18n.t('mainBackup.check.fileMissing', { path: entry.path }))
         continue
       }
       if (statSync(file).size !== entry.size) {
-        errors.push(`备份文件大小不一致：${entry.path}`)
+        errors.push(mainI18n.t('mainBackup.check.fileSizeMismatch', { path: entry.path }))
         continue
       }
       if (sha256File(file) !== entry.sha256) {
-        errors.push(`备份文件校验值不一致：${entry.path}`)
+        errors.push(mainI18n.t('mainBackup.check.fileHashMismatch', { path: entry.path }))
       }
     } catch (e) {
-      errors.push(`备份文件校验失败：${entry.path}（${(e as Error).message}）`)
+      errors.push(mainI18n.t('mainBackup.check.fileCheckFailed', {
+        path: entry.path,
+        error: (e as Error).message,
+      }))
     }
   }
 
@@ -629,7 +658,7 @@ export function checkBackup(backupPath: string): BackupCheckResult {
   let consistency: 'consistent' | 'partial' | 'unknown' = 'unknown'
   const recorded = m.consistency
   if (!recorded) {
-    warnings.push('备份清单没有一致性记录（旧格式备份）：无法证明数据库引用清单齐全')
+    warnings.push(mainI18n.t('mainBackup.check.consistencyMissing'))
   } else {
     consistency = recorded.status === 'partial' ? 'partial' : 'consistent'
     referencedFiles = Number(recorded.referencedFiles ?? 0)
@@ -648,23 +677,33 @@ export function checkBackup(backupPath: string): BackupCheckResult {
     }
     const checkedFiles = Number(recorded.checkedFiles ?? NaN)
     if (!Number.isFinite(checkedFiles)) {
-      errors.push('备份清单缺少「包内核对文件数」')
+      errors.push(mainI18n.t('mainBackup.check.checkedCountMissing'))
     } else if (checkedFiles !== files.length) {
-      errors.push(`备份清单记录的文件数（${checkedFiles}）与实际清单（${files.length}）不一致`)
+      errors.push(mainI18n.t('mainBackup.check.checkedCountMismatch', {
+        checked: checkedFiles,
+        actual: files.length,
+      }))
     }
     if (verifiedFiles > referencedFiles) {
-      errors.push('备份清单的引用文件核对数超过引用清单条数')
+      errors.push(mainI18n.t('mainBackup.check.verifiedOverReferenced'))
     }
     if (consistency === 'partial') {
-      warnings.push(
-        `备份部分一致：数据库引用 ${referencedFiles} 个文件，缺失 ${missingFiles.length} 个，`
-        + `复制期间变化 ${changedFiles.length} 个；恢复后可能缺少素材或与数据库登记不一致`,
-      )
+      warnings.push(mainI18n.t('mainBackup.check.partialSummary', {
+        referenced: referencedFiles,
+        missing: missingFiles.length,
+        changed: changedFiles.length,
+      }))
       if (missingFiles.length > 0) {
-        warnings.push(`缺失文件：${missingFiles.slice(0, 5).join('、')}${missingFiles.length > 5 ? ' 等' : ''}`)
+        warnings.push(mainI18n.t('mainBackup.check.missingFiles', {
+          files: missingFiles.slice(0, 5).join(mainI18n.t('mainBackup.separators.files')),
+          more: missingFiles.length > 5 ? mainI18n.t('mainBackup.moreSuffix') : '',
+        }))
       }
       if (changedFiles.length > 0) {
-        warnings.push(`复制期间变化的文件：${changedFiles.slice(0, 5).join('、')}${changedFiles.length > 5 ? ' 等' : ''}`)
+        warnings.push(mainI18n.t('mainBackup.check.changedFiles', {
+          files: changedFiles.slice(0, 5).join(mainI18n.t('mainBackup.separators.files')),
+          more: changedFiles.length > 5 ? mainI18n.t('mainBackup.moreSuffix') : '',
+        }))
       }
     }
   }
@@ -701,7 +740,9 @@ function writeManifest(dir: string, manifest: BackupManifest): void {
  */
 function backupTargetDir(targetDir: string | undefined, fallbackDir: string): string {
   const target = targetDir?.trim() || fallbackDir
-  if (!isAbsolute(target)) throw new Error(`备份目标目录必须是绝对路径：${target}`)
+  if (!isAbsolute(target)) {
+    throw new Error(mainI18n.t('mainBackup.errors.targetNotAbsolute', { path: target }))
+  }
   mkdirSync(target, { recursive: true })
   return target
 }
@@ -748,18 +789,25 @@ export async function createProjectBackup(input: {
     phase: 'prepare',
     done: 0,
     total: null,
-    message: '正在检查项目并准备备份',
+    message: mainI18n.t('mainBackup.progress.project.prepare'),
   })
   const root = resolve(String(input.root ?? '').trim())
-  if (!root || !existsSync(root)) throw new Error(`项目目录不存在：${root}`)
-  if (!existsSync(join(root, 'project.db'))) throw new Error(`项目缺少 project.db：${root}`)
+  if (!root || !existsSync(root)) {
+    throw new Error(mainI18n.t('mainBackup.errors.projectDirMissing', { path: root }))
+  }
+  if (!existsSync(join(root, 'project.db'))) {
+    throw new Error(mainI18n.t('mainBackup.errors.projectMissingDb', { path: root }))
+  }
   const meta = readProjectMeta(root)
   // 没给 targetDir → 回退项目内 `<root>/backups`（不再落到全局 dataDir/backups）
   const target = backupTargetDir(input.targetDir, join(root, BACKUPS_ROOT))
-  if (resolve(target) === root) throw new Error('备份目标目录不能是项目根目录本身')
+  if (resolve(target) === root) throw new Error(mainI18n.t('mainBackup.errors.targetIsProjectRoot'))
   // 目标在项目内时，清单必须绕开它（否则新备份会把旧备份再复制一遍）
   const excludeDir = isStrictlyInside(root, target) ? target : null
-  const finalDir = uniqueDir(join(target, `${safeName(meta.projectName)}_备份_${stampOf()}`))
+  const finalDir = uniqueDir(join(
+    target,
+    `${safeName(meta.projectName)}_${mainI18n.t('mainBackup.names.backupTag')}_${stampOf()}`,
+  ))
   const staging = `${finalDir}.partial-${Date.now()}`
   mkdirSync(staging, { recursive: true })
   try {
@@ -768,7 +816,7 @@ export async function createProjectBackup(input: {
       phase: 'snapshot',
       done: 0,
       total: null,
-      message: '正在生成数据库快照',
+      message: mainI18n.t('mainBackup.progress.project.snapshot'),
     })
     const database = await snapshotDatabase(join(root, 'project.db'), join(staging, 'database', 'project.db'))
     database.file = 'database/project.db'
@@ -783,7 +831,7 @@ export async function createProjectBackup(input: {
       phase: 'copy',
       done: 0,
       total: listing.length,
-      message: `准备复制 ${listing.length} 个文件`,
+      message: mainI18n.t('mainBackup.progress.project.copyPrepare', { count: listing.length }),
     })
     // 快照后的路径字段要相对备份根
     const files: BackupFileEntry[] = []
@@ -812,10 +860,11 @@ export async function createProjectBackup(input: {
       const ref = refByPath.get(originalPath)
       if (ref) {
         if (ref.sha256 && sha !== ref.sha256) {
-          throw new Error(
-            `素材内容与数据库登记的 content_hash 不一致，备份作废：${originalPath}`
-            + `（数据库 ${ref.sha256.slice(0, 12)}… / 磁盘 ${sha.slice(0, 12)}…）`,
-          )
+          throw new Error(mainI18n.t('mainBackup.errors.contentHashMismatch', {
+            path: originalPath,
+            databaseHash: ref.sha256.slice(0, 12),
+            diskHash: sha.slice(0, 12),
+          }))
         }
         verifiedFiles += 1
       }
@@ -825,7 +874,7 @@ export async function createProjectBackup(input: {
         phase: 'copy',
         done: files.length,
         total: listing.length,
-        message: `正在复制：${originalPath}`,
+        message: mainI18n.t('mainBackup.progress.project.copying', { path: originalPath }),
       })
     }
     emitSettingsProgress({
@@ -833,7 +882,7 @@ export async function createProjectBackup(input: {
       phase: 'finalize',
       done: files.length,
       total: listing.length,
-      message: '正在写入备份清单并校验',
+      message: mainI18n.t('mainBackup.progress.project.finalize'),
     })
     const missingFiles: BackupMissingFile[] = []
     for (const ref of referenced) {
@@ -876,10 +925,10 @@ export async function createProjectBackup(input: {
       done: files.length,
       total: listing.length,
       message: verifyStatus === 'valid'
-        ? `项目备份完成：${finalDir}`
+        ? mainI18n.t('mainBackup.progress.project.done', { path: finalDir })
         : verifyStatus === 'partial'
-          ? `项目备份已生成（部分一致，详见校验结果）：${finalDir}`
-          : `项目备份已生成但校验未通过（详见校验结果）：${finalDir}`,
+          ? mainI18n.t('mainBackup.progress.project.donePartial', { path: finalDir })
+          : mainI18n.t('mainBackup.progress.project.doneInvalid', { path: finalDir }),
     })
     return { record: { ...record, verifyStatus }, check }
   } catch (e) {
@@ -897,12 +946,15 @@ export async function createGlobalBackup(input: {
     phase: 'prepare',
     done: 0,
     total: null,
-    message: '正在准备全局数据备份',
+    message: mainI18n.t('mainBackup.progress.global.prepare'),
   })
   const base = dataDirOf(dataDir)
   // 全局备份仍落在应用数据目录的 backups/（与项目备份的 `<root>/backups` 分开）
   const target = backupTargetDir(input.targetDir, join(base, 'backups'))
-  const finalDir = uniqueDir(join(target, `全局数据_备份_${stampOf()}`))
+  const finalDir = uniqueDir(join(
+    target,
+    `${mainI18n.t('mainBackup.names.globalBackupPrefix')}_${stampOf()}`,
+  ))
   const staging = `${finalDir}.partial-${Date.now()}`
   mkdirSync(staging, { recursive: true })
   try {
@@ -911,7 +963,7 @@ export async function createGlobalBackup(input: {
       phase: 'snapshot',
       done: 0,
       total: null,
-      message: '正在生成全局数据库快照',
+      message: mainI18n.t('mainBackup.progress.global.snapshot'),
     })
     const database = await snapshotDatabase(registryDbPath(), join(staging, 'database', 'app.db'))
     database.file = 'database/app.db'
@@ -926,7 +978,7 @@ export async function createGlobalBackup(input: {
       phase: 'copy',
       done: 0,
       total: plannedFiles,
-      message: `准备复制 ${plannedFiles} 个配置文件`,
+      message: mainI18n.t('mainBackup.progress.global.copyPrepare', { count: plannedFiles }),
     })
     const inventoryBefore = new Map<string, BackupFileStamp>()
     for (const item of candidates) {
@@ -952,7 +1004,7 @@ export async function createGlobalBackup(input: {
         phase: 'copy',
         done: files.length,
         total: plannedFiles,
-        message: `正在复制：${item.original}`,
+        message: mainI18n.t('mainBackup.progress.global.copying', { path: item.original }),
       })
     }
     // U14-18：全局数据虽小，复制期间被改写同样要标出来，不当「一致」
@@ -991,15 +1043,15 @@ export async function createGlobalBackup(input: {
       phase: 'finalize',
       done: files.length,
       total: plannedFiles,
-      message: '正在写入全局备份清单并校验',
+      message: mainI18n.t('mainBackup.progress.global.finalize'),
     })
     writeManifest(staging, manifest)
     writeFileSync(join(staging, 'backup-info.txt'), [
-      '寻意 · 短剧工作台 · 全局数据备份',
-      `备份时间：${manifest.createdAt}`,
-      `软件版本：${manifest.appVersion}`,
+      mainI18n.t('mainBackup.info.globalTitle'),
+      mainI18n.t('mainBackup.info.backupTime', { time: manifest.createdAt }),
+      mainI18n.t('mainBackup.info.appVersion', { version: manifest.appVersion }),
       '',
-      '本备份不含 API Key、Windows 安全凭据、项目数据库、项目媒体或缓存。',
+      mainI18n.t('mainBackup.info.globalNotice'),
       '',
     ].join('\n'), 'utf8')
     renameSync(staging, finalDir)
@@ -1015,10 +1067,10 @@ export async function createGlobalBackup(input: {
       done: files.length,
       total: plannedFiles,
       message: verifyStatus === 'valid'
-        ? `全局数据备份完成：${finalDir}`
+        ? mainI18n.t('mainBackup.progress.global.done', { path: finalDir })
         : verifyStatus === 'partial'
-          ? `全局数据备份已生成（部分一致，详见校验结果）：${finalDir}`
-          : `全局数据备份已生成但校验未通过（详见校验结果）：${finalDir}`,
+          ? mainI18n.t('mainBackup.progress.global.donePartial', { path: finalDir })
+          : mainI18n.t('mainBackup.progress.global.doneInvalid', { path: finalDir }),
     })
     return { record: { ...record, verifyStatus }, check }
   } catch (e) {
@@ -1028,7 +1080,10 @@ export async function createGlobalBackup(input: {
 }
 
 function invalidBackupError(check: BackupCheckResult): Error {
-  const err = new Error(`备份校验失败，未改动目标：${check.errors.join('；') || '未知原因'}`)
+  const err = new Error(mainI18n.t('mainBackup.errors.backupInvalid', {
+    errors: check.errors.join(mainI18n.t('mainBackup.separators.messages'))
+      || mainI18n.t('mainBackup.unknownReason'),
+  }))
   ;(err as Error & { code?: string }).code = 'backupInvalid'
   return err
 }
@@ -1042,12 +1097,14 @@ export async function restoreProjectBackup(input: {
   if (!check.ok) throw invalidBackupError(check)
   const backupRoot = check.path
   const manifest = readBackupManifest(backupRoot)
-  if (manifest.kind !== 'project') throw new Error('这不是项目备份包')
+  if (manifest.kind !== 'project') throw new Error(mainI18n.t('mainBackup.errors.notProjectBackup'))
   const target = resolve(String(input.targetDir ?? '').trim())
-  if (!target) throw new Error('恢复目标目录不能为空')
-  if (!isAbsolute(target)) throw new Error(`恢复目标目录必须是绝对路径：${target}`)
+  if (!target) throw new Error(mainI18n.t('mainBackup.errors.restoreTargetEmpty'))
+  if (!isAbsolute(target)) {
+    throw new Error(mainI18n.t('mainBackup.errors.restoreTargetNotAbsolute', { path: target }))
+  }
   if (existsSync(target)) {
-    const err = new Error(`目标目录已存在，V1.0 不提供覆盖恢复：${target}`)
+    const err = new Error(mainI18n.t('mainBackup.errors.restoreTargetExists', { path: target }))
     ;(err as Error & { code?: string }).code = 'targetExists'
     throw err
   }
@@ -1056,7 +1113,7 @@ export async function restoreProjectBackup(input: {
   try {
     copyFileSync(safeJoin(backupRoot, manifest.database.file), join(staging, 'project.db'))
     if (integrityOf(join(staging, 'project.db')) !== 'ok') {
-      throw new Error('恢复后的数据库完整性校验失败')
+      throw new Error(mainI18n.t('mainBackup.errors.restoredDbIntegrity'))
     }
     for (const [index, entry] of manifest.files.entries()) {
       const dest = safeJoin(staging, entry.originalPath)
@@ -1070,23 +1127,27 @@ export async function restoreProjectBackup(input: {
     }
     mkdirSync(dirname(target), { recursive: true })
     if (existsSync(target)) {
-      const err = new Error(`目标目录已存在，未覆盖：${target}`)
+      const err = new Error(mainI18n.t('mainBackup.errors.restoreTargetExistsNoOverwrite', { path: target }))
       ;(err as Error & { code?: string }).code = 'targetExists'
       throw err
     }
     renameSync(staging, target)
-    let message = '恢复完成'
+    let message = mainI18n.t('mainBackup.restore.done')
     // U14-18：部分一致的备份允许恢复，但必须把缺失 / 变化带进结果，不许静默
     if (check.consistency === 'partial') {
-      message += `（注意：备份部分一致 —— 缺失 ${check.missingFiles.length} 个引用文件、`
-        + `复制期间变化 ${check.changedFiles.length} 个文件，恢复后请核对素材）`
+      message += mainI18n.t('mainBackup.restore.partialNotice', {
+        missing: check.missingFiles.length,
+        changed: check.changedFiles.length,
+      })
     } else if (check.warnings.length > 0) {
-      message += `（注意：${check.warnings.join('；')}）`
+      message += mainI18n.t('mainBackup.restore.warningsNotice', {
+        warnings: check.warnings.join(mainI18n.t('mainBackup.separators.messages')),
+      })
     }
     try {
       rememberProject({ path: target, name: manifest.projectName ?? basename(target) })
     } catch (e) {
-      message += `（已恢复，但登记全局项目索引失败：${(e as Error).message}）`
+      message += mainI18n.t('mainBackup.restore.registryFailedNotice', { error: (e as Error).message })
     }
     return {
       ok: true,
@@ -1102,8 +1163,8 @@ export async function restoreProjectBackup(input: {
     const cause = (e as Error)?.message ?? String(e)
     const err = new Error(
       diagnostic
-        ? `${cause}（源备份未改动；恢复诊断目录已保留：${diagnostic}）`
-        : `${cause}（源备份未改动）`,
+        ? mainI18n.t('mainBackup.restore.failedWithDiagnostic', { cause, diagnostic })
+        : mainI18n.t('mainBackup.restore.failedSourceUntouched', { cause }),
     )
     ;(err as Error & { code?: string }).code = 'restoreFailed'
     ;(err as Error & { diagnosticPath?: string | null }).diagnosticPath = diagnostic
@@ -1185,24 +1246,31 @@ export function listRestoreDiagnostics(targetDir: string): RestoreDiagnosticInfo
  */
 export function cleanupRestoreDiagnostics(input: { path: string }): { path: string; removed: boolean } {
   const raw = String(input?.path ?? '').trim()
-  if (!raw) throw new Error('诊断目录路径不能为空')
-  if (!isAbsolute(raw)) throw new Error(`诊断目录必须是绝对路径：${raw}`)
+  if (!raw) throw new Error(mainI18n.t('mainBackup.errors.diagnosticsPathEmpty'))
+  if (!isAbsolute(raw)) {
+    throw new Error(mainI18n.t('mainBackup.errors.diagnosticsNotAbsolute', { path: raw }))
+  }
   const target = resolve(raw)
-  if (dirname(target) === target) throw new Error(`拒绝清理磁盘根目录：${target}`)
+  if (dirname(target) === target) {
+    throw new Error(mainI18n.t('mainBackup.errors.diagnosticsDiskRoot', { path: target }))
+  }
   const name = basename(target)
   if (!FAILED_RESTORE_RE.test(name) && !/\.restoring-\d{10,}(?:-[0-9a-f]{8})?$/.test(name)) {
-    const err = new Error(`拒绝清理：这不是恢复诊断目录（只清理 <目标>.failed-<时间戳>）：${target}`)
+    const err = new Error(mainI18n.t('mainBackup.errors.diagnosticsNotDiagnostic', { path: target }))
     ;(err as Error & { code?: string }).code = 'notDiagnosticDir'
     throw err
   }
   if (!existsSync(target)) return { path: target, removed: false }
   if (!statSync(target).isDirectory()) {
-    const err = new Error(`拒绝清理：诊断路径不是目录：${target}`)
+    const err = new Error(mainI18n.t('mainBackup.errors.diagnosticsNotDirectory', { path: target }))
     ;(err as Error & { code?: string }).code = 'notDiagnosticDir'
     throw err
   }
   if (existsSync(join(target, MANIFEST_NAME))) {
-    const err = new Error(`拒绝清理：该目录含 ${MANIFEST_NAME}，是有效备份包，不是恢复诊断目录：${target}`)
+    const err = new Error(mainI18n.t('mainBackup.errors.diagnosticsProtectedBackup', {
+      manifest: MANIFEST_NAME,
+      path: target,
+    }))
     ;(err as Error & { code?: string }).code = 'protectedBackup'
     throw err
   }
@@ -1218,7 +1286,7 @@ export async function restoreGlobalBackup(input: {
   if (!check.ok) throw invalidBackupError(check)
   const backupRoot = check.path
   const manifest = readBackupManifest(backupRoot)
-  if (manifest.kind !== 'global') throw new Error('这不是全局数据备份包')
+  if (manifest.kind !== 'global') throw new Error(mainI18n.t('mainBackup.errors.notGlobalBackup'))
   const base = dataDirOf()
   const before = `.before-restore-${stampOf()}`
   const dbTarget = registryDbPath()
@@ -1261,10 +1329,10 @@ export async function restoreGlobalBackup(input: {
       if (existsSync(dbSnapshot)) copyFileSync(dbSnapshot, dbTarget)
     } catch { /* ignore */ }
     // U14-04：全局恢复失败也要说清保留了哪些东西 —— 恢复前快照与已写文件的回滚副本都在
-    const err = new Error(
-      `全局数据恢复失败：${(e as Error).message}`
-      + `（已尝试用恢复前快照回滚；快照保留：${dbSnapshot}）`,
-    )
+    const err = new Error(mainI18n.t('mainBackup.errors.globalRestoreFailed', {
+      error: (e as Error).message,
+      snapshot: dbSnapshot,
+    }))
     ;(err as Error & { code?: string }).code = 'restoreFailed'
     throw err
   }
@@ -1273,7 +1341,7 @@ export async function restoreGlobalBackup(input: {
     targetPath: base,
     projectId: null,
     restoredFiles: manifest.files.length + 1,
-    message: `全局数据已恢复；恢复前快照：${dbSnapshot}`,
+    message: mainI18n.t('mainBackup.restore.globalDone', { snapshot: dbSnapshot }),
   }
 }
 

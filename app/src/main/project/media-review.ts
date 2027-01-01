@@ -18,6 +18,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { MediaVersionReviewStatus } from '@shared/ipc-contract'
 import { withTransaction } from '../db/change-log.ts'
 import { isMediaVersionDeleted } from './media-default.ts'
+import mainI18n from '../i18n.ts'
 
 export type MediaReviewAction = 'adopt' | 'reject' | 'delete' | 'unadopt'
 
@@ -84,11 +85,15 @@ const ACTION_OP: Record<MediaReviewAction, string> = {
   unadopt: 'workbench-unadopt-image',
 }
 
-const ACTION_NOTE: Record<MediaReviewAction, string> = {
-  adopt: '采用媒体版本',
-  reject: '标记为未采用',
-  delete: '逻辑删除媒体版本',
-  unadopt: '撤销采用（回到候选）',
+const ACTION_NOTE_KEY: Record<MediaReviewAction, string> = {
+  adopt: 'mainProjectMedia.review.noteAdopt',
+  reject: 'mainProjectMedia.review.noteReject',
+  delete: 'mainProjectMedia.review.noteDelete',
+  unadopt: 'mainProjectMedia.review.noteUnadopt',
+}
+
+function actionNoteOf(action: MediaReviewAction): string {
+  return mainI18n.t(ACTION_NOTE_KEY[action] as never) as string
 }
 
 function normalizeReviewStatus(raw: string): MediaVersionReviewStatus {
@@ -111,7 +116,12 @@ function readVersion(db: DatabaseSync, versionBizId: string): VersionRow {
        FROM doc_media_version WHERE biz_id = ?`,
     )
     .get(versionBizId) as VersionRow | undefined
-  if (!row) throw new MediaReviewError('versionNotFound', `没有这个媒体版本：${versionBizId}`)
+  if (!row) {
+    throw new MediaReviewError(
+      'versionNotFound',
+      mainI18n.t('mainProjectMedia.review.versionNotFound', { id: versionBizId }),
+    )
+  }
   return row
 }
 
@@ -143,7 +153,12 @@ export function transitionReview(
   opts: { op?: string; note?: string } = {},
 ): MediaReviewTransitionResult {
   const versionBizId = String(version ?? '').trim()
-  if (!versionBizId) throw new MediaReviewError('badVersion', 'versionBizId 不能为空')
+  if (!versionBizId) {
+    throw new MediaReviewError(
+      'badVersion',
+      mainI18n.t('mainProjectMedia.review.versionIdRequired'),
+    )
+  }
 
   const row = readVersion(db, versionBizId)
   const mediaKind = kindOf(row.media_kind)
@@ -160,19 +175,27 @@ export function transitionReview(
   if (!rule) {
     throw new MediaReviewError(
       'badAction',
-      `${mediaKind === 'video' ? '视频' : '图片'}结果不支持「${action}」操作`,
+      mainI18n.t('mainProjectMedia.review.badAction', {
+        kind: mediaKind === 'video'
+          ? mainI18n.t('mainProjectMedia.review.kindVideo')
+          : mainI18n.t('mainProjectMedia.review.kindImage'),
+        action,
+      }),
     )
   }
 
   if (action === 'unadopt' && (mediaKind !== 'image' || assetType !== 'shot')) {
-    throw new MediaReviewError('notShotImage', '只有镜头图片支持撤销采用（adopted → candidate）')
+    throw new MediaReviewError(
+      'notShotImage',
+      mainI18n.t('mainProjectMedia.review.notShotImage'),
+    )
   }
 
   // 幂等：已经是要到的状态。只补一次「非 adopted 不应占默认位」的清理。
   if (current === rule.to) {
     const wasDefault = Number(row.is_default) === 1
     if (rule.to !== 'adopted' && wasDefault) {
-      withTransaction(db, { actor: 'user', note: opts.note ?? ACTION_NOTE[action] }, (tx) => {
+      withTransaction(db, { actor: 'user', note: opts.note ?? actionNoteOf(action) }, (tx) => {
         db.prepare(`UPDATE doc_media_version SET is_default = 0 WHERE biz_id = ?`).run(versionBizId)
         tx.record({
           op: opts.op ?? ACTION_OP[action],
@@ -206,12 +229,25 @@ export function transitionReview(
   }
 
   if (current === 'deleted') {
-    throw new MediaReviewError('versionDeleted', `版本 ${versionBizId} 已删除，不能再改成 ${rule.to}`)
+    throw new MediaReviewError(
+      'versionDeleted',
+      mainI18n.t('mainProjectMedia.review.versionDeleted', {
+        id: versionBizId,
+        target: rule.to,
+      }),
+    )
   }
   if (!rule.from.includes(current)) {
     throw new MediaReviewError(
       'badReviewStatus',
-      `${mediaKind === 'video' ? '视频' : '图片'}结果不能从「${current}」执行「${action}」（目标 ${rule.to}）`,
+      mainI18n.t('mainProjectMedia.review.badReviewStatus', {
+        kind: mediaKind === 'video'
+          ? mainI18n.t('mainProjectMedia.review.kindVideo')
+          : mainI18n.t('mainProjectMedia.review.kindImage'),
+        current,
+        action,
+        target: rule.to,
+      }),
     )
   }
 
@@ -219,7 +255,7 @@ export function transitionReview(
   const target = rule.to
   const clearDefault = target !== 'adopted'
   const op = opts.op ?? ACTION_OP[action]
-  const note = opts.note ?? ACTION_NOTE[action]
+  const note = opts.note ?? actionNoteOf(action)
   const now = Date.now()
 
   withTransaction(db, { actor: 'user', note }, (tx) => {

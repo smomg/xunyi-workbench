@@ -20,6 +20,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { DocCategory } from '@shared/ipc-contract'
 import type { CategoryMeta } from './meta.ts'
+import mainI18n from '../i18n.ts'
 
 function pad3(n: number): string {
   return String(n).padStart(3, '0')
@@ -114,7 +115,7 @@ export function allocateId(
 
     case 'scene_occurrence': {
       const ep = (input.episodeBizId ?? '').trim()
-      if (!ep) throw new Error('场次必须有所属分集')
+      if (!ep) throw new Error(mainI18n.t('mainDocEdit.ids.sceneOccurrenceNeedsEpisode'))
       const ids = new Set([
         ...used,
         ...mapByEpisode(db, 'doc_scene_occurrence', ep),
@@ -128,7 +129,7 @@ export function allocateId(
 
     case 'shot': {
       const ep = (input.episodeBizId ?? '').trim()
-      if (!ep) throw new Error('镜头必须有所属分集')
+      if (!ep) throw new Error(mainI18n.t('mainDocEdit.ids.shotNeedsEpisode'))
       const rows = db
         .prepare(`SELECT shot_number FROM doc_shot WHERE episode_biz_id = ?`)
         .all(ep) as { shot_number?: number }[]
@@ -150,7 +151,7 @@ export function allocateId(
         issue: 'ISSUE_',
       }
       const p = prefix[meta.category]
-      if (!p) throw new Error(`这一分类没有 ID 规则：${meta.category}`)
+      if (!p) throw new Error(mainI18n.t('mainDocEdit.ids.unknownCategoryRule', { category: meta.category }))
       return { bizId: nextWithPrefix(used, p), auto: {} }
     }
   }

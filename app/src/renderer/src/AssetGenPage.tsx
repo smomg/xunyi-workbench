@@ -14,6 +14,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type {
   AnchorKind,
   AssetDetail,
@@ -35,7 +36,7 @@ import type {
   PromptSource,
   ReferencePurpose,
 } from '@shared/ipc-contract'
-import { FILE_STATUS_LABEL, JOB_PHASE_LABEL, JOB_STATUS_LABEL } from '@shared/status'
+import { JOB_STATUSES } from '@shared/status'
 import { buildAnchorPromptDraft, buildAssetPromptDraft } from '@shared/prompt-draft'
 import { pickInitialModel } from '@shared/model-selection'
 import { isPromptHandEdited } from '@shared/asset-gen-switch'
@@ -43,14 +44,14 @@ import { buildViewPrompt, TOOL_ASPECT_RATIOS, viewPromptSpec } from '@shared/vie
 import {
   defaultViewKind,
   isRegisteredViewKind,
-  viewKindLabel,
   viewsFor,
 } from '@shared/view-kind'
 import { Icon } from './icons'
 import { Tooltip, useOverlayFocus } from './ui'
   import { useImageOriginal } from './hooks/useImageOriginal'
-  import { zhId } from '@shared/display-id'
+import { localizedId as zhId } from './display-id-text'
 import { useUnsavedChanges } from './unsaved'
+import i18n from './i18n'
 import './asset-gen.css'
 
 /** 从 UI-06「生成图片」带入 UI-07 的上下文（R-026 / UI-06 §10.2） */
@@ -75,18 +76,18 @@ export interface GenImageContext {
   initialViewKind?: string
 }
 
-const TYPE_LABEL: Record<AssetType, string> = {
-  character: '角色',
-  scene: '场景',
-  prop: '道具',
-  shot: '镜头',
+const TYPE_LABEL_KEY: Record<AssetType, string> = {
+  character: 'assetGen.types.character',
+  scene: 'assetGen.types.scene',
+  prop: 'assetGen.types.prop',
+  shot: 'assetGen.types.shot',
 }
 
-const PROMPT_SOURCE_LABEL: Record<PromptSource, string> = {
-  assetProfile: '根据资产资料生成',
-  anchorPrompt: '使用锚点提示词',
-  manual: '用户手动编辑',
-  history: '根据历史任务复制',
+const PROMPT_SOURCE_KEY: Record<PromptSource, string> = {
+  assetProfile: 'assetGen.promptSource.assetProfile',
+  anchorPrompt: 'assetGen.promptSource.anchorPrompt',
+  manual: 'assetGen.promptSource.manual',
+  history: 'assetGen.promptSource.history',
 }
 
 /** UI-07 §7.1 的 5 种比例（顺序即界面顺序；实际显示按模型能力过滤）。清单与视图模板共用一份 */
@@ -101,19 +102,19 @@ const MAX_COUNT = Math.max(...COUNTS)
 const MAX_REFS = 4
 
 /** B-21：图片模型五态文案，与视频侧 U09-01 完全同口径 */
-const MODEL_STATUS_LABEL: Record<ImageModelStatus, string> = {
-  available: '可用',
-          notConfigured: '未配置接口',
-  configError: '配置错误',
-  unavailable: '暂不可用',
-  capabilityUnknown: '能力信息未知',
+const MODEL_STATUS_KEY: Record<ImageModelStatus, string> = {
+  available: 'assetGen.modelStatus.available',
+  notConfigured: 'assetGen.modelStatus.notConfigured',
+  configError: 'assetGen.modelStatus.configError',
+  unavailable: 'assetGen.modelStatus.unavailable',
+  capabilityUnknown: 'assetGen.modelStatus.capabilityUnknown',
 }
 
 /** B-19：参考图用途 */
-const REF_PURPOSE_LABEL: Record<ReferencePurpose, string> = {
-  appearance: '外观参考',
-  style: '风格参考',
-  composition: '构图参考',
+const REF_PURPOSE_KEY: Record<ReferencePurpose, string> = {
+  appearance: 'assetGen.refPurpose.appearance',
+  style: 'assetGen.refPurpose.style',
+  composition: 'assetGen.refPurpose.composition',
 }
 
 const REF_PURPOSE_ORDER: ReferencePurpose[] = ['appearance', 'style', 'composition']
@@ -137,10 +138,10 @@ interface SelectedRef {
   purpose?: ReferencePurpose
 }
 
-const REF_SOURCE_LABEL: Record<RefSource, string> = {
-  asset: '资产已有图',
-  mediaLibrary: '素材库',
-  local: '本地导入',
+const REF_SOURCE_KEY: Record<RefSource, string> = {
+  asset: 'assetGen.refSource.asset',
+  mediaLibrary: 'assetGen.refSource.mediaLibrary',
+  local: 'assetGen.refSource.local',
 }
 
 /** 取路径里的文件名（Renderer 不引 node:path） */
@@ -149,12 +150,12 @@ function baseNameOf(p: string): string {
   return parts[parts.length - 1] || p
 }
 
-const REVIEW_LABEL: Record<AssetReviewStatus, string> = {
-  candidate: '候选',
-  adopted: '已采用',
-  deleted: '已删除',
-  pending_review: '待审核',
-  rejected: '未采用',
+const REVIEW_KEY: Record<AssetReviewStatus, string> = {
+  candidate: 'assetGen.review.candidate',
+  adopted: 'assetGen.review.adopted',
+  deleted: 'assetGen.review.deleted',
+  pending_review: 'assetGen.review.pending_review',
+  rejected: 'assetGen.review.rejected',
 }
 
 type Dialog =
@@ -198,6 +199,14 @@ function statusChipClass(status: AssetReviewStatus): string {
   return 'chip'
 }
 
+/** view_kind → 当前语言展示名；空串按默认视图，未知值原样返回（与 viewKindLabel 同口径） */
+function viewKindText(viewKind: string, assetType: AnchorKind): string {
+  const raw = String(viewKind ?? '').trim()
+  const kind = raw || defaultViewKind(assetType)
+  const key = `assetGen.viewKind.${kind}`
+  return i18n.exists(key) ? i18n.t(key) : (raw || kind)
+}
+
 export default function AssetGenPage({
   ctx,
   onBack,
@@ -211,6 +220,7 @@ export default function AssetGenPage({
   /** B-20：任务卡「查看详情」→ 任务中心定位到该任务；没注入时按钮禁用 */
   onOpenTask?: (jobBizId: string) => void
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const root = ctx.projectRoot.trim()
 
   /**
@@ -337,7 +347,7 @@ export default function AssetGenPage({
   // A-04：提示词手改 / 描述临时修改会在退出时丢失，登记为未保存编辑
   const assetGenDirty = isPromptHandEdited(prompt, initialPrompt, promptSource)
     || draftDescription !== current.description
-  useUnsavedChanges('assetGen', assetGenDirty, '资产生成（提示词 / 描述草稿）')
+  useUnsavedChanges('assetGen', assetGenDirty, t('assetGen.unsaved.label'))
 
   // P3 焦点：本页存量弹窗仍用 .asset-overlay，补 Esc / Tab 陷阱 / 关闭后焦点归还
   // （与 ui/Dialog 一致；新代码优先用 ui/Dialog）。从最上层往下关，一次只关一个。
@@ -367,7 +377,7 @@ export default function AssetGenPage({
   // ---------- 读取：资产详情 ----------
   const loadDetail = useCallback(async (): Promise<void> => {
     const r = rootRef.current
-    if (!r) { setDetailState('error'); setDetailError('没有当前工程'); return }
+    if (!r) { setDetailState('error'); setDetailError(i18n.t('assetGen.errors.noProject')); return }
     setDetailState('loading')
     setDetailError(null)
     try {
@@ -403,7 +413,7 @@ export default function AssetGenPage({
       setModels([])
       setDefaultModel(null)
       setModelState('error')
-      setError(`模型清单读取失败：${errText(e)}`)
+      setError(i18n.t('assetGen.errors.modelsLoadFailed', { error: errText(e) }))
     }
   }, [])
 
@@ -479,7 +489,7 @@ export default function AssetGenPage({
         ? null
         : String(detail.fields.visual_prompt),
       projectVisualStyle: detail?.projectVisualStyle ?? null,
-    })
+    }, i18n.language)
   }
 
   /**
@@ -515,7 +525,7 @@ export default function AssetGenPage({
       ? buildAnchorPromptDraft({
         promptContent: anchorPrompt.content,
         projectVisualStyle: detail?.projectVisualStyle ?? null,
-      })
+      }, i18n.language)
       : buildProfileDraft()
   }
 
@@ -533,7 +543,7 @@ export default function AssetGenPage({
       hasUnknownPerson,
       containsPerson,
       subjectType,
-    }).prompt
+    }, i18n.language).prompt
   }
 
   // 资产信息到达后重建初始提示词草稿：切换资产 / 刷新都重建；默认锚点提示词优先。
@@ -575,7 +585,7 @@ export default function AssetGenPage({
     if (!assetKind || detailState !== 'ready' || !detail) return
     if (promptSource === 'manual' || promptSource === 'history'
       || isPromptHandEdited(prompt, initialPrompt, promptSource)) {
-      setNotice('提示词已手动编辑，切视图未覆盖；可恢复初始提示词后重试')
+      setNotice(i18n.t('assetGen.notices.viewSwitchSkippedManual'))
       return
     }
     const source: PromptSource = promptSource === 'assetProfile'
@@ -585,7 +595,7 @@ export default function AssetGenPage({
     setInitialPrompt(draft)
     setPrompt(draft)
     setPromptSource(source)
-    setNotice(`已按「${viewKindLabel(viewKind, assetKind)}」重建提示词`)
+    setNotice(i18n.t('assetGen.notices.promptRebuiltForView', { view: viewKindText(viewKind, assetKind) }))
   }, [viewKind, assetKind, detailState, detail, anchorPrompt, promptSource, prompt, initialPrompt])
 
   // 模型选定：默认图片模型在可用清单里就选它，否则第一个可用（U13-01）。
@@ -605,7 +615,7 @@ export default function AssetGenPage({
     if (next.status !== 'available') return
     if (next.aspectRatios.length > 0 && !next.aspectRatios.includes(aspectRatio)) {
       setAspectRatio(next.aspectRatios[0]!)
-      setNotice(`新模型不支持比例 ${aspectRatio}，已改为 ${next.aspectRatios[0]}`)
+      setNotice(i18n.t('assetGen.notices.aspectFallback', { old: aspectRatio, next: next.aspectRatios[0] }))
     }
     if (size && !next.sizes.includes(size)) setSize('')
     if (resolution && !next.resolutions.includes(resolution)) setResolution('')
@@ -870,13 +880,13 @@ export default function AssetGenPage({
   function addRefs(rows: SelectedRef[]): void {
     const room = maxRefs - selectedRefs.length
     if (room <= 0) {
-      setNotice(`参考图最多 ${maxRefs} 张；先移除一张再加`)
+      setNotice(i18n.t('assetGen.notices.refsFullRemoveFirst', { max: maxRefs }))
       return
     }
     const fresh = rows.filter((r) => !selectedRefs.some((x) => x.key === r.key))
     const take = fresh.slice(0, room)
     if (fresh.length > take.length) {
-      setNotice(`参考图最多 ${maxRefs} 张，只添加了前 ${take.length} 张`)
+      setNotice(i18n.t('assetGen.notices.refsTruncated', { max: maxRefs, added: take.length }))
     }
     if (take.length > 0) setSelectedRefs((prev) => [...prev, ...take])
   }
@@ -944,21 +954,21 @@ export default function AssetGenPage({
    */
   async function importLocalRefs(): Promise<void> {
     const r = rootRef.current
-    if (!r) { setError('先打开一个项目'); return }
+    if (!r) { setError(i18n.t('assetGen.errors.openProjectFirst')); return }
     setBusy('refImport')
     setError(null)
     setNotice(null)
     try {
       const picked = await window.api.cmd('mediaLibrary.pickFiles', {
-        title: '选择参考图片',
+        title: i18n.t('assetGen.refImport.pickTitle'),
         multi: true,
       })
       if (picked.unsupported) {
-        setError('当前环境不支持系统文件选择框，请用桌面版。')
+        setError(i18n.t('assetGen.refImport.unsupported'))
         return
       }
       if (picked.canceled || picked.files.length === 0) {
-        setNotice('已取消本地导入')
+        setNotice(i18n.t('assetGen.refImport.canceled'))
         return
       }
       const check = await window.api.cmd('mediaLibrary.importCheck', {
@@ -969,7 +979,7 @@ export default function AssetGenPage({
         .filter((x) => x.mediaType === 'image' && x.exists)
         .map((x) => x.file)
       if (imageFiles.length === 0) {
-        setError('选中的文件里没有可用的图片（只支持常见图片格式）')
+        setError(i18n.t('assetGen.refImport.noImages'))
         return
       }
       const res = await window.api.cmd('mediaLibrary.import', {
@@ -1008,13 +1018,13 @@ export default function AssetGenPage({
         }
       }
       addRefs(rows)
-      const parts = [`导入 ${res.imported} 张`]
-      if (res.skipped > 0) parts.push(`跳过 ${res.skipped} 张（内容相同）`)
-      if (res.rejected.length > 0) parts.push(`拒绝 ${res.rejected.length} 个`)
-      parts.push('（已加入参考图，不建资产候选）')
+      const parts = [i18n.t('assetGen.summary.imported', { n: res.imported })]
+      if (res.skipped > 0) parts.push(i18n.t('assetGen.summary.skipped', { n: res.skipped }))
+      if (res.rejected.length > 0) parts.push(i18n.t('assetGen.summary.rejected', { n: res.rejected.length }))
+      parts.push(i18n.t('assetGen.refImport.note'))
       setNotice(parts.join(' · '))
     } catch (e) {
-      setError(`本地导入参考图失败：${errText(e)}`)
+      setError(i18n.t('assetGen.refImport.failed', { error: errText(e) }))
     } finally {
       setBusy(null)
     }
@@ -1036,7 +1046,7 @@ export default function AssetGenPage({
     setInitialPrompt(draft)
     setPrompt(draft)
     setPromptSource(source)
-    setNotice('已恢复初始提示词（本次未提交的修改被覆盖）')
+    setNotice(i18n.t('assetGen.notices.promptReset'))
   }
 
   /**
@@ -1057,11 +1067,11 @@ export default function AssetGenPage({
    */
   function applyPromptSource(next: PromptSource): void {
     if (next === 'anchorPrompt') {
-      if (!anchorPrompt) { setNotice('当前资产没有可用于图片生成的锚点提示词'); return }
+      if (!anchorPrompt) { setNotice(i18n.t('assetGen.notices.noAnchorPrompt')); return }
       const draft = buildViewPromptDraft(buildAnchorPromptDraft({
         promptContent: anchorPrompt.content,
         projectVisualStyle: detail?.projectVisualStyle ?? null,
-      }))
+      }, i18n.language))
       setInitialPrompt(draft)
       setPrompt(draft)
       setPromptSource('anchorPrompt')
@@ -1098,14 +1108,14 @@ export default function AssetGenPage({
       await navigator.clipboard.writeText(text)
       setNotice(note)
     } catch {
-      setError('复制失败：当前环境不允许访问剪贴板')
+      setError(i18n.t('assetGen.errors.copyFailed'))
     }
   }
 
   // ---------- 更换资产（B-05 / UI-07 §4.4） ----------
   async function openAssetPicker(): Promise<void> {
     const r = rootRef.current
-    if (!r) { setError('先打开一个项目'); return }
+    if (!r) { setError(i18n.t('assetGen.errors.openProjectFirst')); return }
     const type = current.assetType === 'shot' ? 'character' : current.assetType
     setError(null)
     setNotice(null)
@@ -1164,8 +1174,12 @@ export default function AssetGenPage({
     setError(null)
     setNotice(
       keepPrompt
-        ? `已切换到${TYPE_LABEL[target.assetType]}「${target.name}」，当前提示词已保留`
-        : `已切换到${TYPE_LABEL[target.assetType]}「${target.name}」，提示词将按新资产重建`,
+        ? i18n.t('assetGen.notices.assetSwitchedKeepPrompt', {
+          type: i18n.t(TYPE_LABEL_KEY[target.assetType]), name: target.name,
+        })
+        : i18n.t('assetGen.notices.assetSwitchedRebuild', {
+          type: i18n.t(TYPE_LABEL_KEY[target.assetType]), name: target.name,
+        }),
     )
   }
 
@@ -1201,26 +1215,42 @@ export default function AssetGenPage({
     const paramOk = aspectOk && countOk
     const refsOk = selectedRefs.every((v) => !thumbFailed[v.relPath])
     return [
-      { label: '当前资产是否存在', ok: assetOk, reason: assetOk ? null : '资产信息没有读到' },
-      { label: '提示词是否为空', ok: promptOk, reason: promptOk ? null : '提示词不能为空' },
-      { label: '模型是否可用', ok: modelOk, reason: modelOk ? null : '尚未配置可用的图片生成服务' },
-        { label: '接口配置是否有效', ok: apiOk, reason: apiOk ? null : '服务商地址 / 模型 / 接口密钥不完整' },
       {
-        label: '参数是否符合模型要求',
+        label: t('assetGen.checks.asset.label'),
+        ok: assetOk,
+        reason: assetOk ? null : t('assetGen.checks.asset.reason'),
+      },
+      {
+        label: t('assetGen.checks.prompt.label'),
+        ok: promptOk,
+        reason: promptOk ? null : t('assetGen.checks.prompt.reason'),
+      },
+      {
+        label: t('assetGen.checks.model.label'),
+        ok: modelOk,
+        reason: modelOk ? null : t('assetGen.checks.model.reason'),
+      },
+      {
+        label: t('assetGen.checks.api.label'),
+        ok: apiOk,
+        reason: apiOk ? null : t('assetGen.checks.api.reason'),
+      },
+      {
+        label: t('assetGen.checks.params.label'),
         ok: paramOk,
         reason: paramOk
           ? null
           : !aspectOk
-            ? `当前模型不支持比例 ${aspectRatio}`
-            : `生成数量必须在 1–${MAX_COUNT} 张之间`,
+            ? t('assetGen.validation.aspectUnsupported', { aspect: aspectRatio })
+            : t('assetGen.validation.countRange', { max: MAX_COUNT }),
       },
       {
-        label: '参考图片是否可读取',
+        label: t('assetGen.checks.refs.label'),
         ok: refsOk,
-        reason: refsOk ? null : '有参考图读不到（缩略图加载失败）',
+        reason: refsOk ? null : t('assetGen.checks.refs.reason'),
       },
     ]
-  }, [detailState, detail, current.assetBizId, prompt, currentModel, aspectRatio, count, selectedRefs, thumbFailed])
+  }, [t, detailState, detail, current.assetBizId, prompt, currentModel, aspectRatio, count, selectedRefs, thumbFailed])
 
   const firstFail = checks.find((c) => !c.ok) ?? null
   const canSubmit = !firstFail && !busy
@@ -1233,46 +1263,46 @@ export default function AssetGenPage({
     source?: PromptSource
   }): Promise<void> {
     const r = rootRef.current
-    if (!r) { setError('先打开一个项目'); return }
-    if (!currentModel) { setError('尚未配置可用的图片生成服务'); return }
+    if (!r) { setError(i18n.t('assetGen.errors.openProjectFirst')); return }
+    if (!currentModel) { setError(i18n.t('assetGen.errors.noModelService')); return }
 
     const text = (opts?.promptOverride ?? prompt).trim()
-    if (!text) { setError('提示词不能为空'); return }
+    if (!text) { setError(i18n.t('assetGen.errors.promptEmpty')); return }
     const aspect = opts?.aspectOverride ?? aspectRatio
     if (currentModel.aspectRatios.length > 0 && !currentModel.aspectRatios.includes(aspect)) {
-      setError(`模型 ${currentModel.modelId} 不支持比例 ${aspect}`)
+      setError(i18n.t('assetGen.errors.modelAspectUnsupported', { model: currentModel.modelId, aspect }))
       return
     }
     const n = opts?.countOverride ?? count
     if (!Number.isInteger(n) || n < 1 || n > MAX_COUNT) {
-      setError(`生成数量必须在 1–${MAX_COUNT} 张之间`)
+      setError(i18n.t('assetGen.validation.countRange', { max: MAX_COUNT }))
       return
     }
     const badRef = selectedRefs.find((v) => thumbFailed[v.relPath])
     if (badRef) {
-      setError(`参考图读不到：${badRef.relPath} —— 先移除它再提交`)
+      setError(i18n.t('assetGen.errors.refUnreadable', { path: badRef.relPath }))
       return
     }
     // B-16：高级参数先做本地范围校验，最终仍由主进程按能力登记复核
     const seed = seedText.trim() === '' ? undefined : Number(seedText)
     if (seed !== undefined && (!Number.isInteger(seed) || seed < 0)) {
-      setError(`随机种子必须是非负整数：${seedText}`)
+      setError(i18n.t('assetGen.errors.seedInvalid', { value: seedText }))
       return
     }
     const styleStrength = styleStrengthText.trim() === '' ? undefined : Number(styleStrengthText)
     if (styleStrength !== undefined && (!Number.isFinite(styleStrength) || styleStrength < 0 || styleStrength > 1)) {
-      setError(`风格强度必须在 0–1 之间：${styleStrengthText}`)
+      setError(i18n.t('assetGen.errors.styleStrengthRange', { value: styleStrengthText }))
       return
     }
     const referenceWeight = referenceWeightText.trim() === '' ? undefined : Number(referenceWeightText)
     if (referenceWeight !== undefined && (!Number.isFinite(referenceWeight) || referenceWeight < 0 || referenceWeight > 1)) {
-      setError(`参考图权重必须在 0–1 之间：${referenceWeightText}`)
+      setError(i18n.t('assetGen.errors.referenceWeightRange', { value: referenceWeightText }))
       return
     }
 
     setBusy('generate')
     setError(null)
-    setNotice('正在提交…')
+    setNotice(i18n.t('assetGen.actions.submitting'))
     try {
       const job = await window.api.cmd('assetGen.generateImage', {
         root: r,
@@ -1326,17 +1356,25 @@ export default function AssetGenPage({
       setResultJobIds(createdIds)
       setNotice(
         createdIds.length > 1
-          ? `已创建 ${createdIds.length} 个任务（每张一个任务；批次 ${job.batchGroupId ?? '—'}）：`
-            + `${JOB_STATUS_LABEL[job.status] ?? job.status}`
-          : `任务 ${job.jobBizId}：${JOB_STATUS_LABEL[job.status] ?? job.status}`,
+          ? i18n.t('assetGen.notices.jobsCreated', {
+            n: createdIds.length,
+            batch: job.batchGroupId ?? '—',
+            status: i18n.t(`assetGen.jobStatus.${job.status}`, { defaultValue: job.status }),
+          })
+          : i18n.t('assetGen.notices.jobCreated', {
+            id: job.jobBizId,
+            status: i18n.t(`assetGen.jobStatus.${job.status}`, { defaultValue: job.status }),
+          }),
       )
       window.dispatchEvent(new Event('wb:jobs-changed'))
       const d = await window.api.query('job.get', { root: r, jobBizId: job.jobBizId })
       setJobDetail(d)
       if (d.status === 'failed') {
-        setError(`生成失败：${d.errorMessage ?? d.errorType ?? '未知原因'}（提示词与参数已保留）`)
+        setError(i18n.t('assetGen.notices.generateFailed', {
+        reason: d.errorMessage ?? d.errorType ?? i18n.t('assetGen.common.unknownReason'),
+      }))
       } else if (d.status === 'unknown') {
-        setError('任务状态未知：系统会继续查询服务商，不会自动重复提交')
+        setError(i18n.t('assetGen.notices.statusUnknown'))
       }
       await loadJobs()
     } catch (e) {
@@ -1365,8 +1403,8 @@ export default function AssetGenPage({
       })
       setNotice(
         saved.reused
-          ? `这条结果已经保存过：${saved.versionBizId}（候选，未自动采用）`
-          : `已保存为候选 ${saved.versionBizId}（未自动采用、未设为默认；去资产工作台审核）`,
+          ? i18n.t('assetGen.notices.resultAlreadySaved', { version: saved.versionBizId })
+          : i18n.t('assetGen.notices.resultSaved', { version: saved.versionBizId }),
       )
       setSavedResultIds((prev) => ({ ...prev, [r.bizId]: saved.versionBizId }))
       await loadDetail()
@@ -1388,11 +1426,11 @@ export default function AssetGenPage({
       if (saved) {
         // 已保存 → 逻辑删除那个候选版本（R-035：文件与记录保留）
         await window.api.cmd('asset.reject', { root: rootNow, versionBizId: saved.bizId })
-        setNotice(`已删除候选 ${saved.bizId}（逻辑删除：列表隐藏，文件与任务记录保留）`)
+        setNotice(i18n.t('assetGen.notices.candidateDeleted', { id: saved.bizId }))
         await loadDetail()
       } else {
         setDiscarded((prev) => [...prev, r.bizId])
-        setNotice('已从结果区移除（还没保存成候选：文件与任务记录保留，可重新保存）')
+        setNotice(i18n.t('assetGen.notices.resultRemoved'))
       }
       setCheckedResults((prev) => prev.filter((id) => id !== r.bizId))
     } catch (e) {
@@ -1412,7 +1450,7 @@ export default function AssetGenPage({
    */
   async function saveSelected(ids: string[]): Promise<void> {
     const rootNow = rootRef.current
-    if (!rootNow) { setError('先打开一个项目'); return }
+    if (!rootNow) { setError(i18n.t('assetGen.errors.openProjectFirst')); return }
     setBusy('saveBatch')
     setError(null)
     setNotice(null)
@@ -1424,7 +1462,7 @@ export default function AssetGenPage({
         const r = results.find((x) => x.bizId === id)
         if (!r) continue
         if (r.fileStatus !== 'downloaded') {
-          failed.push(`${id}：文件未下载，不能保存`)
+          failed.push(i18n.t('assetGen.batch.itemNotDownloaded', { id }))
           continue
         }
         try {
@@ -1439,15 +1477,15 @@ export default function AssetGenPage({
           else savedCount++
           setSavedResultIds((prev) => ({ ...prev, [r.bizId]: res.versionBizId }))
         } catch (e) {
-          failed.push(`${id}：${errText(e)}`)
+          failed.push(i18n.t('assetGen.batch.itemFailed', { id, error: errText(e) }))
         }
       }
-      const parts = [`已保存 ${savedCount} 张`]
-      if (reusedCount > 0) parts.push(`${reusedCount} 张之前已保存`)
-      if (failed.length > 0) parts.push(`失败 ${failed.length} 条`)
-      parts.push('（保存为候选，未自动采用）')
+      const parts = [i18n.t('assetGen.batch.savedCount', { n: savedCount })]
+      if (reusedCount > 0) parts.push(i18n.t('assetGen.batch.reusedCount', { n: reusedCount }))
+      if (failed.length > 0) parts.push(i18n.t('assetGen.batch.failedCount', { n: failed.length }))
+      parts.push(i18n.t('assetGen.batchSave.note'))
       setNotice(parts.join(' · '))
-      if (failed.length > 0) setError(failed.join('；'))
+      if (failed.length > 0) setError(failed.join(i18n.t('assetGen.separators.semicolon')))
       setCheckedResults([])
       setDialog(null)
       await loadDetail()
@@ -1485,17 +1523,17 @@ export default function AssetGenPage({
           await window.api.cmd('asset.reject', { root: rootNow, versionBizId: saved.bizId })
           deletedCount++
         } catch (e) {
-          failed.push(`${id}：${errText(e)}`)
+          failed.push(i18n.t('assetGen.batch.itemFailed', { id, error: errText(e) }))
         }
       }
       if (toDiscard.length > 0) setDiscarded((prev) => [...prev, ...toDiscard])
-      const parts = [`已处理 ${ids.length} 条`]
-      if (deletedCount > 0) parts.push(`已保存候选 ${deletedCount} 条（逻辑删除）`)
-      if (removedCount > 0) parts.push(`未保存的 ${removedCount} 条只从结果区移除`)
-      if (failed.length > 0) parts.push(`失败 ${failed.length} 条`)
-      parts.push('（文件与任务记录保留）')
+      const parts = [i18n.t('assetGen.batchDelete.processed', { n: ids.length })]
+      if (deletedCount > 0) parts.push(i18n.t('assetGen.batchDelete.deletedCandidates', { n: deletedCount }))
+      if (removedCount > 0) parts.push(i18n.t('assetGen.batchDelete.removedUnsaved', { n: removedCount }))
+      if (failed.length > 0) parts.push(i18n.t('assetGen.batch.failedCount', { n: failed.length }))
+      parts.push(i18n.t('assetGen.batchDelete.note'))
       setNotice(parts.join(' · '))
-      if (failed.length > 0) setError(failed.join('；'))
+      if (failed.length > 0) setError(failed.join(i18n.t('assetGen.separators.semicolon')))
       setCheckedResults([])
       setDialog(null)
       await loadDetail()
@@ -1513,23 +1551,23 @@ export default function AssetGenPage({
 
     setPrompt(oldPrompt)
     setPromptSource('history')
-    const notes: string[] = ['已复制原任务提示词']
+    const notes: string[] = [i18n.t('assetGen.regenerate.copiedPrompt')]
 
     let aspect = oldAspect
     if (currentModel) {
       const usable = oldAspect && currentModel.aspectRatios.includes(oldAspect)
-      if (oldAspect && !usable) notes.push(`比例 ${oldAspect} 当前模型不支持，改用 ${aspectRatio}`)
+      if (oldAspect && !usable) notes.push(i18n.t('assetGen.regenerate.aspectFallback', { old: oldAspect, next: aspectRatio }))
       if (!usable) aspect = aspectRatio
     }
     let n = Number.isFinite(oldN) && oldN >= 1 ? Math.floor(oldN) : 1
     if (n > MAX_COUNT) {
-      notes.push(`数量 ${n} 超过单任务上限，改用 1`)
+      notes.push(i18n.t('assetGen.regenerate.countFallback', { n }))
       n = 1
     }
     setAspectTouched(true)
     setAspectRatio(aspect || '1:1')
     setCount(n)
-    setNotice(notes.join('；'))
+    setNotice(notes.join(i18n.t('assetGen.separators.semicolon')))
 
     await doGenerate({
       promptOverride: oldPrompt,
@@ -1542,22 +1580,24 @@ export default function AssetGenPage({
   // ---------- 导入外部图片（沿用 asset.importImages：进入候选，R-026 之外的导入路径） ----------
   /** 导入结果摘要：按钮选择与拖拽导入共用 */
   function reportImport(res: AssetImportResult): void {
-    const parts = [`导入 ${res.imported} 张`]
-    if (res.skipped > 0) parts.push(`跳过 ${res.skipped} 张（内容相同）`)
-    if (res.rejected.length > 0) parts.push(`拒绝 ${res.rejected.length} 个`)
-    parts.push('（进入候选，未自动采用）')
+    const parts = [i18n.t('assetGen.summary.imported', { n: res.imported })]
+    if (res.skipped > 0) parts.push(i18n.t('assetGen.summary.skipped', { n: res.skipped }))
+    if (res.rejected.length > 0) parts.push(i18n.t('assetGen.summary.rejected', { n: res.rejected.length }))
+    parts.push(i18n.t('assetGen.externalImport.note'))
     setNotice(parts.join(' · '))
     if (res.rejected.length > 0) {
-      setError(res.rejected.slice(0, 3).map((x) => `${x.file}：${x.reason}`).join('；'))
+      setError(res.rejected.slice(0, 3)
+        .map((x) => i18n.t('assetGen.externalImport.rejectedItem', { file: x.file, reason: x.reason }))
+        .join(i18n.t('assetGen.separators.semicolon')))
     }
   }
 
   /** 拖拽导入：路径由 preload（webUtils.getPathForFile）取好，多文件一次导入 */
   async function importPaths(paths: string[]): Promise<void> {
     const rootNow = rootRef.current
-    if (!rootNow) { setError('先打开一个项目'); return }
+    if (!rootNow) { setError(i18n.t('assetGen.errors.openProjectFirst')); return }
     if (paths.length === 0) {
-      setError('当前版本无法读取拖拽文件的路径，请点「导入外部图片」选择文件。')
+      setError(i18n.t('assetGen.errors.dropPathUnavailable'))
       return
     }
     setBusy('import')
@@ -1572,7 +1612,7 @@ export default function AssetGenPage({
         ...(viewKind ? { viewKind } : {}),
         ...(importTool.trim() ? { sourceTool: importTool.trim() } : {}),
       })
-      if (res.canceled) { setNotice('已取消导入'); return }
+      if (res.canceled) { setNotice(i18n.t('assetGen.notices.importCanceled')); return }
       reportImport(res)
       await loadDetail()
     } catch (e) {
@@ -1585,7 +1625,7 @@ export default function AssetGenPage({
   /** 按钮入口：先弹「外部工具名称（可选）」，确认后主进程弹文件选择框 */
   async function importExternal(): Promise<void> {
     const rootNow = rootRef.current
-    if (!rootNow) { setError('先打开一个项目'); return }
+    if (!rootNow) { setError(i18n.t('assetGen.errors.openProjectFirst')); return }
     setBusy('import')
     setError(null)
     setNotice(null)
@@ -1597,7 +1637,7 @@ export default function AssetGenPage({
         ...(viewKind ? { viewKind } : {}),
         ...(importTool.trim() ? { sourceTool: importTool.trim() } : {}),
       })
-      if (res.canceled) { setNotice('已取消导入'); return }
+      if (res.canceled) { setNotice(i18n.t('assetGen.notices.importCanceled')); return }
       setImportOpen(false)
       reportImport(res)
       await loadDetail()
@@ -1623,11 +1663,11 @@ export default function AssetGenPage({
       if (p) paths.push(p)
     }
     if (paths.length === 0) {
-      setError('当前版本无法读取拖拽文件的路径，请点「导入外部图片」选择文件。')
+      setError(i18n.t('assetGen.errors.dropPathUnavailable'))
       return
     }
     if (paths.length < all.length) {
-      setNotice(`有 ${all.length - paths.length} 个文件取不到路径，已跳过；其余正在导入。`)
+      setNotice(i18n.t('assetGen.notices.dropPathsSkipped', { n: all.length - paths.length }))
     }
     void importPaths(paths)
   }
@@ -1662,10 +1702,10 @@ export default function AssetGenPage({
     <div className="asset-page ag-page">
       <header className="page-title-bar ag-titlebar">
         <div className="page-title-left">
-          <h1 className="page-title" title="图片生成工作区">图片生成工作区</h1>
-          <span className="page-subtitle" title={assetName}>当前资产：{assetName}</span>
-          <button className="asset-btn-104" onClick={onBack} title="返回资产工作台（采用与默认图在那边做）">
-            返回资产工作台
+          <h1 className="page-title" title={t('assetGen.title')}>{t('assetGen.title')}</h1>
+          <span className="page-subtitle" title={assetName}>{t('assetGen.header.currentAsset', { name: assetName })}</span>
+          <button className="asset-btn-104" onClick={onBack} title={t('assetGen.header.backTitle')}>
+            {t('assetGen.header.back')}
           </button>
         </div>
         <div className="page-title-actions">
@@ -1678,17 +1718,17 @@ export default function AssetGenPage({
               setNotice(null)
             }}
             disabled={!!busy || !root}
-            title="把外部 AI 工具生成的图片导入当前资产（进入候选）；可记录工具名"
+            title={t('assetGen.header.importTitle')}
           >
-            导入外部图片
+            {t('assetGen.header.import')}
           </button>
           <button
             className="ag-btn-88"
             onClick={() => setHistoryOpen(true)}
             disabled={!root}
-            title="查看本资产的生成历史与当时的提示词/参数快照"
+            title={t('assetGen.header.historyTitle')}
           >
-            生成历史
+            {t('assetGen.header.history')}
           </button>
         </div>
       </header>
@@ -1706,21 +1746,21 @@ export default function AssetGenPage({
       >
         {/* ---------------- 左：生成对象 ---------------- */}
         {leftOpen ? (
-          <section className="ag-panel ag-left" aria-label="当前生成对象">
+          <section className="ag-panel ag-left" aria-label={t('assetGen.left.aria')}>
             <header className="ag-panel-head">
-              <h2>当前生成对象</h2>
+              <h2>{t('assetGen.left.title')}</h2>
               <div className="ag-panel-head-actions">
                 <button
                   className="ghost asset-mini"
                   onClick={() => void openAssetPicker()}
-                  title="更换角色 / 场景 / 道具（会重建上下文与提示词）"
+                  title={t('assetGen.left.switchTitle')}
                 >
-                  更换资产
+                  {t('assetGen.left.switch')}
                 </button>
-                <Tooltip content="折叠生成对象面板">
+                <Tooltip content={t('assetGen.left.collapse')}>
                   <button
                     className="icon-plain"
-                    aria-label="折叠生成对象面板"
+                    aria-label={t('assetGen.left.collapse')}
                     onClick={() => setLeftOpen(false)}
                   >
                     <Icon name="chevron-left" size={16} />
@@ -1729,12 +1769,12 @@ export default function AssetGenPage({
               </div>
             </header>
 
-            {detailState === 'loading' && <p className="asset-empty">正在加载资产…</p>}
+            {detailState === 'loading' && <p className="asset-empty">{t('assetGen.left.loading')}</p>}
             {detailState === 'error' && (
               <div className="asset-empty asset-empty-block">
-                <strong>资产数据暂时无法读取。</strong>
+                <strong>{t('assetGen.left.loadErrorTitle')}</strong>
                 {detailError && <span className="muted">{detailError}</span>}
-                <button className="ghost" onClick={() => void loadDetail()}>重试</button>
+                <button className="ghost" onClick={() => void loadDetail()}>{t('assetGen.actions.retry')}</button>
               </div>
             )}
 
@@ -1744,28 +1784,28 @@ export default function AssetGenPage({
                   {defaultImage && thumbs[defaultImage.relPath]
                     ? <img src={thumbs[defaultImage.relPath]} alt={defaultImage.fileName} />
                     : defaultImage
-                      ? <span className="asset-thumb-ph">默认图无法预览</span>
-                      : <span className="asset-thumb-ph">未设置默认图</span>}
+                      ? <span className="asset-thumb-ph">{t('assetGen.left.defaultPreviewFailed')}</span>
+                      : <span className="asset-thumb-ph">{t('assetGen.left.defaultNotSet')}</span>}
                 </div>
 
                 <dl className="asset-kv ag-kv">
-                  <dt>资产名称</dt><dd>{assetName}</dd>
-                  <dt>资产类型</dt><dd>{TYPE_LABEL[current.assetType]}</dd>
-        <dt>资产编号</dt><dd>{zhId(current.assetBizId)}</dd>
-                  <dt>当前默认图</dt>
-        <dd>{defaultImage ? <span>{zhId(defaultImage.bizId)}</span> : '未设置'}</dd>
-                  <dt>已有候选</dt><dd>{candidateCount} 张</dd>
-                  <dt>已采用</dt><dd>{adoptedCount} 张</dd>
+                  <dt>{t('assetGen.left.assetName')}</dt><dd>{assetName}</dd>
+                  <dt>{t('assetGen.left.assetType')}</dt><dd>{t(TYPE_LABEL_KEY[current.assetType])}</dd>
+        <dt>{t('assetGen.left.assetId')}</dt><dd>{zhId(current.assetBizId)}</dd>
+                  <dt>{t('assetGen.left.currentDefaultImage')}</dt>
+        <dd>{defaultImage ? <span>{zhId(defaultImage.bizId)}</span> : t('assetGen.left.notSet')}</dd>
+                  <dt>{t('assetGen.left.candidateLabel')}</dt><dd>{t('assetGen.common.imageCount', { n: candidateCount })}</dd>
+                  <dt>{t('assetGen.left.adoptedLabel')}</dt><dd>{t('assetGen.common.imageCount', { n: adoptedCount })}</dd>
                 </dl>
 
                 <label className="ag-desc-label">
-                  <span>本次生成使用的描述（临时，不回写资产）</span>
+                  <span>{t('assetGen.left.descriptionLabel')}</span>
                   <textarea
                     className="ag-desc"
                     rows={5}
                     value={draftDescription}
                     onChange={(e) => setDraftDescription(e.target.value)}
-                    placeholder="可临时调整；要永久修改请回到资产工作台编辑"
+                    placeholder={t('assetGen.left.descriptionPlaceholder')}
                   />
                 </label>
               </>
@@ -1774,11 +1814,11 @@ export default function AssetGenPage({
         ) : (
           <button
             className="asset-collapsed-strip"
-            title="展开生成对象"
-            aria-label="展开生成对象"
+            title={t('assetGen.left.expand')}
+            aria-label={t('assetGen.left.expand')}
             onClick={() => setLeftOpen(true)}
           >
-            » 对象
+            {t('assetGen.left.expandStrip')}
           </button>
         )}
 
@@ -1787,7 +1827,7 @@ export default function AssetGenPage({
         {/* ---------------- 中：生成设置 / 任务状态 / 结果 ---------------- */}
         <section
           className={`ag-panel ag-middle${dropActive ? ' drop-over' : ''}`}
-          aria-label="生成设置与结果"
+          aria-label={t('assetGen.middle.aria')}
           onDragOver={(e) => {
             e.preventDefault()
             setDropActive(true)
@@ -1800,7 +1840,7 @@ export default function AssetGenPage({
         >
           {dropActive && (
             <div className="ag-drop-hint" role="status">
-              松开即可导入外部图片到当前资产（进入候选，可多张一起拖入）
+              {t('assetGen.middle.dropHint')}
             </div>
           )}
           <header className="ag-middle-head">
@@ -1809,84 +1849,83 @@ export default function AssetGenPage({
                 className={`asset-filter${mode === 'standard' ? ' on' : ''}`}
                 aria-pressed={mode === 'standard'}
                 onClick={() => setMode('standard')}
-                title="标准生成：只展示提示词、比例、数量与生成按钮"
+                title={t('assetGen.middle.standardTitle')}
               >
-                标准生成
+                {t('assetGen.middle.standard')}
               </button>
               <button
                 className={`asset-filter${mode === 'advanced' ? ' on' : ''}`}
                 aria-pressed={mode === 'advanced'}
                 onClick={() => setMode('advanced')}
-                title="高级设置：只显示当前模型实际支持的参数（R-017）"
+                title={t('assetGen.middle.advancedTitle')}
               >
-                高级设置
+                {t('assetGen.middle.advanced')}
               </button>
               <span className="muted ag-mode-hint">
-                {mode === 'standard' ? '必要参数' : '模型能力内的高级参数'}
+                {mode === 'standard' ? t('assetGen.middle.modeHintStandard') : t('assetGen.middle.modeHintAdvanced')}
               </span>
             </div>
             <div className="ag-summary">
-              <span>模型：{currentModel ? currentModel.modelId : '未配置'}</span>
-              <span>比例：{aspectRatio || '—'}</span>
-              <span>数量：{count} 张</span>
-              <span>预计任务数：{count}（每张一个任务）</span>
+              <span>{t('assetGen.middle.summaryModel', { model: currentModel ? currentModel.modelId : t('assetGen.common.notConfigured') })}</span>
+              <span>{t('assetGen.middle.summaryAspect', { aspect: aspectRatio || '—' })}</span>
+              <span>{t('assetGen.middle.summaryCount', { n: count })}</span>
+              <span>{t('assetGen.middle.summaryTasks', { n: count })}</span>
             </div>
           </header>
 
           {noModel && (
             <div className="ag-empty-block">
-              <strong>尚未配置可用的图片生成服务。</strong>
-            <span className="muted">先在「模型与接口设置」里填服务商地址、模型与接口密钥。</span>
+              <strong>{t('assetGen.middle.noModelTitle')}</strong>
+            <span className="muted">{t('assetGen.middle.noModelHint')}</span>
               <button
                 className="primary"
                 onClick={() => onOpenModelSettings?.()}
                 disabled={!onOpenModelSettings}
-            title={onOpenModelSettings ? '进入模型与接口设置' : '当前入口不可用'}
+            title={onOpenModelSettings ? t('assetGen.actions.openModelSettingsTitle') : t('assetGen.actions.entryUnavailable')}
               >
-            前往模型与接口设置
+            {t('assetGen.actions.openModelSettings')}
               </button>
             </div>
           )}
 
           {/* 任务状态区 */}
-          <section className="ag-block" aria-label="任务状态">
-            <h3>任务状态</h3>
+          <section className="ag-block" aria-label={t('assetGen.job.aria')}>
+            <h3>{t('assetGen.job.title')}</h3>
             {!activeJob && (
-              <p className="asset-empty">
-                当前资产还没有图片生成记录。在右侧填好提示词后点「生成图片」。
-              </p>
+              <p className="asset-empty">{t('assetGen.job.empty')}</p>
             )}
             {activeJob && (
               <div className="ag-job-card">
                 <div className="ag-job-row">
           <span>{zhId(activeJob.bizId)}</span>
                   <span className={`chip ${activeJob.status === 'succeeded' ? 'c-ok' : activeJob.status === 'failed' ? 'c-missing' : 'c-pending'}`}>
-                    {JOB_STATUS_LABEL[activeJob.status]}
+                    {t(`assetGen.jobStatus.${activeJob.status}`, { defaultValue: activeJob.status })}
                   </span>
-                  <span className="muted">{JOB_PHASE_LABEL[activeJob.phase] ?? activeJob.phase}</span>
-                  {jobRunning && <span className="muted">（自动刷新中，不用重复提交）</span>}
+                  <span className="muted">{t(`assetGen.jobPhase.${activeJob.phase}`, { defaultValue: activeJob.phase })}</span>
+                  {jobRunning && <span className="muted">{t('assetGen.job.autoRefreshing')}</span>}
                 </div>
                 <div className="ag-job-row muted">
-                  <span>模型 {activeJob.modelId}</span>
-                  <span>提交 {fmtTime(activeJob.submittedAt ?? activeJob.createdAt)}</span>
-                  <span>生成数量 {String((activeJob.request ?? {}).n ?? 1)} 张</span>
+                  <span>{t('assetGen.job.model', { model: activeJob.modelId })}</span>
+                  <span>{t('assetGen.job.submittedAt', { time: fmtTime(activeJob.submittedAt ?? activeJob.createdAt) })}</span>
+                  <span>{t('assetGen.job.requestedCount', { n: String((activeJob.request ?? {}).n ?? 1) })}</span>
                 </div>
                 {activeJob.status === 'failed' && (
                   <p className="ag-warn">
-                    生成失败：{activeJob.errorMessage ?? activeJob.errorType ?? '未知原因'}。
-                    提示词与参数已保留，可修改后重新提交。
+                    {t('assetGen.job.failed', {
+                      reason: activeJob.errorMessage ?? activeJob.errorType ?? t('assetGen.common.unknownReason'),
+                    })}
                   </p>
                 )}
                 {activeJob.status === 'succeeded' && activeJob.errorCode === 'partial_failure' && (
                   <p className="ag-warn">
-                    部分失败：{activeJob.errorMessage ?? '有单次请求失败'}。
-                    成功结果已保留，失败的单张可单独重新生成。
+                    {t('assetGen.job.partialFailure', {
+                      reason: activeJob.errorMessage ?? t('assetGen.job.partialFailureDefault'),
+                    })}
                   </p>
                 )}
                 {activeJob.status === 'unknown' && (
                   <p className="ag-warn">
-                    任务状态未知：系统会继续查询服务商，<b>不会自动重复提交</b>。
-                    请到任务中心确认后再决定是否重新生成。
+                    {t('assetGen.job.unknownPrefix')}<b>{t('assetGen.job.unknownEmphasis')}</b>{t('assetGen.job.unknownSuffix')}
                   </p>
                 )}
                 {/* B-20 / UI-07 §12.2：任务卡必须有「查看详情」入口（跳任务中心并定位） */}
@@ -1895,11 +1934,11 @@ export default function AssetGenPage({
                     className="ghost asset-mini"
                     disabled={!onOpenTask}
                     title={onOpenTask
-                      ? '到任务中心查看这条任务的完整详情与结果'
-                      : '当前入口不可用（未注入任务中心跳转）'}
+                      ? t('assetGen.job.viewDetailsTitle')
+                      : t('assetGen.job.viewDetailsUnavailableTitle')}
                     onClick={() => onOpenTask?.(activeJob.bizId)}
                   >
-                    查看详情
+                    {t('assetGen.actions.viewDetails')}
                   </button>
                 </div>
               </div>
@@ -1907,50 +1946,50 @@ export default function AssetGenPage({
           </section>
 
           {/* 生成结果区（主要操作区） */}
-          <section className="ag-block ag-results" aria-label="生成结果">
+          <section className="ag-block ag-results" aria-label={t('assetGen.results.aria')}>
             <div className="ag-block-head">
-              <h3>生成结果</h3>
+              <h3>{t('assetGen.results.title')}</h3>
               <div className="row-actions">
                 {results.length > 0 && (
                   <>
                     <button
                       className="ghost asset-mini"
                       disabled={!!busy || unsavedDownloadable.length === 0}
-                      title="把本次所有已下载且未保存的结果统一保存为候选（不自动采用）"
+                      title={t('assetGen.results.saveAllTitle')}
                       onClick={() => void saveSelected(unsavedDownloadable.map((r) => r.bizId))}
                     >
-                      统一保存（{unsavedDownloadable.length}）
+                      {t('assetGen.results.saveAll', { n: unsavedDownloadable.length })}
                     </button>
                     <button
                       className="ghost asset-mini"
                       disabled={!!busy || checkedInResults.length === 0 || checkedSavableCount === 0}
                       title={checkedSavableCount === 0
-                        ? '选中的结果还没有下载完成，不能保存'
-                        : '把选中的已下载结果保存为候选（不自动采用）'}
+                        ? t('assetGen.results.saveSelectedDisabledTitle')
+                        : t('assetGen.results.saveSelectedTitle')}
                       onClick={() => setDialog({ kind: 'batchSave', ids: checkedInResults })}
                     >
-                      保存选中（{checkedInResults.length}）
+                      {t('assetGen.results.saveSelected', { n: checkedInResults.length })}
                     </button>
                     <button
                       className="ghost asset-mini danger"
                       disabled={!!busy || checkedInResults.length === 0}
-                      title="删除选中的结果：已保存的做逻辑删除，未保存的只从结果区移除"
+                      title={t('assetGen.results.deleteSelectedTitle')}
                       onClick={() => setDialog({ kind: 'batchDelete', ids: checkedInResults })}
                     >
-                      删除选中（{checkedInResults.length}）
+                      {t('assetGen.results.deleteSelected', { n: checkedInResults.length })}
                     </button>
                   </>
                 )}
                 {activeJob && (
                   <>
-                    <button className="ghost asset-mini" onClick={() => void loadJobs()}>刷新任务</button>
+                    <button className="ghost asset-mini" onClick={() => void loadJobs()}>{t('assetGen.results.refreshJobs')}</button>
                     <button
                       className="ghost asset-mini"
                       disabled={!!busy}
                       onClick={() => void regenerate(activeJob)}
-                      title="复制当前任务的提示词与兼容参数，新建一条任务"
+                      title={t('assetGen.results.regenerateTitle')}
                     >
-                      重新生成
+                      {t('assetGen.actions.regenerate')}
                     </button>
                   </>
                 )}
@@ -1958,13 +1997,13 @@ export default function AssetGenPage({
             </div>
 
             {!activeJob && (
-              <p className="asset-empty">还没有结果。生成成功后结果先落盘，不会自动成为候选，要手动「保存到当前资产」。</p>
+              <p className="asset-empty">{t('assetGen.results.emptyNoJob')}</p>
             )}
             {activeJob && results.length === 0 && (
               <p className="asset-empty">
                 {activeJob.status === 'succeeded' || activeJob.status === 'failed'
-                  ? '这次没有可展示的图片结果（下载失败或已被移除）。'
-                  : '正在等待结果…'}
+                  ? t('assetGen.results.emptyNoImages')
+                  : t('assetGen.results.waiting')}
               </p>
             )}
 
@@ -1975,7 +2014,7 @@ export default function AssetGenPage({
                   const relPath = r.localPath ?? ''
                   return (
                     <article className="ag-card" key={r.bizId}>
-                      <label className="ag-card-check" title="勾选后可批量保存 / 删除">
+                      <label className="ag-card-check" title={t('assetGen.results.checkTitle')}>
                         <input
                           type="checkbox"
                           checked={checkedInResults.includes(r.bizId)}
@@ -1990,19 +2029,19 @@ export default function AssetGenPage({
                           title: `${activeJob?.bizId ?? ''} / ${r.bizId}`,
                           ...(saved ? { versionBizId: saved.bizId } : {}),
                         })}
-                        title="查看大图"
+                        title={t('assetGen.results.viewLarge')}
                       >
                         {relPath && thumbs[relPath]
                           ? <img src={thumbs[relPath]} alt={r.bizId} />
                           : thumbFailed[relPath]
-                            ? <span className="asset-thumb-fail">图片文件无法读取</span>
-                            : <span className="asset-thumb-ph">加载中…</span>}
+                            ? <span className="asset-thumb-fail">{t('assetGen.common.imageUnreadable')}</span>
+                            : <span className="asset-thumb-ph">{t('assetGen.common.loading')}</span>}
                       </button>
                       <div className="ag-card-body">
                         <div className="ag-card-row">
                           <span className="mono">{activeJob?.bizId ?? '—'}</span>
                           <span className={saved ? statusChipClass(saved.reviewStatus) : 'chip c-pending'}>
-                            {saved ? REVIEW_LABEL[saved.reviewStatus] : '生成结果'}
+                            {saved ? t(REVIEW_KEY[saved.reviewStatus]) : t('assetGen.results.generatedResult')}
                           </span>
                         </div>
                         <div className="ag-card-row muted">
@@ -2010,10 +2049,10 @@ export default function AssetGenPage({
                           <span>{fmtTime(activeJob?.finishedAt ?? r.createdAt)}</span>
                         </div>
                         <div className="ag-card-row muted">
-                          <span>文件 {FILE_STATUS_LABEL[r.fileStatus]}</span>
-                          <span>{saved ? saved.bizId : '未保存'}</span>
+                          <span>{t('assetGen.results.file', { status: t(`assetGen.fileStatus.${r.fileStatus}`) })}</span>
+                          <span>{saved ? saved.bizId : t('assetGen.results.unsaved')}</span>
                         </div>
-        {saved && <p className="ag-card-saved">已保存为候选 {zhId(saved.bizId)}</p>}
+        {saved && <p className="ag-card-saved">{t('assetGen.results.savedAsCandidate', { id: zhId(saved.bizId) })}</p>}
                       </div>
                       <div className="ag-card-actions">
                         <button
@@ -2025,22 +2064,22 @@ export default function AssetGenPage({
                             ...(saved ? { versionBizId: saved.bizId } : {}),
                           })}
                         >
-                          查看大图
+                          {t('assetGen.results.viewLarge')}
                         </button>
                         <button
                           className="primary asset-mini"
                           disabled={!!busy || r.fileStatus !== 'downloaded' || !!saved}
-                          title={saved ? '已保存过，再点不会重复建版本' : '建一个候选版本（不自动采用、不自动设默认）'}
+                          title={saved ? t('assetGen.results.saveDisabledTitle') : t('assetGen.results.saveTitle')}
                           onClick={() => void saveResult(r)}
                         >
-                          {busy === `save:${r.bizId}` ? '保存中…' : saved ? '已保存' : '保存到当前资产'}
+                          {busy === `save:${r.bizId}` ? t('assetGen.actions.saving') : saved ? t('assetGen.actions.saved') : t('assetGen.actions.saveToAsset')}
                         </button>
                         <button
                           className="ghost asset-mini"
                           disabled={!!busy}
                           onClick={() => void deleteResult(r)}
                         >
-                          {saved ? '删除候选' : '移除结果'}
+                          {saved ? t('assetGen.actions.deleteCandidate') : t('assetGen.actions.removeResult')}
                         </button>
                         <button
                           className="ghost asset-mini"
@@ -2050,14 +2089,14 @@ export default function AssetGenPage({
                             setDialog({ kind: 'params', job: activeJob, result: r })
                           }}
                         >
-                          查看参数
+                          {t('assetGen.actions.viewParams')}
                         </button>
                         <button
                           className="ghost asset-mini"
                           disabled={!!busy || !activeJob}
                           onClick={() => { if (activeJob) void regenerate(activeJob) }}
                         >
-                          重新生成
+                          {t('assetGen.actions.regenerate')}
                         </button>
                       </div>
                     </article>
@@ -2073,13 +2112,13 @@ export default function AssetGenPage({
 
         {/* ---------------- 右：参数面板 ---------------- */}
         {rightOpen ? (
-          <section className="ag-panel ag-right" aria-label="生成参数">
+          <section className="ag-panel ag-right" aria-label={t('assetGen.right.aria')}>
             <header className="ag-panel-head">
-              <h2>生成参数</h2>
-              <Tooltip content="折叠参数面板">
+              <h2>{t('assetGen.right.title')}</h2>
+              <Tooltip content={t('assetGen.right.collapse')}>
                 <button
                   className="icon-plain"
-                  aria-label="折叠参数面板"
+                  aria-label={t('assetGen.right.collapse')}
                   onClick={() => setRightOpen(false)}
                 >
                   <Icon name="chevron-right" size={16} />
@@ -2090,19 +2129,19 @@ export default function AssetGenPage({
             <div className="ag-scroll">
               {/* 模型选择（B-21：五态 + 未配置占位，不只显示可用项） */}
               <section className="ag-section">
-                <h3>模型</h3>
-                {modelState === 'loading' && <p className="asset-empty">正在读取模型清单…</p>}
-                {modelState === 'error' && <p className="asset-empty">模型清单读取失败，点右上角「重试」。</p>}
+                <h3>{t('assetGen.right.model')}</h3>
+                {modelState === 'loading' && <p className="asset-empty">{t('assetGen.right.modelLoading')}</p>}
+                {modelState === 'error' && <p className="asset-empty">{t('assetGen.right.modelLoadError')}</p>}
                 {modelState === 'ready' && availableModels.length === 0 && (
                   <div className="ag-empty-inline">
-                    <p className="ag-warn">尚未配置可用的图片生成服务</p>
+                    <p className="ag-warn">{t('assetGen.right.noModelAvailable')}</p>
                     {models.length > 0 && (
                       <ul className="ag-model-reasons">
                         {models.map((m) => (
                           <li key={`${m.providerId}::${m.modelId || m.status}`} className="ag-warn">
                             {m.providerName}
-                            {m.modelId ? ` / ${m.modelId}` : ''}（{MODEL_STATUS_LABEL[m.status]}）：
-                            {m.reason ?? '当前不可用'}
+                            {m.modelId ? ` / ${m.modelId}` : ''}（{t(MODEL_STATUS_KEY[m.status])}）：
+                            {m.reason ?? t('assetGen.right.currentlyUnavailable')}
                           </li>
                         ))}
                       </ul>
@@ -2112,14 +2151,14 @@ export default function AssetGenPage({
                       onClick={() => onOpenModelSettings?.()}
                       disabled={!onOpenModelSettings}
                     >
-                      前往模型与接口设置
+                      {t('assetGen.actions.openModelSettings')}
                     </button>
                   </div>
                 )}
                 {availableModels.length > 0 && (
                   <>
                     <label className="ag-field">
-                      <span>服务商 / 模型</span>
+                      <span>{t('assetGen.right.providerModel')}</span>
                       <select
                         value={currentModel ? `${currentModel.providerId}::${currentModel.modelId}` : ''}
                         onChange={(e) => {
@@ -2134,9 +2173,9 @@ export default function AssetGenPage({
                             value={`${m.providerId}::${m.modelId}`}
                             disabled={m.status !== 'available'}
                           >
-                            {m.providerName} / {m.modelId || '（未配置模型）'}（{MODEL_STATUS_LABEL[m.status]}）
+                            {m.providerName} / {m.modelId || t('assetGen.right.unconfiguredModel')}（{t(MODEL_STATUS_KEY[m.status])}）
                             {defaultModel?.providerId === m.providerId && defaultModel.modelId === m.modelId
-                              ? '（默认）'
+                              ? t('assetGen.right.defaultSuffix')
                               : ''}
                           </option>
                         ))}
@@ -2145,18 +2184,21 @@ export default function AssetGenPage({
                     {currentModel && (
                       <div className="ag-model-summary">
                         <span className={currentModel.status === 'available' ? 'chip c-ok' : 'chip c-missing'}>
-                          {MODEL_STATUS_LABEL[currentModel.status]}
+                          {t(MODEL_STATUS_KEY[currentModel.status])}
                         </span>
                         <span className="muted">
                           {currentModel.providerName} · {currentModel.modelId}
                         </span>
                         <p className="ag-note">
-                          能力来自适配器登记（比例 {currentModel.aspectRatios.join('/') || '—'}，
-                          参考图最多 {currentModel.maxReferenceImages} 张
-                          {currentModel.referencePurposes.length > 0
-                            ? `，参考用途：${currentModel.referencePurposes.map((p) => REF_PURPOSE_LABEL[p]).join('/')}`
-                            : '，不区分参考用途'}）
-                          ；生成张数由工具层按单张请求拆分，不受模型「一次候选数」限制。
+                          {t('assetGen.right.capabilityNote', {
+                            ratios: currentModel.aspectRatios.join('/') || '—',
+                            max: currentModel.maxReferenceImages,
+                            refPurposes: currentModel.referencePurposes.length > 0
+                              ? t('assetGen.right.refPurposes', {
+                                purposes: currentModel.referencePurposes.map((p) => t(REF_PURPOSE_KEY[p])).join('/'),
+                              })
+                              : t('assetGen.right.noRefPurposes'),
+                          })}
                         </p>
                       </div>
                     )}
@@ -2167,15 +2209,15 @@ export default function AssetGenPage({
                         <div key={`${m.providerId}::${m.modelId || m.status}`} className="ag-model-blocked">
                           <p className="ag-warn">
                             {m.providerName}
-                            {m.modelId ? ` / ${m.modelId}` : ''}（{MODEL_STATUS_LABEL[m.status]}）：
-                            {m.reason ?? '当前不可用'}
+                            {m.modelId ? ` / ${m.modelId}` : ''}（{t(MODEL_STATUS_KEY[m.status])}）：
+                            {m.reason ?? t('assetGen.right.currentlyUnavailable')}
                           </p>
                           <button
                             className="ghost asset-mini"
                             onClick={() => onOpenModelSettings?.()}
                             disabled={!onOpenModelSettings}
                           >
-                            前往模型与接口设置
+                            {t('assetGen.actions.openModelSettings')}
                           </button>
                         </div>
                       ))}
@@ -2186,53 +2228,55 @@ export default function AssetGenPage({
               {/* 提示词 */}
               <section className="ag-section">
                 <div className="ag-section-head">
-                  <h3>提示词</h3>
-                  <span className="chip c-pending">{PROMPT_SOURCE_LABEL[promptSource]}</span>
+                  <h3>{t('assetGen.right.prompt')}</h3>
+                  <span className="chip c-pending">{t(PROMPT_SOURCE_KEY[promptSource])}</span>
                 </div>
                 <label className="ag-field">
-                  <span>提示词来源</span>
+                  <span>{t('assetGen.right.promptSource')}</span>
                   <select
                     value={promptSource}
                     onChange={(e) => applyPromptSource(e.target.value as PromptSource)}
-                    aria-label="提示词来源"
+                    aria-label={t('assetGen.right.promptSource')}
                   >
-                    <option value="assetProfile">根据资产资料生成</option>
+                    <option value="assetProfile">{t('assetGen.promptSource.assetProfile')}</option>
                     <option value="anchorPrompt" disabled={!anchorPrompt}>
-                      {anchorPrompt ? '使用锚点提示词' : '使用锚点提示词（当前资产没有）'}
+                      {anchorPrompt
+                        ? t('assetGen.right.anchorPromptOption')
+                        : t('assetGen.right.anchorPromptMissingOption')}
                     </option>
-                    <option value="manual">用户手动编辑</option>
-                    <option value="history">根据历史任务复制</option>
+                    <option value="manual">{t('assetGen.promptSource.manual')}</option>
+                    <option value="history">{t('assetGen.promptSource.history')}</option>
                   </select>
                 </label>
                 {anchorPrompt
-        ? <p className="ag-note">锚点提示词：{zhId(anchorPrompt.bizId)}（{anchorPrompt.purpose ?? 'anchor'}）</p>
-                  : <p className="ag-note">当前资产没有锚点提示词，默认根据资产资料生成。</p>}
+        ? <p className="ag-note">{t('assetGen.right.anchorPromptInfo', { id: zhId(anchorPrompt.bizId), purpose: anchorPrompt.purpose ?? 'anchor' })}</p>
+                  : <p className="ag-note">{t('assetGen.right.noAnchorPromptNote')}</p>}
                 <textarea
                   className="ag-prompt"
                   value={prompt}
                   onChange={(e) => onPromptEdit(e.target.value)}
                   onInput={autoGrowPrompt}
-                  placeholder="描述你想要的一张图（可手动改）"
-                  aria-label="生成提示词"
+                  placeholder={t('assetGen.right.promptPlaceholder')}
+                  aria-label={t('assetGen.right.promptAria')}
                 />
                 <div className="ag-prompt-actions">
-                  <button className="ghost asset-mini" onClick={resetPrompt}>恢复初始提示词</button>
-                  <button className="ghost asset-mini" onClick={() => onPromptEdit('')}>清空</button>
+                  <button className="ghost asset-mini" onClick={resetPrompt}>{t('assetGen.actions.resetPrompt')}</button>
+                  <button className="ghost asset-mini" onClick={() => onPromptEdit('')}>{t('assetGen.actions.clear')}</button>
                   <button
                     className="ghost asset-mini"
-                    onClick={() => void copyPrompt(prompt, '提示词已复制')}
+                    onClick={() => void copyPrompt(prompt, t('assetGen.notices.promptCopied'))}
                     disabled={!prompt.trim()}
                   >
-                    复制
+                    {t('assetGen.actions.copy')}
                   </button>
                 </div>
               </section>
 
               {/* 目标视图（R-032 / B-01）：结果保存进哪个用途，由这里决定 */}
               <section className="ag-section">
-                <h3>目标视图（用途）</h3>
+                <h3>{t('assetGen.right.targetView')}</h3>
                 {viewOptions.length === 0
-                  ? <p className="asset-empty">当前资产类型没有用途/视图维度</p>
+                  ? <p className="asset-empty">{t('assetGen.right.noViews')}</p>
                   : (
                     <>
                       <div className="ag-chips">
@@ -2243,13 +2287,14 @@ export default function AssetGenPage({
                             aria-pressed={viewKind === v.kind}
                             onClick={() => selectViewKind(v.kind)}
                           >
-                            {v.label}
+                            {t(`assetGen.viewKind.${v.kind}`)}
                           </button>
                         ))}
                       </div>
                       <p className="ag-note">
-                        保存结果时写入「{assetKind ? viewKindLabel(viewKind, assetKind) : viewKind}」；
-                        采用与设默认按视图分别进行（R-032）。
+                        {t('assetGen.right.viewSaveNote', {
+                          view: assetKind ? viewKindText(viewKind, assetKind) : viewKind,
+                        })}
                       </p>
                     </>
                   )}
@@ -2257,8 +2302,8 @@ export default function AssetGenPage({
 
               {/* 比例 */}
               <section className="ag-section">
-                <h3>图片比例</h3>
-                {aspectChoices.length === 0 && <p className="asset-empty">当前模型没有登记可用比例</p>}
+                <h3>{t('assetGen.right.aspect')}</h3>
+                {aspectChoices.length === 0 && <p className="asset-empty">{t('assetGen.right.noAspect')}</p>}
                 <div className="ag-chips">
                   {aspectChoices.map((r) => (
                     <button
@@ -2275,7 +2320,7 @@ export default function AssetGenPage({
 
               {/* 数量 */}
               <section className="ag-section">
-                <h3>生成数量</h3>
+                <h3>{t('assetGen.right.count')}</h3>
                 <div className="ag-chips">
                   {countChoices.map((c) => (
                     <button
@@ -2285,117 +2330,114 @@ export default function AssetGenPage({
                       disabled={!c.enabled}
                       onClick={() => setCount(c.value)}
                     >
-                      {c.value} 张
+                      {t('assetGen.right.countOption', { n: c.value })}
                     </button>
                   ))}
                 </div>
                 <p className="ag-note">
-                  预计提交任务数：{count} 条；选 {count} 张会拆成 {count} 次单图请求提交到同一任务
-                  （不依赖服务商是否支持一次多张）。
+                  {t('assetGen.right.countNote', { n: count })}
                 </p>
               </section>
 
               {/* 费用 */}
               <section className="ag-section">
-                <h3>费用</h3>
+                <h3>{t('assetGen.right.cost')}</h3>
                 <p className="ag-note">
-                  费用以服务商实际计费为准。
-                  {currentModel?.costEstimate
-                    ? '（该服务商支持费用预估，本版没有接入价格表，不编造价格）'
-                    : ''}
+                  {t('assetGen.right.costNote')}
+                  {currentModel?.costEstimate ? t('assetGen.right.costEstimateNote') : ''}
                 </p>
               </section>
 
               {/* B-14 / B-16：只有高级模式才展示高级区；参数逐项按能力登记显示 */}
               {mode === 'advanced' && (
                 <section className="ag-section">
-                  <h3>高级设置</h3>
-                  {!currentModel && <p className="asset-empty">先在「模型」里选一个可用模型</p>}
+                  <h3>{t('assetGen.right.advanced')}</h3>
+                  {!currentModel && <p className="asset-empty">{t('assetGen.right.pickModelFirst')}</p>}
                   {currentModel && (
                     <div className="ag-advanced">
                       {currentModel.sizes.length > 0 && (
                         <label className="ag-field">
-                          <span>尺寸</span>
+                          <span>{t('assetGen.right.size')}</span>
                           <select value={size} onChange={(e) => setSize(e.target.value)}>
-                            <option value="">模型默认</option>
+                            <option value="">{t('assetGen.right.modelDefault')}</option>
                             {currentModel.sizes.map((s) => <option key={s} value={s}>{s}</option>)}
                           </select>
                         </label>
                       )}
                       {currentModel.resolutions.length > 0 && (
                         <label className="ag-field">
-                          <span>分辨率</span>
+                          <span>{t('assetGen.right.resolution')}</span>
                           <select value={resolution} onChange={(e) => setResolution(e.target.value)}>
-                            <option value="">模型默认</option>
+                            <option value="">{t('assetGen.right.modelDefault')}</option>
                             {currentModel.resolutions.map((s) => <option key={s} value={s}>{s}</option>)}
                           </select>
                         </label>
                       )}
                       {currentModel.supportsNegativePrompt && (
                         <label className="ag-field">
-                          <span>负面提示词</span>
+                          <span>{t('assetGen.right.negativePrompt')}</span>
                           <textarea
                             rows={3}
                             value={negativePrompt}
                             onChange={(e) => setNegativePrompt(e.target.value)}
-                            placeholder="不希望出现的内容；只对登记了该能力的模型可见"
+                            placeholder={t('assetGen.right.negativePromptPlaceholder')}
                           />
                         </label>
                       )}
                       {currentModel.qualityLevels.length > 0 && (
                         <label className="ag-field">
-                          <span>质量等级</span>
+                          <span>{t('assetGen.right.quality')}</span>
                           <select value={quality} onChange={(e) => setQuality(e.target.value)}>
-                            <option value="">模型默认</option>
+                            <option value="">{t('assetGen.right.modelDefault')}</option>
                             {currentModel.qualityLevels.map((q) => <option key={q} value={q}>{q}</option>)}
                           </select>
                         </label>
                       )}
                       {currentModel.supportsSeed && (
                         <label className="ag-field">
-                          <span>随机种子</span>
+                          <span>{t('assetGen.right.seed')}</span>
                           <input
                             value={seedText}
                             onChange={(e) => setSeedText(e.target.value)}
                             inputMode="numeric"
-                            placeholder="留空 = 模型随机"
+                            placeholder={t('assetGen.right.seedPlaceholder')}
                           />
                         </label>
                       )}
                       {currentModel.supportsStyleStrength && (
                         <label className="ag-field">
-                          <span>风格强度（0–1）</span>
+                          <span>{t('assetGen.right.styleStrength')}</span>
                           <input
                             value={styleStrengthText}
                             onChange={(e) => setStyleStrengthText(e.target.value)}
                             inputMode="decimal"
-                            placeholder="留空 = 模型默认"
+                            placeholder={t('assetGen.right.leaveBlankDefault')}
                           />
                         </label>
                       )}
                       {currentModel.supportsReferenceWeight && (
                         <label className="ag-field">
-                          <span>参考图权重（0–1）</span>
+                          <span>{t('assetGen.right.referenceWeight')}</span>
                           <input
                             value={referenceWeightText}
                             onChange={(e) => setReferenceWeightText(e.target.value)}
                             inputMode="decimal"
-                            placeholder="留空 = 模型默认"
+                            placeholder={t('assetGen.right.leaveBlankDefault')}
                           />
                         </label>
                       )}
                       {currentModel.outputFormats.length > 0 && (
                         <label className="ag-field">
-                          <span>输出格式</span>
+                          <span>{t('assetGen.right.outputFormat')}</span>
                           <select value={outputFormat} onChange={(e) => setOutputFormat(e.target.value)}>
-                            <option value="">模型默认</option>
+                            <option value="">{t('assetGen.right.modelDefault')}</option>
                             {currentModel.outputFormats.map((f) => <option key={f} value={f}>{f}</option>)}
                           </select>
                         </label>
                       )}
                       {!hasAdvancedParams && (
                         <p className="ag-note">
-                          当前模型没有登记额外高级参数，按 R-017 不显示（不按模型名猜参数）。
+                          {t('assetGen.right.noAdvancedParams')}
                         </p>
                       )}
                     </div>
@@ -2404,42 +2446,42 @@ export default function AssetGenPage({
               )}
               {mode === 'standard' && (
                 <p className="ag-note ag-standard-note">
-                  标准生成只展示提示词、比例、数量与生成按钮；更多参数在「高级设置」。
+                  {t('assetGen.right.standardNote')}
                 </p>
               )}
 
               {/* B-17 / B-18 / B-19：参考图三来源 + 文件名 + 用途 */}
               <section className="ag-section">
-                <h3>参考图（手动 {selectedRefs.length} / {maxRefs} 张）</h3>
-                <div className="ag-ref-summary" aria-label="参考图张数汇总">
-                  <span>手动参考 <strong>{selectedRefs.length}</strong> 张</span>
-                  <span>自动引用 <strong>{autoReferences.length}</strong> 张</span>
+                <h3>{t('assetGen.right.refsTitle', { n: selectedRefs.length, max: maxRefs })}</h3>
+                <div className="ag-ref-summary" aria-label={t('assetGen.right.refsSummaryAria')}>
+                  <span>{t('assetGen.right.manualRefsPrefix')}<strong>{selectedRefs.length}</strong>{t('assetGen.right.refsUnit')}</span>
+                  <span>{t('assetGen.right.autoRefsPrefix')}<strong>{autoReferences.length}</strong>{t('assetGen.right.refsUnit')}</span>
                   <span>
-                    本次将发送 <strong>{referenceSendCount}</strong> 张
-                    {`（手动 ${selectedRefs.length} + 自动 ${autoReferences.length}`}
+                    {t('assetGen.right.sendPrefix')}<strong>{referenceSendCount}</strong>
+                    {t('assetGen.right.sendUnit', {
+                      manual: selectedRefs.length,
+                      auto: autoReferences.length,
+                    })}
                     {autoRefDuplicateCount > 0
-                      ? `，与手动重复 ${autoRefDuplicateCount} 张已去重）`
-                      : '）'}
+                      ? t('assetGen.right.sendDedupSuffix', { n: autoRefDuplicateCount })
+                      : t('assetGen.right.sendClose')}
                   </span>
                 </div>
 
                 {current.assetType === 'prop' && containsPerson === 'character'
                   && autoReferenceRows.length === 0 && (
-                    <p className="ag-note ag-fail" aria-label="道具缺少角色引用">
-                      道具声明画面中会出现已建角色（contains_person=character），
-                      但还没有 asset_reference（道具 → 角色）；生成会缺少角色参考图，
-                      请先到资产详情的「引用资产」里补一条引用。
+                    <p className="ag-note ag-fail" aria-label={t('assetGen.right.propMissingRefAria')}>
+                      {t('assetGen.right.propMissingRefNote')}
                     </p>
                   )}
 
                 {/* 自动引用：来自 asset.detail.references（道具 → 角色），生成前必须看得见 */}
                 {autoReferenceRows.length > 0 && (
-                  <div className="ag-auto-refs" aria-label="自动引用（道具引用角色）">
-                    <h4 className="ag-subhead">自动引用（道具 → 角色）</h4>
+                  <div className="ag-auto-refs" aria-label={t('assetGen.right.autoRefsAria')}>
+                    <h4 className="ag-subhead">{t('assetGen.right.autoRefsTitle')}</h4>
                     {autoReferences.length === 0 ? (
                       <p className="ag-note ag-fail">
-                          角色还没有可用已采用图，生成会失败；
-                        先去角色资产采用一张图，或到资产详情的「引用资产」里改掉这条引用。
+                        {t('assetGen.right.autoRefNoAdopted')}
                       </p>
                     ) : (
                       <div className="ag-auto-ref-list">
@@ -2454,13 +2496,15 @@ export default function AssetGenPage({
                               <span className="ag-ref-auto-role">{r.target.name}</span>
                               <span className="muted">
                                 {r.relationType === 'face'
-                                  ? '面部特写'
+                                  ? t('assetGen.relation.face')
                                   : r.relationType === 'body'
-                                    ? '全身 / 三视图'
-                                    : `非法类型：${r.relationType || '（空）'}`}
+                                    ? t('assetGen.relation.body')
+                                    : t('assetGen.relation.invalid', {
+                                      type: r.relationType || t('assetGen.relation.empty'),
+                                    })}
                               </span>
                               <span className="muted">
-                                {r.image.versionBizId} · {viewKindLabel(r.image.viewKind, 'character')}
+                                {r.image.versionBizId} · {viewKindText(r.image.viewKind, 'character')}
                               </span>
                             </span>
                           </article>
@@ -2469,15 +2513,17 @@ export default function AssetGenPage({
                     )}
                     {autoReferencesMissing.length > 0 && autoReferences.length > 0 && (
                       <p className="ag-note ag-fail">
-                          角色还没有可用已采用图，生成会失败：
+                        {t('assetGen.right.autoRefsMissingPrefix')}
                         {autoReferencesMissing
-                          .map((r) => `「${r.target.name}」（${r.relationType}）`)
-                          .join('、')}
+                          .map((r) => t('assetGen.right.autoRefsMissingItem', {
+                            name: r.target.name,
+                            relation: r.relationType,
+                          }))
+                          .join(t('assetGen.separators.list'))}
                       </p>
                     )}
                     <p className="ag-note">
-                      自动引用由后端在提交时并入参考图；与手动参考相同的图不会重复发送。
-                      引用错了到道具详情的「引用资产」里改。
+                      {t('assetGen.right.autoRefsNote')}
                     </p>
                   </div>
                 )}
@@ -2486,18 +2532,18 @@ export default function AssetGenPage({
                   <button
                     className="ghost asset-mini"
                     disabled={!!busy}
-        title="从当前项目素材库里选图片（按素材编号引用，不建资产版本）"
+        title={t('assetGen.right.pickFromLibraryTitle')}
                     onClick={openLibrary}
                   >
-                    从素材库选择
+                    {t('assetGen.actions.pickFromLibrary')}
                   </button>
                   <button
                     className="ghost asset-mini"
                     disabled={!!busy}
-                    title="选本地图片 → 登记进项目素材库 → 作为参考图（不建资产候选）"
+                    title={t('assetGen.right.localImportTitle')}
                     onClick={() => void importLocalRefs()}
                   >
-                    {busy === 'refImport' ? '导入中…' : '本地导入为参考'}
+                    {busy === 'refImport' ? t('assetGen.actions.importing') : t('assetGen.actions.localImportAsRef')}
                   </button>
                 </div>
 
@@ -2509,27 +2555,27 @@ export default function AssetGenPage({
                           {r.relPath && thumbs[r.relPath]
                             ? <img src={thumbs[r.relPath]} alt={r.fileName} />
                             : r.relPath && thumbFailed[r.relPath]
-                              ? <span className="asset-thumb-fail">读不到</span>
+                              ? <span className="asset-thumb-fail">{t('assetGen.common.unreadable')}</span>
                               : <span className="asset-thumb-ph">…</span>}
                         </span>
                         <div className="ag-ref-selected-main">
                           <span className="ag-ref-file" title={r.relPath || r.fileName}>{r.fileName}</span>
                           <span className="muted ag-ref-id">
-                            {REF_SOURCE_LABEL[r.source]} · {r.versionBizId ?? r.mediaFileBizId}
+                            {t(REF_SOURCE_KEY[r.source])} · {r.versionBizId ?? r.mediaFileBizId}
                           </span>
                           <label className="ag-ref-purpose">
-                            <span>用途</span>
+                            <span>{t('assetGen.right.purpose')}</span>
                             <select
                               value={r.purpose ?? ''}
                               disabled={!supportsRefPurposes}
                               title={supportsRefPurposes
-                                ? '参考图用途（UI-07 §9.5）'
-                                : '当前模型未登记参考图用途能力，按普通参考传入'}
+                                ? t('assetGen.right.refPurposeTitle')
+                                : t('assetGen.right.refPurposeUnsupportedTitle')}
                               onChange={(e) => setRefPurpose(r.key, e.target.value as ReferencePurpose | '')}
                             >
-                              <option value="">普通参考</option>
+                              <option value="">{t('assetGen.right.plainReference')}</option>
                               {(currentModel?.referencePurposes ?? REF_PURPOSE_ORDER).map((p) => (
-                                <option key={p} value={p}>{REF_PURPOSE_LABEL[p]}</option>
+                                <option key={p} value={p}>{t(REF_PURPOSE_KEY[p])}</option>
                               ))}
                             </select>
                           </label>
@@ -2537,18 +2583,18 @@ export default function AssetGenPage({
                         <button
                           className="ghost asset-mini danger"
                           onClick={() => removeRef(r.key)}
-                          title="从本次参考图里移除（不删除文件）"
+                          title={t('assetGen.right.removeRefTitle')}
                         >
-                          移除
+                          {t('assetGen.actions.remove')}
                         </button>
                       </article>
                     ))}
                   </div>
                 )}
 
-                <h4 className="ag-subhead">当前资产已有图片</h4>
+                <h4 className="ag-subhead">{t('assetGen.right.assetImagesTitle')}</h4>
                 {assetRefCandidates.length === 0 && (
-                  <p className="asset-empty">当前资产还没有可作参考的图片</p>
+                  <p className="asset-empty">{t('assetGen.right.noAssetImages')}</p>
                 )}
                 <div className="ag-ref-list">
                   {assetRefCandidates.map((v) => (
@@ -2562,20 +2608,20 @@ export default function AssetGenPage({
                         {thumbs[v.relPath]
                           ? <img src={thumbs[v.relPath]} alt={v.fileName} />
                           : thumbFailed[v.relPath]
-                            ? <span className="asset-thumb-fail">读不到</span>
+                            ? <span className="asset-thumb-fail">{t('assetGen.common.unreadable')}</span>
                             : <span className="asset-thumb-ph">…</span>}
                       </span>
                       <span className="ag-ref-meta">
                         <span className="ag-ref-file" title={v.fileName}>{v.fileName}</span>
-                        <span className="muted">{REVIEW_LABEL[v.reviewStatus]} · {zhId(v.bizId)}</span>
+                        <span className="muted">{t(REVIEW_KEY[v.reviewStatus])} · {zhId(v.bizId)}</span>
                       </span>
                     </label>
                   ))}
                 </div>
                 <p className="ag-note">
                   {currentModel && !currentModel.supportsMultiReference
-                    ? '当前模型不支持多参考图，最多选 1 张。'
-                    : `参考图最多 ${maxRefs} 张（UI-07 §9.4）；读不到的文件不允许提交。`}
+                    ? t('assetGen.right.singleRefNote')
+                    : t('assetGen.right.refsMaxNote', { max: maxRefs })}
                 </p>
               </section>
             </div>
@@ -2585,14 +2631,17 @@ export default function AssetGenPage({
               <button
                 className="primary ag-submit-btn"
                 disabled={!canSubmit || noModel}
-                title={firstFail ? `提交前校验未通过：${firstFail.label}` : '创建图片任务'}
+                title={firstFail
+                  ? t('assetGen.submit.precheckTitle', { label: firstFail.label })
+                  : t('assetGen.submit.createTitle')}
                 onClick={() => void doGenerate()}
               >
-                {busy === 'generate' ? '正在提交…' : '生成图片'}
+                {busy === 'generate' ? t('assetGen.actions.submitting') : t('assetGen.actions.generate')}
               </button>
               {firstFail && (
-                <p className="ag-note ag-fail">校验未通过：{firstFail.label}
-                  {firstFail.reason ? `（${firstFail.reason}）` : ''}
+                <p className="ag-note ag-fail">
+                  {t('assetGen.submit.failed', { label: firstFail.label })}
+                  {firstFail.reason ? t('assetGen.submit.failedReason', { reason: firstFail.reason }) : ''}
                 </p>
               )}
             </div>
@@ -2600,41 +2649,41 @@ export default function AssetGenPage({
         ) : (
           <button
             className="asset-collapsed-strip"
-            title="展开生成参数"
-            aria-label="展开生成参数"
+            title={t('assetGen.right.expand')}
+            aria-label={t('assetGen.right.expand')}
             onClick={() => setRightOpen(true)}
           >
-            « 参数
+            {t('assetGen.right.expandStrip')}
           </button>
         )}
       </div>
 
       {/* ---------------- 弹窗：批量保存 / 批量删除选中结果 ---------------- */}
       {dialog?.kind === 'batchSave' && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="保存选中结果">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assetGen.batchSave.aria')}>
           <div className="asset-dialog asset-confirm-dialog">
             <header className="asset-dialog-head">
-              <h2>保存选中结果</h2>
+              <h2>{t('assetGen.batchSave.title')}</h2>
             </header>
             <div className="asset-dialog-body">
-              <p>将保存选中的 {dialog.ids.length} 条结果到当前资产，是否继续？</p>
+              <p>{t('assetGen.batchSave.confirm', { n: dialog.ids.length })}</p>
               <p className="muted">
-                只有已下载完成的结果可以保存；保存后是候选，不自动采用、不自动设为默认。
+                {t('assetGen.batchSave.hint')}
               </p>
               {checkedSavableCount < dialog.ids.length && (
                 <p className="asset-warn">
-                  其中有 {dialog.ids.length - checkedSavableCount} 条还没下载完成，将跳过。
+                  {t('assetGen.batchSave.skipHint', { n: dialog.ids.length - checkedSavableCount })}
                 </p>
               )}
             </div>
             <footer className="asset-dialog-foot">
-              <button className="ghost" onClick={() => setDialog(null)} disabled={!!busy}>取消</button>
+              <button className="ghost" onClick={() => setDialog(null)} disabled={!!busy}>{t('assetGen.actions.cancel')}</button>
               <button
                 className="primary"
                 onClick={() => void saveSelected(dialog.ids)}
                 disabled={!!busy || checkedSavableCount === 0}
               >
-                {busy === 'saveBatch' ? '保存中…' : '确认保存'}
+                {busy === 'saveBatch' ? t('assetGen.actions.saving') : t('assetGen.batchSave.confirmAction')}
               </button>
             </footer>
           </div>
@@ -2642,26 +2691,25 @@ export default function AssetGenPage({
       )}
 
       {dialog?.kind === 'batchDelete' && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="删除选中结果">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assetGen.batchDelete.aria')}>
           <div className="asset-dialog asset-confirm-dialog">
             <header className="asset-dialog-head">
-              <h2>删除选中结果</h2>
+              <h2>{t('assetGen.batchDelete.title')}</h2>
             </header>
             <div className="asset-dialog-body">
-              <p>将删除选中的 {dialog.ids.length} 条结果，是否继续？</p>
+              <p>{t('assetGen.batchDelete.confirm', { n: dialog.ids.length })}</p>
               <p>
-                已保存为候选的做逻辑删除（从候选列表隐藏，文件与任务记录保留）；
-                还没保存的只从本次结果区移除，不删除文件、不影响任务记录。
+                {t('assetGen.batchDelete.hint')}
               </p>
             </div>
             <footer className="asset-dialog-foot">
-              <button className="ghost" onClick={() => setDialog(null)} disabled={!!busy}>取消</button>
+              <button className="ghost" onClick={() => setDialog(null)} disabled={!!busy}>{t('assetGen.actions.cancel')}</button>
               <button
                 className="danger"
                 onClick={() => void deleteSelected(dialog.ids)}
                 disabled={!!busy}
               >
-                {busy === 'deleteBatch' ? '删除中…' : '确认删除'}
+                {busy === 'deleteBatch' ? t('assetGen.actions.deleting') : t('assetGen.batchDelete.confirmAction')}
               </button>
             </footer>
           </div>
@@ -2670,35 +2718,39 @@ export default function AssetGenPage({
 
       {/* ---------------- B-22 弹窗：导入外部图片（可记录外部工具名） ---------------- */}
       {importOpen && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="导入外部图片">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assetGen.externalImport.aria')}>
           <div className="asset-dialog asset-confirm-dialog">
             <header className="asset-dialog-head">
-              <h2>导入外部图片</h2>
-              <Tooltip content="关闭">
-                <button className="icon-plain" aria-label="关闭" onClick={() => setImportOpen(false)}>×</button>
+              <h2>{t('assetGen.externalImport.title')}</h2>
+              <Tooltip content={t('assetGen.actions.close')}>
+                <button className="icon-plain" aria-label={t('assetGen.actions.close')} onClick={() => setImportOpen(false)}>×</button>
               </Tooltip>
             </header>
             <div className="asset-dialog-body">
               <p className="muted">
-                导入到 {TYPE_LABEL[current.assetType]}「{assetName}」的「
-                {assetKind ? viewKindLabel(viewKind, assetKind) : '未指定'}」视图；
-                进入候选，不自动采用、不自动设默认。
+                {t('assetGen.externalImport.description', {
+                  type: t(TYPE_LABEL_KEY[current.assetType]),
+                  asset: assetName,
+                  view: assetKind
+                    ? viewKindText(viewKind, assetKind)
+                    : t('assetGen.externalImport.unspecifiedView'),
+                })}
               </p>
               <label className="ag-field">
-                <span>外部工具名称（可选）</span>
+                <span>{t('assetGen.externalImport.toolLabel')}</span>
                 <input
                   value={importTool}
                   onChange={(e) => setImportTool(e.target.value)}
-                      placeholder="如即梦 / 其他；只作来源记录"
+                      placeholder={t('assetGen.externalImport.toolPlaceholder')}
                   maxLength={60}
                 />
               </label>
-          <p className="muted">确认后弹出系统文件选择框；支持常见图片格式。</p>
+          <p className="muted">{t('assetGen.externalImport.hint')}</p>
             </div>
             <footer className="asset-dialog-foot">
-              <button className="ghost" onClick={() => setImportOpen(false)} disabled={!!busy}>取消</button>
+              <button className="ghost" onClick={() => setImportOpen(false)} disabled={!!busy}>{t('assetGen.actions.cancel')}</button>
               <button className="primary" onClick={() => void importExternal()} disabled={!!busy}>
-                {busy === 'import' ? '导入中…' : '选择文件并导入'}
+                {busy === 'import' ? t('assetGen.actions.importing') : t('assetGen.externalImport.chooseAndImport')}
               </button>
             </footer>
           </div>
@@ -2707,12 +2759,12 @@ export default function AssetGenPage({
 
       {/* ---------------- B-17 弹窗：从素材库选择参考图 ---------------- */}
       {libOpen && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="从素材库选择参考图">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assetGen.library.aria')}>
           <div className="asset-dialog ag-library-dialog">
             <header className="asset-dialog-head">
-              <h2>从素材库选择参考图</h2>
-              <Tooltip content="关闭">
-                <button className="icon-plain" aria-label="关闭" onClick={() => setLibOpen(false)}>
+              <h2>{t('assetGen.library.title')}</h2>
+              <Tooltip content={t('assetGen.actions.close')}>
+                <button className="icon-plain" aria-label={t('assetGen.actions.close')} onClick={() => setLibOpen(false)}>
                   <Icon name="close" size={16} />
                 </button>
               </Tooltip>
@@ -2720,23 +2772,23 @@ export default function AssetGenPage({
             <div className="ag-history-filter">
               <input
                 className="ag-picker-search"
-              placeholder="搜索文件名 / 素材编号"
+              placeholder={t('assetGen.library.searchPlaceholder')}
                 value={libQuery}
                 onChange={(e) => setLibQuery(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') void loadLibrary(libQuery) }}
               />
               <button className="ghost asset-mini" onClick={() => void loadLibrary(libQuery)}>
-                搜索
+                {t('assetGen.library.search')}
               </button>
               <span className="muted">
-                已选 {selectedRefs.length} / {maxRefs}；点一行加入参考图
+                {t('assetGen.library.selectedHint', { n: selectedRefs.length, max: maxRefs })}
               </span>
             </div>
             <div className="asset-dialog-body ag-library-body">
-              {libState === 'loading' && <p className="asset-empty">正在读取素材库…</p>}
-              {libState === 'error' && <p className="ag-warn">素材库读取失败：{libError}</p>}
+              {libState === 'loading' && <p className="asset-empty">{t('assetGen.library.loading')}</p>}
+              {libState === 'error' && <p className="ag-warn">{t('assetGen.library.loadFailed', { error: libError ?? '' })}</p>}
               {libState === 'ready' && libRows.length === 0 && (
-                <p className="asset-empty">没有匹配的图片素材。可以先用「本地导入为参考」。</p>
+                <p className="asset-empty">{t('assetGen.library.empty')}</p>
               )}
               {libState === 'ready' && libRows.map((row) => {
                 const selected = selectedRefs.some((r) => r.mediaFileBizId === row.bizId)
@@ -2747,8 +2799,8 @@ export default function AssetGenPage({
                     className={`ag-library-item${selected ? ' on' : ''}`}
                     disabled={selected || broken}
                     title={broken
-                      ? `文件状态：${row.status}；先修好文件再引用`
-                      : selected ? '已经在参考图里' : '加入参考图'}
+                      ? t('assetGen.library.brokenTitle', { status: row.status })
+                      : selected ? t('assetGen.library.selectedTitle') : t('assetGen.library.addTitle')}
                     onClick={() => {
                       addRefs([{
                         key: `f:${row.bizId}`,
@@ -2768,14 +2820,14 @@ export default function AssetGenPage({
                       </span>
                         <span className="muted">{zhId(row.bizId)}</span>
                     </span>
-                    <span className="muted">{row.mediaType} · {row.status}{broken ? '（不可用）' : ''}</span>
-                    <span className="chip">{selected ? '已加入' : '加入'}</span>
+                    <span className="muted">{row.mediaType} · {row.status}{broken ? t('assetGen.library.unavailableSuffix') : ''}</span>
+                    <span className="chip">{selected ? t('assetGen.library.added') : t('assetGen.library.add')}</span>
                   </button>
                 )
               })}
             </div>
             <footer className="asset-dialog-foot">
-              <button className="ghost" onClick={() => setLibOpen(false)}>关闭</button>
+              <button className="ghost" onClick={() => setLibOpen(false)}>{t('assetGen.actions.close')}</button>
             </footer>
           </div>
         </div>
@@ -2794,39 +2846,42 @@ export default function AssetGenPage({
 
       {/* ---------------- 弹窗：生成参数快照 ---------------- */}
       {dialog?.kind === 'params' && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="查看生成参数">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assetGen.params.aria')}>
           <div className="asset-dialog asset-info-dialog">
             <header className="asset-dialog-head">
-              <h2>生成参数快照</h2>
-              <Tooltip content="关闭">
-                <button className="icon-plain" aria-label="关闭" onClick={() => setDialog(null)}>
+              <h2>{t('assetGen.params.title')}</h2>
+              <Tooltip content={t('assetGen.actions.close')}>
+                <button className="icon-plain" aria-label={t('assetGen.actions.close')} onClick={() => setDialog(null)}>
                   <Icon name="close" size={16} />
                 </button>
               </Tooltip>
             </header>
             <div className="asset-dialog-body">
               <dl className="asset-kv">
-                <dt>任务编号</dt><dd>{zhId(dialog.job.bizId)}</dd>
-                <dt>服务商 / 模型</dt><dd>{dialog.job.providerId} / {dialog.job.modelId}</dd>
-                <dt>任务状态</dt><dd>{JOB_STATUS_LABEL[dialog.job.status]}</dd>
-                <dt>提交时间</dt><dd>{fmtTime(dialog.job.submittedAt ?? dialog.job.createdAt)}</dd>
-                <dt>结果编号</dt><dd className="mono">{dialog.result?.bizId ?? '—'}</dd>
-                <dt>文件状态</dt><dd>{dialog.result ? FILE_STATUS_LABEL[dialog.result.fileStatus] : '—'}</dd>
-                <dt>落盘路径</dt><dd className="mono">{dialog.result?.localPath ?? '—'}</dd>
-                <dt>提示词</dt>
-                <dd className="ag-pre">{String((dialog.job.request ?? {}).prompt ?? '（无快照）')}</dd>
-                <dt>参数</dt>
+                <dt>{t('assetGen.params.jobId')}</dt><dd>{zhId(dialog.job.bizId)}</dd>
+                <dt>{t('assetGen.params.providerModel')}</dt><dd>{dialog.job.providerId} / {dialog.job.modelId}</dd>
+                <dt>{t('assetGen.params.status')}</dt><dd>{t(`assetGen.jobStatus.${dialog.job.status}`, { defaultValue: dialog.job.status })}</dd>
+                <dt>{t('assetGen.params.submittedAt')}</dt><dd>{fmtTime(dialog.job.submittedAt ?? dialog.job.createdAt)}</dd>
+                <dt>{t('assetGen.params.resultId')}</dt><dd className="mono">{dialog.result?.bizId ?? '—'}</dd>
+                <dt>{t('assetGen.params.fileStatus')}</dt><dd>{dialog.result ? t(`assetGen.fileStatus.${dialog.result.fileStatus}`) : '—'}</dd>
+                <dt>{t('assetGen.params.localPath')}</dt><dd className="mono">{dialog.result?.localPath ?? '—'}</dd>
+                <dt>{t('assetGen.params.prompt')}</dt>
+                <dd className="ag-pre">{String((dialog.job.request ?? {}).prompt ?? t('assetGen.params.noSnapshot'))}</dd>
+                <dt>{t('assetGen.params.params')}</dt>
                 <dd className="ag-pre">{JSON.stringify(snapshotOf(dialog.job), null, 2)}</dd>
               </dl>
             </div>
             <footer className="asset-dialog-foot">
               <button
                 className="ghost"
-                onClick={() => void copyPrompt(String((dialog.job.request ?? {}).prompt ?? ''), '已复制当时的提示词')}
+                onClick={() => void copyPrompt(
+                  String((dialog.job.request ?? {}).prompt ?? ''),
+                  t('assetGen.notices.snapshotPromptCopied'),
+                )}
               >
-                复制当时的提示词
+                {t('assetGen.params.copyPrompt')}
               </button>
-              <button className="ghost" onClick={() => setDialog(null)}>关闭</button>
+              <button className="ghost" onClick={() => setDialog(null)}>{t('assetGen.actions.close')}</button>
             </footer>
           </div>
         </div>
@@ -2834,33 +2889,33 @@ export default function AssetGenPage({
 
       {/* ---------------- 弹窗：生成历史 ---------------- */}
       {historyOpen && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="生成历史">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assetGen.history.aria')}>
           <div className="asset-dialog ag-history-dialog">
             <header className="asset-dialog-head">
-              <h2>生成历史 · {assetName}</h2>
-              <Tooltip content="关闭">
-                <button className="icon-plain" aria-label="关闭" onClick={() => setHistoryOpen(false)}>
+              <h2>{t('assetGen.history.title', { asset: assetName })}</h2>
+              <Tooltip content={t('assetGen.actions.close')}>
+                <button className="icon-plain" aria-label={t('assetGen.actions.close')} onClick={() => setHistoryOpen(false)}>
                   <Icon name="close" size={16} />
                 </button>
               </Tooltip>
             </header>
             <div className="ag-history-filter">
               <label className="ag-field">
-                <span>状态筛选</span>
+                <span>{t('assetGen.history.statusFilter')}</span>
                 <select
                   value={historyStatus}
                   onChange={(e) => setHistoryStatus(e.target.value as JobStatus | 'all')}
                 >
-                  <option value="all">全部状态</option>
-                  {(Object.keys(JOB_STATUS_LABEL) as JobStatus[]).map((s) => (
-                    <option key={s} value={s}>{JOB_STATUS_LABEL[s]}</option>
+                  <option value="all">{t('assetGen.history.allStatuses')}</option>
+                  {JOB_STATUSES.map((s) => (
+                    <option key={s} value={s}>{t(`assetGen.jobStatus.${s}`)}</option>
                   ))}
                 </select>
               </label>
-              <span className="muted">共 {historyJobs.length} 条（按本资产筛选）</span>
+              <span className="muted">{t('assetGen.history.count', { n: historyJobs.length })}</span>
             </div>
             <div className="asset-dialog-body ag-history-body">
-              {historyJobs.length === 0 && <p className="asset-empty">该资产还没有符合筛选的生成记录。</p>}
+              {historyJobs.length === 0 && <p className="asset-empty">{t('assetGen.history.empty')}</p>}
               {historyJobs.map((j) => (
                 <div className={`ag-history-row${activeJobId === j.bizId ? ' on' : ''}`} key={j.bizId}>
                   <div className="ag-history-main">
@@ -2869,11 +2924,11 @@ export default function AssetGenPage({
                     <span className="muted">{fmtTime(j.createdAt)}</span>
                     <span>{j.providerId}</span>
                     <span>{j.modelId}</span>
-                    <span className="chip">{JOB_STATUS_LABEL[j.status]}</span>
+                    <span className="chip">{t(`assetGen.jobStatus.${j.status}`, { defaultValue: j.status })}</span>
                     <span className="muted">
-                      {String((j.request ?? {}).requestedCount ?? (j.request ?? {}).n ?? 1)} 张
+                      {t('assetGen.common.imageCount', { n: String((j.request ?? {}).requestedCount ?? (j.request ?? {}).n ?? 1) })}
                       {typeof (j.request ?? {}).batchGroupId === 'string'
-                        ? ` · 批次 ${String((j.request ?? {}).batchGroupId)}`
+                        ? t('assetGen.history.batchSuffix', { batch: String((j.request ?? {}).batchGroupId) })
                         : ''}
                     </span>
                   </div>
@@ -2887,30 +2942,30 @@ export default function AssetGenPage({
                         setDialog({ kind: 'params', job: j })
                       }}
                     >
-                      查看当时提示词 / 参数
+                      {t('assetGen.history.viewSnapshot')}
                     </button>
                     <button
                       className="ghost asset-mini"
                       disabled={!onOpenTask}
-                      title={onOpenTask ? '到任务中心定位这条任务' : '当前入口不可用'}
+                      title={onOpenTask ? t('assetGen.history.locateTitle') : t('assetGen.actions.entryUnavailable')}
                       onClick={() => { setHistoryOpen(false); onOpenTask?.(j.bizId) }}
                     >
-                      查看详情
+                      {t('assetGen.actions.viewDetails')}
                     </button>
                     <button
                       className="ghost asset-mini"
                       disabled={!!busy}
                       onClick={() => { setHistoryOpen(false); void regenerate(j) }}
                     >
-                      按这条重新生成
+                      {t('assetGen.history.regenerateFrom')}
                     </button>
                   </div>
-                  <p className="ag-history-prompt">{String((j.request ?? {}).prompt ?? '（无提示词快照）')}</p>
+                  <p className="ag-history-prompt">{String((j.request ?? {}).prompt ?? t('assetGen.history.noPromptSnapshot'))}</p>
                 </div>
               ))}
             </div>
             <footer className="asset-dialog-foot">
-              <button className="ghost" onClick={() => setHistoryOpen(false)}>关闭</button>
+              <button className="ghost" onClick={() => setHistoryOpen(false)}>{t('assetGen.actions.close')}</button>
             </footer>
           </div>
         </div>
@@ -2925,43 +2980,43 @@ export default function AssetGenPage({
             || a.assetBizId.toLowerCase().includes(q)
             || (a.description ?? '').toLowerCase().includes(q))
         return (
-          <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="更换资产">
+          <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assetGen.picker.aria')}>
             <div className="asset-dialog ag-picker-dialog">
               <header className="asset-dialog-head">
-                <h2>更换资产</h2>
-                <Tooltip content="关闭">
-                  <button className="icon-plain" aria-label="关闭" onClick={() => setPicker(null)}>
+                <h2>{t('assetGen.picker.title')}</h2>
+                <Tooltip content={t('assetGen.actions.close')}>
+                  <button className="icon-plain" aria-label={t('assetGen.actions.close')} onClick={() => setPicker(null)}>
                     <Icon name="close" size={16} />
                   </button>
                 </Tooltip>
               </header>
               <div className="asset-dialog-body">
                 <p className="muted ag-picker-hint">
-                  只切换本页的生成对象；不会修改全局默认模型，也不会写资产资料。
+                  {t('assetGen.picker.hint')}
                 </p>
                 <div className="ag-picker-tabs">
-                  {(['character', 'scene', 'prop'] as const).map((t) => (
+                  {(['character', 'scene', 'prop'] as const).map((kind) => (
                     <button
-                      key={t}
-                      className={`asset-filter${picker.type === t ? ' on' : ''}`}
-                      onClick={() => setPicker({ ...picker, type: t })}
+                      key={kind}
+                      className={`asset-filter${picker.type === kind ? ' on' : ''}`}
+                      onClick={() => setPicker({ ...picker, type: kind })}
                     >
-                      {TYPE_LABEL[t]}
+                      {t(TYPE_LABEL_KEY[kind])}
                     </button>
                   ))}
                 </div>
                 <input
                   className="ag-picker-search"
-                  placeholder="搜索名称 / 编号 / 描述"
+                  placeholder={t('assetGen.picker.searchPlaceholder')}
                   value={picker.query}
                   onChange={(e) => setPicker({ ...picker, query: e.target.value })}
                 />
-                {picker.state === 'loading' && <p className="asset-empty">正在读取资产…</p>}
+                {picker.state === 'loading' && <p className="asset-empty">{t('assetGen.picker.loading')}</p>}
                 {picker.state === 'error' && (
-                  <p className="wb08-bad">读取资产失败：{picker.error}</p>
+                  <p className="wb08-bad">{t('assetGen.picker.loadFailed', { error: picker.error ?? '' })}</p>
                 )}
                 {picker.state === 'ready' && rows.length === 0 && (
-                  <p className="asset-empty">没有匹配的{TYPE_LABEL[picker.type]}。</p>
+                  <p className="asset-empty">{t('assetGen.picker.empty', { type: t(TYPE_LABEL_KEY[picker.type]) })}</p>
                 )}
                 {picker.state === 'ready' && rows.length > 0 && (
                   <div className="ag-picker-list">
@@ -2977,11 +3032,11 @@ export default function AssetGenPage({
                           <span className="ag-picker-item-name">{a.name}</span>
                             <span className="muted">{zhId(a.assetBizId)}</span>
                           <span className="ag-picker-item-desc" title={a.description ?? ''}>
-                            {a.description ?? '（无描述）'}
+                            {a.description ?? t('assetGen.picker.noDescription')}
                           </span>
                           <span className="chip">{a.status}</span>
-                          <span className="muted">采用 {a.adoptedCount} / 共 {a.versionCount}</span>
-                          {isCurrent && <span className="chip c-ok">当前</span>}
+                          <span className="muted">{t('assetGen.picker.adoptedOfTotal', { adopted: a.adoptedCount, total: a.versionCount })}</span>
+                          {isCurrent && <span className="chip c-ok">{t('assetGen.picker.current')}</span>}
                         </button>
                       )
                     })}
@@ -2989,7 +3044,7 @@ export default function AssetGenPage({
                 )}
               </div>
               <footer className="asset-dialog-foot">
-                <button className="ghost" onClick={() => setPicker(null)}>关闭</button>
+                <button className="ghost" onClick={() => setPicker(null)}>{t('assetGen.actions.close')}</button>
               </footer>
             </div>
           </div>
@@ -2998,38 +3053,40 @@ export default function AssetGenPage({
 
       {/* ---------------- 弹窗：切换前确认提示词（B-05） ---------------- */}
       {pendingSwitch && (
-        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="更换资产前确认提示词">
+        <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assetGen.switch.aria')}>
           <div className="asset-dialog ag-switch-dialog">
             <header className="asset-dialog-head">
-              <h2>当前提示词已手动修改</h2>
-              <Tooltip content="关闭">
-                <button className="icon-plain" aria-label="关闭" onClick={() => setPendingSwitch(null)}>
+              <h2>{t('assetGen.switch.title')}</h2>
+              <Tooltip content={t('assetGen.actions.close')}>
+                <button className="icon-plain" aria-label={t('assetGen.actions.close')} onClick={() => setPendingSwitch(null)}>
                   <Icon name="close" size={16} />
                 </button>
               </Tooltip>
             </header>
             <div className="asset-dialog-body">
               <p>
-                切换到{TYPE_LABEL[pendingSwitch.assetType]}「{pendingSwitch.name}」后，
-                当前提示词要保留还是按新资产重新生成？
+                {t('assetGen.switch.question', {
+                  type: t(TYPE_LABEL_KEY[pendingSwitch.assetType]),
+                  name: pendingSwitch.name,
+                })}
               </p>
               <dl className="asset-kv">
-                <dt>当前资产</dt>
-              <dd>{current.assetName}（{zhId(current.assetBizId)}）</dd>
-                <dt>目标资产</dt>
-              <dd>{pendingSwitch.name}（{zhId(pendingSwitch.assetBizId)}）</dd>
+                <dt>{t('assetGen.switch.currentAsset')}</dt>
+              <dd>{t('assetGen.switch.assetLabel', { name: current.assetName, id: zhId(current.assetBizId) })}</dd>
+                <dt>{t('assetGen.switch.targetAsset')}</dt>
+              <dd>{t('assetGen.switch.assetLabel', { name: pendingSwitch.name, id: zhId(pendingSwitch.assetBizId) })}</dd>
               </dl>
               <p className="muted">
-                「保留提示词」只保留文本；资产详情、已有候选与任务列表仍会切到新资产重建。
+                {t('assetGen.switch.hint')}
               </p>
             </div>
             <footer className="asset-dialog-foot">
-              <button className="ghost" onClick={() => setPendingSwitch(null)}>取消切换</button>
+              <button className="ghost" onClick={() => setPendingSwitch(null)}>{t('assetGen.switch.cancel')}</button>
               <button className="ghost" onClick={() => applyAssetSwitch(pendingSwitch, false)}>
-                放弃修改并重建
+                {t('assetGen.switch.discard')}
               </button>
               <button className="primary" onClick={() => applyAssetSwitch(pendingSwitch, true)}>
-                保留提示词
+                {t('assetGen.switch.keep')}
               </button>
             </footer>
           </div>
@@ -3121,6 +3178,7 @@ function PreviewModal({
   versionBizId?: string
   onClose: () => void
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const [src, setSrc] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const original = useImageOriginal(root, relPath)
@@ -3148,16 +3206,16 @@ function PreviewModal({
   }, [onClose])
 
   return (
-    <div className="asset-overlay" role="dialog" aria-modal="true" aria-label="图片大图预览">
+    <div className="asset-overlay" role="dialog" aria-modal="true" aria-label={t('assetGen.preview.aria')}>
       <div className="asset-preview-dialog">
         <header className="asset-dialog-head">
           <h2>
-            图片预览
+            {t('assetGen.preview.title')}
             <span className="mono asset-preview-ver">{title}</span>
             {versionBizId && <span className="chip chip-accent">{versionBizId}</span>}
           </h2>
-          <Tooltip content="关闭">
-            <button className="icon-plain" aria-label="关闭" onClick={onClose}>
+          <Tooltip content={t('assetGen.actions.close')}>
+            <button className="icon-plain" aria-label={t('assetGen.actions.close')} onClick={onClose}>
               <Icon name="close" size={16} />
             </button>
           </Tooltip>
@@ -3172,11 +3230,11 @@ function PreviewModal({
               />
             )
             : failed
-              ? <span className="asset-thumb-fail">图片文件无法读取</span>
-              : <span className="asset-thumb-ph">加载中…</span>}
+              ? <span className="asset-thumb-fail">{t('assetGen.common.imageUnreadable')}</span>
+              : <span className="asset-thumb-ph">{t('assetGen.common.loading')}</span>}
           {original.error && (
             <div className="asset-original-error" role="alert">
-              原图加载失败：{original.error}
+              {t('assetGen.preview.originalFailed', { error: original.error })}
             </div>
           )}
         </div>
@@ -3185,19 +3243,19 @@ function PreviewModal({
             <button
               className="ghost"
               disabled={original.loading}
-              title="从主进程读取原始图片（不走缩略图；单张最大 30MB）"
+              title={t('assetGen.preview.loadOriginalTitle')}
               onClick={() => original.load()}
             >
               {original.loading
-                ? '正在加载原图…'
+                ? t('assetGen.preview.loadingOriginal')
                 : original.error
-                  ? '重试查看原图'
+                  ? t('assetGen.preview.retryOriginal')
                   : original.src
-                    ? '原图已加载'
-                    : '查看原图'}
+                    ? t('assetGen.preview.originalLoaded')
+                    : t('assetGen.preview.viewOriginal')}
             </button>
           </div>
-          <div className="muted">{relPath || '—'}（按比例缩放，不拉伸）</div>
+          <div className="muted">{relPath || '—'}{t('assetGen.preview.fitNote')}</div>
         </footer>
       </div>
     </div>

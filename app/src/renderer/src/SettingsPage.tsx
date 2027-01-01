@@ -6,6 +6,7 @@
  */
 
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import PageTitleBar from './PageTitleBar'
 import GeneralSettings from './GeneralSettings'
 import ModelApiSettings from './ModelApiSettings'
@@ -16,12 +17,12 @@ import './settings-page.css'
 
 type SettingsView = 'general' | 'model-api' | 'storage' | 'diagnostics' | 'about'
 
-const ITEMS: { key: SettingsView; label: string; subtitle: string }[] = [
-  { key: 'general', label: '通用设置', subtitle: '启动行为、通知、任务并发与主题。修改后立即保存。' },
-  { key: 'model-api', label: '模型与 API', subtitle: '配置服务商、模型能力与默认生成模型。' },
-  { key: 'storage', label: '存储与备份', subtitle: '默认项目位置、缓存管理、项目备份与恢复。' },
-  { key: 'diagnostics', label: '日志与诊断', subtitle: '查看运行日志、导出脱敏诊断包。' },
-  { key: 'about', label: '关于', subtitle: '版本、构建信息与更新检查。' },
+const ITEMS: { key: SettingsView; labelKey: string; subtitleKey: string }[] = [
+  { key: 'general', labelKey: 'settings.nav.general', subtitleKey: 'settings.navSubtitle.general' },
+  { key: 'model-api', labelKey: 'settings.nav.model-api', subtitleKey: 'settings.navSubtitle.model-api' },
+  { key: 'storage', labelKey: 'settings.nav.storage', subtitleKey: 'settings.navSubtitle.storage' },
+  { key: 'diagnostics', labelKey: 'settings.nav.diagnostics', subtitleKey: 'settings.navSubtitle.diagnostics' },
+  { key: 'about', labelKey: 'settings.nav.about', subtitleKey: 'settings.navSubtitle.about' },
 ]
 
 export default function SettingsPage({
@@ -32,13 +33,15 @@ export default function SettingsPage({
 } = {}): React.JSX.Element {
   // 默认进「通用设置」：R-030 的分类顺序以它为第一项（默认项文档未明说）
   const [view, setView] = useState<SettingsView>('general')
+  const { t } = useTranslation()
+  const current = ITEMS.find((item) => item.key === view) ?? ITEMS[0]
 
   return (
     <>
-      <PageTitleBar title="设置" />
+      <PageTitleBar title={t('settings.title')} />
       <div className="workspace-scroll">
         <div className="settings-layout">
-          <nav className="settings-subnav" aria-label="设置分类">
+          <nav className="settings-subnav" aria-label={t('settings.navAria')}>
             {ITEMS.map((item) => (
               <button
                 key={item.key}
@@ -46,7 +49,7 @@ export default function SettingsPage({
                 aria-current={view === item.key ? 'page' : undefined}
                 onClick={() => setView(item.key)}
               >
-                {item.label}
+                {t(item.labelKey)}
               </button>
             ))}
           </nav>
@@ -54,8 +57,8 @@ export default function SettingsPage({
           <div className={`settings-panel${view === 'general' ? ' narrow' : ''}`}>
             {/* U14-11：每个设置子页有标题 + 副标题，宽屏内容限宽 */}
             <header className="settings-page-head">
-              <h2>{ITEMS.find((i) => i.key === view)?.label}</h2>
-              <p>{ITEMS.find((i) => i.key === view)?.subtitle}</p>
+              <h2>{t(current.labelKey)}</h2>
+              <p>{t(current.subtitleKey)}</p>
             </header>
             {view === 'general' && <GeneralSettings />}
             {view === 'model-api' && <ModelApiSettings onOpenAssetGen={onOpenAssets} />}

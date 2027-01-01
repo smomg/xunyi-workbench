@@ -30,6 +30,7 @@ import {
   type RelationKind,
 } from './normalize.ts'
 import { dedupeIssues, dedupeRelationships } from './json.ts'
+import mainI18n from '../i18n.ts'
 
 const DEFAULT_PROJECT_ID = 'PROJECT_001'
 
@@ -192,7 +193,9 @@ export function parseMarkdown(text: string): ExchangeDoc {
     const h3 = /^###\s+(.+)$/.exec(trimmed)
     if (h3) {
       if (!section) {
-        doc.warnings.push({ message: `三级标题出现在对象类型之前，已忽略：${trimmed}` })
+        doc.warnings.push({
+          message: mainI18n.t('mainDocs.markdown.h3BeforeSection', { heading: trimmed }),
+        })
         continue
       }
       markProvided(doc, PROVIDED_KEY[section])
@@ -201,13 +204,19 @@ export function parseMarkdown(text: string): ExchangeDoc {
         const project = ensureProject(headingId)
         if (doc.meta.documentId && doc.meta.documentId !== headingId) {
           doc.warnings.push({
-            message: `Project 的 ID 以 Front Matter 为准（${doc.meta.documentId}），已忽略标题里的 ${headingId}`,
+            message: mainI18n.t('mainDocs.markdown.projectIdFromFrontMatter', {
+              documentId: doc.meta.documentId,
+              headingId,
+            }),
             objectType: 'Project',
             objectId: doc.meta.documentId,
           })
         } else if (projectHeadingId && projectHeadingId !== headingId && project.id === projectHeadingId) {
           doc.warnings.push({
-            message: `Project 重复出现三级标题，已保留 ${project.id}（忽略 ${headingId}）`,
+            message: mainI18n.t('mainDocs.markdown.duplicateProjectHeading', {
+              projectId: project.id,
+              headingId,
+            }),
             objectType: 'Project',
             objectId: project.id ?? undefined,
           })
@@ -242,7 +251,9 @@ export function parseMarkdown(text: string): ExchangeDoc {
       }
       const t = typeOfHeading(h2[1])
       if (!t) {
-        doc.warnings.push({ message: `未知的二级标题：${h2[1]}（已忽略该段）` })
+        doc.warnings.push({
+          message: mainI18n.t('mainDocs.markdown.unknownH2', { heading: h2[1] }),
+        })
         section = null
         relationKind = null
         current = null
@@ -273,7 +284,11 @@ export function parseMarkdown(text: string): ExchangeDoc {
     }
 
     if (!section) {
-      doc.warnings.push({ message: `段落前没有对象类型标题，已忽略：${trimmed.slice(0, 40)}` })
+      doc.warnings.push({
+        message: mainI18n.t('mainDocs.markdown.paragraphBeforeSection', {
+          text: trimmed.slice(0, 40),
+        }),
+      })
       continue
     }
     if (!current) {
@@ -283,7 +298,11 @@ export function parseMarkdown(text: string): ExchangeDoc {
         current = { type: 'Relationship', id: null, fields: {}, relationKind }
         raws.push(current)
       } else {
-        doc.warnings.push({ message: `字段前没有对象 ID 标题，已忽略：${trimmed.slice(0, 40)}` })
+        doc.warnings.push({
+          message: mainI18n.t('mainDocs.markdown.fieldBeforeId', {
+            text: trimmed.slice(0, 40),
+          }),
+        })
         continue
       }
     }
@@ -304,14 +323,14 @@ export function parseMarkdown(text: string): ExchangeDoc {
   // 未闭合围栏 = 结构错误（开发实现与验收说明：未闭合围栏属于结构错误）
   if (inFence) {
     doc.errors.push({
-      message: `代码围栏未闭合（第 ${fenceStartLine} 行开始），该字段内容可能不完整，请修正后重新导入`,
+      message: mainI18n.t('mainDocs.markdown.unclosedFence', { line: fenceStartLine }),
       objectType: fenceObject?.type,
       objectId: fenceObject?.id ?? undefined,      fieldPath: fenceObject?.field ?? undefined,
     })
   }
 
   if (!sawHeading && raws.length === 0) {
-    doc.warnings.push({ message: '没有找到任何标题（# / ## / ###）' })
+    doc.warnings.push({ message: mainI18n.t('mainDocs.markdown.noHeadings') })
   }
 
   for (const raw of raws) {

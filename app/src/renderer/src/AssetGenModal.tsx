@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type {
   AnchorKind,
   AssetDetail,
@@ -13,14 +14,64 @@ import { inferAspectRatioFromText } from '@shared/aspect-ratio'
 import {
   defaultViewKind,
   isRegisteredViewKind,
-  viewKindLabel,
   viewsFor,
 } from '@shared/view-kind'
-import { zhId, zhVersionLabel } from '@shared/display-id'
 import { Dialog, Button } from './ui'
 import type { GenImageContext } from './AssetGenPage'
+import i18n from './i18n'
 
 const COUNTS = [1, 2, 4] as const
+
+/** 视图标签按当前语言显示（注册表里的 label 只有中文，不能直接展示）。 */
+function viewKindText(viewKind: string, assetType: AnchorKind): string {
+  const raw = String(viewKind ?? '').trim()
+  if (!raw) return viewKindText(defaultViewKind(assetType), assetType)
+  const key = `assetGenModal.viewKinds.${raw}`
+  return i18n.exists(key) ? i18n.t(key) : raw
+}
+
+/** 业务编号的本地化短称（沿用 zhId 的前缀约定，只做展示）。 */
+const ID_PREFIX_KEYS: Record<string, string> = {
+  CHAR: 'character',
+  CHARACTER: 'character',
+  PROP: 'prop',
+  SCENE: 'scene',
+  EP: 'episode',
+  SHOT: 'shot',
+  MV: 'version',
+  JOB: 'job',
+  RES: 'result',
+  REF: 'reference',
+  REL: 'relation',
+  MF: 'media',
+  FILE: 'file',
+  PKG: 'package',
+  BG: 'batch',
+  BATCH: 'batch',
+  IMG: 'image',
+  VID: 'video',
+}
+
+function idText(raw: unknown): string {
+  const s = String(raw ?? '').trim()
+  if (!s) return '—'
+  const epShot = /^EP(\d+)_SH(\d+)$/i.exec(s)
+  if (epShot) return i18n.t('assetGenModal.ids.epShot', { ep: epShot[1], shot: epShot[2] })
+  for (const [prefix, key] of Object.entries(ID_PREFIX_KEYS)) {
+    if (!s.toUpperCase().startsWith(`${prefix}_`)) continue
+    const rest = s.slice(prefix.length + 1)
+    if (!/^\d+$/.test(rest)) continue
+    return i18n.t(`assetGenModal.ids.${key}`, { n: rest.padStart(3, '0') })
+  }
+  return s
+}
+
+function versionText(versionNo: number | undefined): string {
+  const n = Number(versionNo ?? 0)
+  return n > 0
+    ? i18n.t('assetGenModal.ids.versionLabel', { n: String(n).padStart(3, '0') })
+    : i18n.t('assetGenModal.ids.noVersion')
+}
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -56,6 +107,7 @@ export default function AssetGenModal({
   onSubmitted: (info: { count: number }) => void
   onSettled?: (error: string | null) => void
 }): React.JSX.Element {
+  const { t } = useTranslation()
   const assetKind: AnchorKind | null = ctx.assetType === 'shot' ? null : ctx.assetType
   const [detail, setDetail] = useState<AssetDetail | null>(null)
   const [detailState, setDetailState] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -153,14 +205,14 @@ export default function AssetGenModal({
       ? buildAnchorPromptDraft({
         promptContent: anchorPrompt.content,
         projectVisualStyle: detail.projectVisualStyle ?? null,
-      })
+      }, i18n.language)
       : buildAssetPromptDraft({
         assetName: detail.name || ctx.assetName,
         assetType: ctx.assetType,
         description: ctx.description,
         visualPrompt: detail.fields.visual_prompt == null ? null : String(detail.fields.visual_prompt),
         projectVisualStyle: detail.projectVisualStyle ?? null,
-      })
+      }, i18n.language)
     const containsPerson = ctx.assetType === 'prop'
       ? String(detail.fields.contains_person ?? '').trim()
       : ''
@@ -184,8 +236,8 @@ export default function AssetGenModal({
       hasUnknownPerson,
       containsPerson,
       subjectType: ctx.assetType === 'character' ? String(detail.fields.subject_type ?? '').trim() : '',
-    }).prompt
-  }, [detail, anchorPrompt, assetKind, ctx.assetName, ctx.assetType, ctx.description, viewKind])
+    }, i18n.language).prompt
+  }, [detail, anchorPrompt, assetKind, ctx.assetName, ctx.assetType, ctx.description, viewKind, i18n.language])
 
   useEffect(() => {
     if (!detail) return
@@ -225,16 +277,16 @@ export default function AssetGenModal({
   }
 
     function submit(): void {
-    if (!currentModel) { setError('尚未配置可用的图片生成服务'); return }
-    if (!assetKind || !prompt.trim()) { setError('提示词不能为空'); return }
+    if (!currentModel) { setError(t('assetGenModal.errors.noModel')); return }
+    if (!assetKind || !prompt.trim()) { setError(t('assetGenModal.errors.emptyPrompt')); return }
     if (currentModel.aspectRatios.length > 0 && !currentModel.aspectRatios.includes(aspectRatio)) {
-      setError(`当前模型不支持比例 ${aspectRatio}`)
+      setError(t('assetGenModal.errors.unsupportedAspect', { ratio: aspectRatio }))
       return
     }
-    if (!COUNTS.includes(count as (typeof COUNTS)[number])) { setError('生成数量只能是 1、2 或 4 张'); return }
+    if (!COUNTS.includes(count as (typeof COUNTS)[number])) { setError(t('assetGenModal.errors.invalidCount')); return }
     const seed = seedText.trim() === '' ? undefined : Number(seedText)
     if (seed !== undefined && (!Number.isInteger(seed) || seed < 0)) {
-      setError('随机种子必须是非负整数')
+      setError(t('assetGenModal.errors.invalidSeed'))
       return
     }
     setBusy(true)
@@ -280,29 +332,29 @@ export default function AssetGenModal({
   const loading = detailState === 'loading'
   return (
     <Dialog
-      title={`生成图片 · ${ctx.assetName}`}
-      ariaLabel="单资产图片生成参数"
+      title={t('assetGenModal.title', { assetName: ctx.assetName })}
+      ariaLabel={t('assetGenModal.ariaLabel')}
       onClose={onClose}
       busy={busy}
       style={{ width: 'min(680px, 94vw)', maxWidth: '94vw', maxHeight: '88vh' }}
       bodyStyle={{ overflowY: 'auto', padding: '14px 18px' }}
       footer={(
         <>
-          <Button variant="ghost" disabled={busy} onClick={onClose}>取消</Button>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
             <Button variant="primary" loading={busy} disabled={busy || loading || !currentModel} onClick={submit}>
-              生成图片
+              {t('assetGenModal.generate')}
           </Button>
         </>
       )}
     >
       <div className="asset-gen-modal">
-        {loading && <p className="muted">正在读取资产与模型…</p>}
+        {loading && <p className="muted">{t('assetGenModal.loading')}</p>}
         {detailState === 'error' && <p className="asset-warn" role="alert">{error}</p>}
         {detailState === 'ready' && (
           <>
             <div className="asset-gen-modal-grid">
               <label>
-                <span>目标视图</span>
+                <span>{t('assetGenModal.fields.targetView')}</span>
                 <select
                   value={viewKind}
                   disabled={busy}
@@ -312,14 +364,14 @@ export default function AssetGenModal({
                   }}
                 >
                   {(assetKind ? viewsFor(assetKind) : []).map((v) => (
-                    <option key={v.kind} value={v.kind}>{v.label}</option>
+                    <option key={v.kind} value={v.kind}>{viewKindText(v.kind, assetKind ?? 'character')}</option>
                   ))}
                 </select>
               </label>
               <label>
-                <span>模型</span>
+                <span>{t('assetGenModal.fields.model')}</span>
                 <select value={modelKey} disabled={busy || availableModels.length === 0} onChange={(e) => changeModel(e.target.value)}>
-                  {availableModels.length === 0 && <option value="">尚未配置可用模型</option>}
+                  {availableModels.length === 0 && <option value="">{t('assetGenModal.noAvailableModels')}</option>}
                   {availableModels.map((m) => (
                     <option key={`${m.providerId}::${m.modelId}`} value={`${m.providerId}::${m.modelId}`}>
                       {m.providerName} · {m.modelId}
@@ -329,11 +381,11 @@ export default function AssetGenModal({
               </label>
               {currentModel && currentModel.aspectRatios.length > 0 && (
                 <label>
-                  <span>画面比例</span>
+                  <span>{t('assetGenModal.fields.aspectRatio')}</span>
                   <select
                     value={aspectRatio}
                     disabled={busy}
-                    title="未手动选择时自动跟随提示词中的比例"
+                    title={t('assetGenModal.fields.aspectHint')}
                     onChange={(e) => { setAspectTouched(true); setAspectRatio(e.target.value) }}
                   >
                     {currentModel.aspectRatios.map((r) => <option key={r} value={r}>{r}</option>)}
@@ -341,32 +393,32 @@ export default function AssetGenModal({
                 </label>
               )}
               <label>
-                <span>生成张数</span>
+                <span>{t('assetGenModal.fields.count')}</span>
                 <select value={count} disabled={busy} onChange={(e) => setCount(Number(e.target.value))}>
-                  {COUNTS.map((c) => <option key={c} value={c}>{c} 张</option>)}
+                  {COUNTS.map((c) => <option key={c} value={c}>{t('assetGenModal.countOption', { count: c })}</option>)}
                 </select>
               </label>
               {currentModel && currentModel.sizes.length > 0 && (
                 <label>
-                  <span>尺寸</span>
+                  <span>{t('assetGenModal.fields.size')}</span>
                   <select value={size} disabled={busy} onChange={(e) => setSize(e.target.value)}>
-                    <option value="">自动（按比例映射）</option>
+                    <option value="">{t('assetGenModal.sizeAuto')}</option>
                     {currentModel.sizes.map((s) => <option key={s} value={s}>{s}</option>)}
                   </select>
                 </label>
               )}
               {currentModel && currentModel.resolutions.length > 0 && (
                 <label>
-                  <span>分辨率</span>
+                  <span>{t('assetGenModal.fields.resolution')}</span>
                   <select value={resolution} disabled={busy} onChange={(e) => setResolution(e.target.value)}>
-                    <option value="">模型默认</option>
+                    <option value="">{t('assetGenModal.modelDefault')}</option>
                     {currentModel.resolutions.map((r) => <option key={r} value={r}>{r}</option>)}
                   </select>
                 </label>
               )}
             </div>
             <label className="asset-gen-modal-prompt">
-              <span>提示词</span>
+              <span>{t('assetGenModal.fields.prompt')}</span>
               <textarea
                 rows={9}
                 value={prompt}
@@ -384,39 +436,39 @@ export default function AssetGenModal({
                   setAspectTouched(false)
                 }}
               >
-                按当前视图重建提示词
+                {t('assetGenModal.rebuildPrompt')}
               </button>
             </label>
             {currentModel && (
               <details className="asset-gen-modal-advanced">
-                <summary>高级设置</summary>
+                <summary>{t('assetGenModal.advanced')}</summary>
                 <div className="asset-gen-modal-grid">
                   {currentModel.supportsNegativePrompt && (
                     <label className="asset-gen-modal-wide">
-                      <span>反向提示词</span>
+                      <span>{t('assetGenModal.fields.negativePrompt')}</span>
                       <input value={negativePrompt} disabled={busy} onChange={(e) => setNegativePrompt(e.target.value)} />
                     </label>
                   )}
                   {currentModel.qualityLevels.length > 0 && (
                     <label>
-                      <span>质量</span>
+                      <span>{t('assetGenModal.fields.quality')}</span>
                       <select value={quality} disabled={busy} onChange={(e) => setQuality(e.target.value)}>
-                        <option value="">模型默认</option>
+                        <option value="">{t('assetGenModal.modelDefault')}</option>
                         {currentModel.qualityLevels.map((q) => <option key={q} value={q}>{q}</option>)}
                       </select>
                     </label>
                   )}
                   {currentModel.supportsSeed && (
                     <label>
-                      <span>随机种子</span>
-                      <input value={seedText} disabled={busy} placeholder="留空随机" onChange={(e) => setSeedText(e.target.value)} />
+                      <span>{t('assetGenModal.fields.seed')}</span>
+                      <input value={seedText} disabled={busy} placeholder={t('assetGenModal.seedPlaceholder')} onChange={(e) => setSeedText(e.target.value)} />
                     </label>
                   )}
                   {currentModel.outputFormats.length > 0 && (
                     <label>
-                      <span>输出格式</span>
+                      <span>{t('assetGenModal.fields.outputFormat')}</span>
                       <select value={outputFormat} disabled={busy} onChange={(e) => setOutputFormat(e.target.value)}>
-                        <option value="">模型默认</option>
+                        <option value="">{t('assetGenModal.modelDefault')}</option>
                         {currentModel.outputFormats.map((f) => <option key={f} value={f}>{f}</option>)}
                       </select>
                     </label>
@@ -425,9 +477,9 @@ export default function AssetGenModal({
                 </details>
               )}
               {(ownViewRefs.length > 0 || autoRefs.length > 0) && (
-                <section className="asset-gen-modal-refs" aria-label="引用资产">
+                <section className="asset-gen-modal-refs" aria-label={t('assetGenModal.refs.title')}>
                   <div className="asset-gen-modal-refs-head">
-                    <b>引用资产</b>
+                    <b>{t('assetGenModal.refs.title')}</b>
                   </div>
                   <div className="asset-gen-modal-refs-grid">
                     {ownViewRefs.map((v) => (
@@ -436,12 +488,12 @@ export default function AssetGenModal({
                           <ModalThumb
                             root={ctx.projectRoot}
                             relPath={v.relPath}
-                            alt={viewKindLabel(v.viewKind, assetKind ?? 'character')}
+                            alt={viewKindText(v.viewKind, assetKind ?? 'character')}
                           />
                         </span>
                         <span className="asset-gen-modal-ref-meta">
-                          <b>{viewKindLabel(v.viewKind, assetKind ?? 'character')}</b>
-                          <span>{zhVersionLabel(v.versionNo)} · {zhId(v.bizId)}</span>
+                          <b>{viewKindText(v.viewKind, assetKind ?? 'character')}</b>
+                          <span>{versionText(v.versionNo)} · {idText(v.bizId)}</span>
                         </span>
                       </div>
                     ))}
@@ -450,14 +502,14 @@ export default function AssetGenModal({
                         <span className="asset-gen-modal-ref-thumb">
                           {r.image
                             ? <ModalThumb root={ctx.projectRoot} relPath={r.image.relPath} alt={r.target.name} />
-                            : <span className="asset-thumb-ph">缺图</span>}
+                            : <span className="asset-thumb-ph">{t('assetGenModal.refs.missingImage')}</span>}
                         </span>
                         <span className="asset-gen-modal-ref-meta">
                           <b>{r.target.name}</b>
                           <span>
                             {r.image
-                              ? `${viewKindLabel(r.image.viewKind, 'character')} · ${zhId(r.image.versionBizId)}`
-                              : '没有可用已采用图'}
+                              ? `${viewKindText(r.image.viewKind, 'character')} · ${idText(r.image.versionBizId)}`
+                              : t('assetGenModal.refs.noAdoptedImage')}
                           </span>
                           <span>{r.source.name} → {r.target.name}</span>
                         </span>
@@ -466,7 +518,7 @@ export default function AssetGenModal({
                   </div>
                 </section>
               )}
-              {availableModels.length === 0 && <p className="asset-warn">请先在“模型与接口设置”中配置可用的图片模型。</p>}
+              {availableModels.length === 0 && <p className="asset-warn">{t('assetGenModal.noAvailableModelsHint')}</p>}
             {error && <p className="asset-warn" role="alert">{error}</p>}
           </>
         )}

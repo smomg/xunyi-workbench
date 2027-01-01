@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { FILES } from './layout.ts'
+import mainI18n from '../i18n.ts'
 
 /**
  * 实体夹的账本（DR-2）：`manifest.json` 记 entityId + 各文件哈希。
@@ -39,9 +40,15 @@ export function readManifest(dir: string): Manifest | null {
   if (!existsSync(p)) return null
   const m = JSON.parse(readFileSync(p, 'utf8')) as Manifest
   if (typeof m.schemaVersion === 'number' && m.schemaVersion > MANIFEST_SCHEMA_VERSION) {
-    throw new Error(`manifest 版本过新：${m.schemaVersion} > ${MANIFEST_SCHEMA_VERSION}（${p}）`)
+    throw new Error(
+      mainI18n.t('mainProjectCore.manifest.versionTooNew', {
+        actual: m.schemaVersion,
+        supported: MANIFEST_SCHEMA_VERSION,
+        path: p,
+      }),
+    )
   }
-  if (!m.entityId) throw new Error(`manifest 缺 entityId：${p}`)
+  if (!m.entityId) throw new Error(mainI18n.t('mainProjectCore.manifest.missingEntityId', { path: p }))
   return m
 }
 
@@ -74,7 +81,7 @@ export function upsertFileEntry(
   entry: ManifestFileEntry,
 ): Manifest {
   const cur = readManifest(dir)
-  if (!cur) throw new Error(`还没有 manifest：${dir}`)
+  if (!cur) throw new Error(mainI18n.t('mainProjectCore.manifest.missing', { dir }))
   const files = { ...cur.files, [fileName]: entry }
   return writeManifest(dir, { entityId: cur.entityId, kind: cur.kind, files })
 }

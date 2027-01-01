@@ -124,6 +124,7 @@ try {
 
   head('③ UI 接线：资产工作台预览按需查看原图')
   const panel = read('src/renderer/src/AssetPanel.tsx')
+  const zh = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
   const previewStart = panel.indexOf('function AssetPreviewModal(')
   const previewEnd = panel.indexOf('function ComparePane(')
   const previewSrc = previewStart > -1 && previewEnd > previewStart
@@ -134,14 +135,18 @@ try {
     'AssetPreviewModal 按当前图片接 useImageOriginal')
   ok(previewSrc.includes("useMediaThumb(item?.relPath ?? '', 1400)"),
     '缩略图仍走 media.thumb（1400），不因原图变慢')
-  ok(previewSrc.includes('查看原图'), '预览弹窗有「查看原图」入口')
+  ok(previewSrc.includes("t('assets.original.view')")
+    && zh.assets.original.view === '查看原图', '预览弹窗有「查看原图」入口')
   ok(/onClick=\{\(\) => \{\s*original\.load\(\)/.test(previewSrc), '「查看原图」点击时才触发 original.load()')
   ok((previewSrc.match(/original\.load\(\)/g) ?? []).length === 1,
     '原图不在 effect 中自动加载（仅 1 处点击触发）')
   ok(previewSrc.includes('original.src ?? src'), '原图加载后替换显示，未加载时保留缩略图')
-  ok(previewSrc.includes('original.error') && previewSrc.includes('原图加载失败')
-    && previewSrc.includes('role="alert"'), '原图加载失败显示明确错误（不静默）')
-  ok(previewSrc.includes('original.src &&') && previewSrc.includes('>原图<'),
+  ok(previewSrc.includes('original.error') && previewSrc.includes("t('assets.original.loadFailed'")
+    && previewSrc.includes('role="alert"')
+    && zh.assets.original.loadFailed.includes('原图加载失败'),
+    '原图加载失败显示明确错误（不静默）')
+  ok(previewSrc.includes('original.src &&') && previewSrc.includes("t('assets.preview.original')")
+    && zh.assets.preview.original === '原图',
     '显示当前为「原图」的状态标记')
   ok(panel.includes('media.original'), 'AssetPanel 通过 media.original 读取原图')
 
@@ -152,12 +157,20 @@ try {
   ok(hookSrc.includes('error: errText(e)'), '把主进程错误文案回传界面')
 
   const dialogSrc = read('src/renderer/src/MediaPreviewDialog.tsx')
-  ok(dialogSrc.includes('useImageOriginal(') && dialogSrc.includes('查看原图')
-    && dialogSrc.includes('原图加载失败'), '素材预览弹窗（共用）同样按需查看原图并显示错误')
+  ok(dialogSrc.includes('useImageOriginal(')
+    && dialogSrc.includes("t('mediaLibrary.preview.viewOriginal')")
+    && dialogSrc.includes("t('mediaLibrary.preview.originalLoadFailed'")
+    && zh.mediaLibrary.preview.viewOriginal === '查看原图'
+    && zh.mediaLibrary.preview.originalLoadFailed.includes('原图加载失败'),
+    '素材预览弹窗（共用）同样按需查看原图并显示错误')
 
     const genSrc = read('src/renderer/src/AssetGenPage.tsx')
-    ok(genSrc.includes('useImageOriginal(root, relPath)') && genSrc.includes('查看原图')
-      && genSrc.includes('原图加载失败'), '图片生成结果大图预览同样支持查看原图')
+    ok(genSrc.includes('useImageOriginal(root, relPath)')
+      && genSrc.includes("t('assetGen.preview.viewOriginal')")
+      && genSrc.includes("t('assetGen.preview.originalFailed'")
+      && zh.assetGen.preview.viewOriginal === '查看原图'
+      && zh.assetGen.preview.originalFailed.includes('原图加载失败'),
+      '图片生成结果大图预览同样支持查看原图')
     const wbSrc = read('src/renderer/src/WorkbenchPanel.tsx')
     ok(wbSrc.includes('AssetPreviewModal') && wbSrc.includes('<AssetPreviewModal')
       && wbSrc.includes("from './AssetPanel'"),

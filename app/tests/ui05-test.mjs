@@ -257,10 +257,15 @@ try {
   const cssPath = fileURLToPath(new URL('../src/renderer/src/doc-panel.css', import.meta.url))
   const panel = readFileSync(panelPath, 'utf8')
   const css = readFileSync(cssPath, 'utf8')
+  const zh = JSON.parse(readFileSync(
+    fileURLToPath(new URL('../src/shared/i18n/locales/zh-CN.json', import.meta.url)),
+    'utf8',
+  ))
   ok((panel.match(/document\.addEventListener\('keydown'/g) ?? []).length >= 2,
     '导入向导与导入记录都注册了 Esc 监听')
-  ok(panel.includes('放弃本次导入？') && panel.includes('wizardDirty'),
-    '导入向导有未保存内容时先确认')
+  ok(panel.includes("t('docs.import.discard.title')") && panel.includes('wizardDirty')
+    && zh.docs.import.discard.title === '放弃本次导入？',
+    '导入向导有未保存内容时先确认（放弃文案走 i18n）')
   ok(panel.includes('<Icon name={c.icon} size={18} />'),
     '分类项使用现有 Icon，尺寸 18×18')
   ok(panel.includes('preview.byType') && panel.includes('TYPE_COUNT_ORDER'),
@@ -279,21 +284,34 @@ try {
     '确认导入按钮受 blockingConflicts 门槛控制')
   ok(!panel.includes("decisions[k] ?? 'keep'") && !panel.includes("next[k] = 'keep'"),
     '不再给 conflict / update / clear 预置 keep 默认决策')
-  ok(panel.includes('全部跳过') && panel.includes('全部更新（仅更新或冲突项）'),
+  ok(panel.includes("t('docs.import.skipAll')") && panel.includes("t('docs.import.updateAll')")
+    && zh.docs.import.skipAll === '全部跳过'
+    && zh.docs.import.updateAll === '全部更新（仅更新或冲突项）',
     '确认页提供批量「全部跳过 / 全部更新」')
-  ok(panel.includes('{gate.message && (') && panel.includes('doc-gate'),
-    '确认页顶部显示未处理冲突提示（文案来自 blockingConflicts.message）')
-  ok(panel.includes('statsOfReport') && panel.includes('冲突未导入') &&
-    panel.includes('有 {missing} 条未导入'),
+  ok(panel.includes('blockingConflicts(preview?.items ?? [], decisions)')
+    && panel.includes("t('docs.import.gateBlocked', { count: gate.count })")
+    && panel.includes('{gateText && (') && panel.includes('doc-gate')
+    && /冲突未处理/.test(zh.docs.import.gateBlocked),
+    '确认页顶部按 blockingConflicts 计数显示未处理冲突提示（走 i18n）')
+  ok(panel.includes('statsOfReport')
+    && ['create', 'update', 'skip', 'conflict', 'error']
+      .every((k) => panel.includes(`t('docs.import.stats.${k}')`))
+    && panel.includes("t('docs.import.missing.title', { count: missing })")
+    && zh.docs.import.stats.conflict === '冲突未导入'
+    && /有 \{\{count\}\} 条未导入/.test(zh.docs.import.missing.title),
     '结果区显示五项统计与「有 N 条未导入」')
-  ok(panel.includes('statsLine(statsOfSummary(p.summary))'),
-    '导入历史行复用同一统计口径')
+  ok(panel.includes("t('docs.records.statsLine', { ...statsOfSummary(p.summary) })")
+    && zh.docs.records.statsLine.includes('冲突未导入'),
+    '导入历史行复用同一统计口径（统计值来自 statsOfSummary，文案来自 i18n）')
 
   head('⑨ 详情「相关提示词」接线（静态）')
   ok(panel.includes("window.api.query('doc.relatedPrompts'")
     && /RELATED_PROMPT_CATEGORIES/.test(panel),
     '角色 / 场景 / 道具详情查询 doc.relatedPrompts')
-  ok(panel.includes('相关提示词') && panel.includes('暂无关联提示词'),
+  ok(panel.includes("t('docs.detail.relatedPrompts')")
+    && panel.includes("t('docs.detail.noRelatedPrompts')")
+    && zh.docs.detail.relatedPrompts === '相关提示词'
+    && zh.docs.detail.noRelatedPrompts === '暂无关联提示词',
     '详情显示「相关提示词」块，空时「暂无关联提示词」')
   ok(/relatedPrompts\.map/.test(panel) && /cutOneLine\(p\.content\)/.test(panel),
     '逐条列出提示词，内容前 40 字')

@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { AssetType, ProjectListItem } from '@shared/ipc-contract'
 import { useProject } from './project-context'
 import { useTheme } from './theme'
@@ -38,6 +39,7 @@ import SettingsPage from './SettingsPage'
 import ProjectSettingsPage from './ProjectSettingsPage'
 import OverviewPanel from './OverviewPanel'
 import { filterArchived } from './projects-visibility'
+import i18n from './i18n'
 import DocPanel, { type DocPanelFocus } from './DocPanel'
 import AssetPanel, { type AssetFocus } from './AssetPanel'
 import WorkbenchPanel from './WorkbenchPanel'
@@ -58,26 +60,26 @@ type Route =
 
 type ToolbarMenu = 'project' | 'theme' | null
 
-const GLOBAL_ITEMS: { view: GlobalView; label: string; icon: IconName }[] = [
-  { view: 'projects', label: '我的项目', icon: 'projects' },
-  { view: 'tasks', label: '任务中心', icon: 'tasks' },
-  { view: 'library', label: '素材库', icon: 'library' },
+const GLOBAL_ITEMS: { view: GlobalView; labelKey: string; icon: IconName }[] = [
+  { view: 'projects', labelKey: 'shell.nav.projects', icon: 'projects' },
+  { view: 'tasks', labelKey: 'shell.nav.tasks', icon: 'tasks' },
+  { view: 'library', labelKey: 'shell.nav.library', icon: 'library' },
 ]
 
-const PROJECT_ITEMS: { view: ProjectView; label: string; icon: IconName }[] = [
-  { view: 'overview', label: '项目概览', icon: 'overview' },
-  { view: 'docs', label: '资料管理', icon: 'docs' },
-  { view: 'assets', label: '资产工作台', icon: 'assets' },
-  { view: 'workbench', label: '分镜工作台', icon: 'storyboard' },
-  { view: 'exports', label: '交付中心', icon: 'delivery' },
+const PROJECT_ITEMS: { view: ProjectView; labelKey: string; icon: IconName }[] = [
+  { view: 'overview', labelKey: 'shell.nav.overview', icon: 'overview' },
+  { view: 'docs', labelKey: 'shell.nav.docs', icon: 'docs' },
+  { view: 'assets', labelKey: 'shell.nav.assets', icon: 'assets' },
+  { view: 'workbench', labelKey: 'shell.nav.workbench', icon: 'storyboard' },
+  { view: 'exports', labelKey: 'shell.nav.exports', icon: 'delivery' },
 ]
 
-const PROJECT_TITLE: Record<Exclude<ProjectView, 'project-settings'>, string> = {
-  overview: '项目概览',
-  docs: '资料管理',
-  assets: '资产工作台',
-  workbench: '分镜工作台',
-  exports: '交付中心',
+const PROJECT_TITLE_KEY: Record<Exclude<ProjectView, 'project-settings'>, string> = {
+  overview: 'shell.nav.overview',
+  docs: 'shell.nav.docs',
+  assets: 'shell.nav.assets',
+  workbench: 'shell.nav.workbench',
+  exports: 'shell.nav.exports',
 }
 
 function errText(e: unknown): string {
@@ -119,6 +121,7 @@ function routeKey(route: Route): string {
 }
 
 export default function Shell(): React.JSX.Element {
+  const { t } = useTranslation()
   const { root, projName, ready, openProject } = useProject()
   const { theme, setTheme } = useTheme()
   const {
@@ -234,7 +237,7 @@ export default function Shell(): React.JSX.Element {
       openShot(r.context.shotBizId, r.context.episodeBizId || null)
       setRoute({ kind: 'project', view: 'workbench' })
     } catch (e) {
-      notify(`无法进入视频生成：${errText(e)}`, 'bad')
+      notify(i18n.t('shell.cannotOpenVideoGen', { error: errText(e) }), 'bad')
     }
   }, [root, openProject, notify, openShot])
 
@@ -328,16 +331,19 @@ export default function Shell(): React.JSX.Element {
         const summary = await window.api.query('settings.unfinishedTasks', {})
         if (summary.total === 0) return
         const parts: string[] = []
-        if (summary.pending > 0) parts.push(`待提交 ${summary.pending}`)
-        if (summary.running > 0) parts.push(`进行中 ${summary.running}`)
-        if (summary.unknown > 0) parts.push(`状态未知 ${summary.unknown}`)
+        if (summary.pending > 0) parts.push(i18n.t('shell.startupPending', { count: summary.pending }))
+        if (summary.running > 0) parts.push(i18n.t('shell.startupRunning', { count: summary.running }))
+        if (summary.unknown > 0) parts.push(i18n.t('shell.startupUnknown', { count: summary.unknown }))
         notifyToast(
-          `启动检查：发现 ${summary.total} 个未完成任务（${parts.join(' / ')}）` +
-          `${summary.truncated ? '，统计可能不完整' : ''}。未自动重新提交，可在任务中心查看。`,
+          i18n.t('shell.startupSummary', {
+            total: summary.total,
+            parts: parts.join(' / '),
+            truncated: summary.truncated ? i18n.t('shell.startupTruncated') : '',
+          }),
           'warning',
           {
             sticky: true,
-            action: { label: '查看任务', onClick: () => setRoute({ kind: 'global', view: 'tasks' }) },
+            action: { label: i18n.t('shell.viewTasks'), onClick: () => setRoute({ kind: 'global', view: 'tasks' }) },
           },
         )
       } catch {
@@ -350,14 +356,14 @@ export default function Shell(): React.JSX.Element {
   // （切页不消失、可手动关闭）+ 窗口未聚焦时才发 Windows 通知，同一错误只发一次。
   useEffect(() => {
     const message = appPhase === 'error'
-      ? (appError ?? '发生未知应用异常')
+      ? (appError ?? i18n.t('shell.unknownAppError'))
       : (projectPhase === 'db-error' || projectPhase === 'path-error')
-        ? (projectError ?? '项目异常')
+        ? (projectError ?? i18n.t('shell.projectError'))
         : ''
     if (!message || systemNotified.current === message) return
     systemNotified.current = message
-    const title = appPhase === 'error' ? '应用异常' : '项目异常'
-    notifySticky(`${title}：${message}`, 'bad', { mergeKey: `app-anomaly:${title}` })
+    const title = appPhase === 'error' ? i18n.t('shell.appErrorTitle') : i18n.t('shell.projectErrorTitle')
+    notifySticky(i18n.t('shell.errorNotice', { title, message }), 'bad', { mergeKey: `app-anomaly:${title}` })
     if (document.hasFocus()) return
     void window.api.cmd('system.notify', {
       kind: 'system',
@@ -391,7 +397,7 @@ export default function Shell(): React.JSX.Element {
         return
       }
     } catch (e) {
-      notify('无法跳转到搜索结果：' + errText(e), 'bad')
+      notify(i18n.t('shell.cannotJumpToSearchResult', { error: errText(e) }), 'bad')
     }
   }
 
@@ -493,7 +499,7 @@ export default function Shell(): React.JSX.Element {
     try {
       await enterProject(path)
     } catch (e) {
-      notify('无法打开项目：' + errText(e), 'bad')
+      notify(i18n.t('shell.cannotOpenProject', { error: errText(e) }), 'bad')
     }
   }
 
@@ -501,7 +507,7 @@ export default function Shell(): React.JSX.Element {
     return (
       <div className="app-shell">
         <div className="boot-screen">
-          <LoadingBlock message="正在打开我的项目…" block />
+        <LoadingBlock message={i18n.t('shell.loadingProjectsBlock')} block />
         </div>
       </div>
     )
@@ -511,13 +517,13 @@ export default function Shell(): React.JSX.Element {
 
   // 应用状态 / 项目状态横幅（UI-15 §16：异常必须在全局可见处提示，不能只藏在某个页面）
   const bannerTitle =
-    appPhase === 'error' ? '应用异常'
-      : projectPhase === 'path-error' ? '项目路径异常'
-        : projectPhase === 'db-error' ? '项目数据库异常'
+    appPhase === 'error' ? i18n.t('shell.appErrorTitle')
+      : projectPhase === 'path-error' ? i18n.t('shell.projectPathError')
+        : projectPhase === 'db-error' ? i18n.t('shell.projectDatabaseError')
           : ''
   const bannerMessage =
     appPhase === 'error'
-      ? (appError ?? '发生未知异常，请查看日志与诊断信息。')
+      ? (appError ?? i18n.t('shell.unknownErrorBanner'))
       : (projectError ?? '')
   const showBanner = bannerTitle !== ''
 
@@ -569,7 +575,7 @@ export default function Shell(): React.JSX.Element {
                 if (projectPath !== root) await openProject(projectPath)
                 openShot(shotBizId, null)
               } catch (e) {
-                notify('无法打开项目：' + errText(e), 'bad')
+                notify(i18n.t('shell.cannotOpenProject', { error: errText(e) }), 'bad')
               }
             })()
           }}
@@ -579,7 +585,7 @@ export default function Shell(): React.JSX.Element {
                 if (projectPath !== root) await openProject(projectPath)
                 openAsset(assetType, assetBizId)
               } catch (e) {
-                notify('无法打开项目：' + errText(e), 'bad')
+                notify(i18n.t('shell.cannotOpenProject', { error: errText(e) }), 'bad')
               }
             })()
           }}
@@ -599,7 +605,7 @@ export default function Shell(): React.JSX.Element {
                 if (projectPath !== root) await openProject(projectPath)
                 openShot(shotBizId, null)
               } catch (e) {
-                notify('无法打开项目：' + errText(e), 'bad')
+                notify(i18n.t('shell.cannotOpenProject', { error: errText(e) }), 'bad')
               }
             })()
           }}
@@ -609,7 +615,7 @@ export default function Shell(): React.JSX.Element {
                 if (projectPath !== root) await openProject(projectPath)
                 openAsset(assetType, assetBizId)
               } catch (e) {
-                notify('无法打开项目：' + errText(e), 'bad')
+                notify(i18n.t('shell.cannotOpenProject', { error: errText(e) }), 'bad')
               }
             })()
           }}
@@ -661,7 +667,7 @@ export default function Shell(): React.JSX.Element {
     if (route.view === 'exports') {
       return <ExportPanel />
     }
-    const title = PROJECT_TITLE[route.view]
+    const title = t(PROJECT_TITLE_KEY[route.view])
     // UI-05 资料管理自带标题栏（副标题 + 导入资料 / 导入记录），不再套通用标题栏
     if (route.view === 'docs') {
       return (
@@ -724,28 +730,28 @@ export default function Shell(): React.JSX.Element {
         <div className="toolbar-left">
           {hasProject ? (
             <>
-              <Tooltip content="返回我的项目">
-                <button className="toolbar-brand" aria-label="返回我的项目" onClick={() => void returnToProjects()}>
+              <Tooltip content={t('shell.backToProjects')}>
+                <button className="toolbar-brand" aria-label={t('shell.backToProjects')} onClick={() => void returnToProjects()}>
                   <span className="toolbar-logo"><Icon name="logo" size={20} /></span>
                 </button>
               </Tooltip>
               <button
                 className="toolbar-project toolbar-menu-anchor"
-                title={projName || '项目切换'}
+                title={projName || t('shell.projectSwitcher')}
                 aria-haspopup="menu"
                 aria-expanded={menu === 'project'}
                 onClick={() => setMenu((m) => (m === 'project' ? null : 'project'))}
               >
-                <span className="toolbar-project-name">{projName || '（未命名项目）'}</span>
+                <span className="toolbar-project-name">{projName || t('shell.unnamedProject')}</span>
                 <Icon name="chevron-down" size={16} className="chevron" />
               </button>
 
               {menu === 'project' && (
                 <div className="popover left" role="menu">
-                  <div className="popover-meta">项目切换</div>
-                  {switchLoading && <div className="popover-meta">正在读取项目列表…</div>}
+                  <div className="popover-meta">{t('shell.projectSwitcher')}</div>
+                  {switchLoading && <div className="popover-meta">{t('shell.loadingProjects')}</div>}
                   {!switchLoading && switchRows.length === 0 && (
-                    <div className="popover-meta">本机还没有项目记录</div>
+                    <div className="popover-meta">{t('shell.noProjects')}</div>
                   )}
                   {switchRows.slice(0, 6).map((row) => (
                     <button
@@ -761,7 +767,7 @@ export default function Shell(): React.JSX.Element {
                   ))}
                   <div className="popover-sep" />
                   <button className="popover-item" role="menuitem" onClick={() => void returnToProjects()}>
-                    <Icon name="back" size={16} />返回我的项目
+                    <Icon name="back" size={16} />{t('shell.backToProjects')}
                   </button>
                 </div>
               )}
@@ -769,30 +775,30 @@ export default function Shell(): React.JSX.Element {
           ) : (
             <button
               className="toolbar-brand"
-              title="我的项目"
+              title={t('shell.myProjects')}
               onClick={() => setRoute({ kind: 'global', view: 'projects' })}
             >
               <span className="toolbar-logo"><Icon name="logo" size={20} /></span>
-            <span className="toolbar-brand-name">寻意 · 短剧工作台</span>
+            <span className="toolbar-brand-name">{t('app.name')}</span>
             </button>
           )}
         </div>
 
         <div className="toolbar-right">
-          <Tooltip content="全局搜索（Ctrl+K）">
+          <Tooltip content={t('shell.globalSearchShortcut')}>
             <button
               className="icon-btn"
-              aria-label="全局搜索"
+              aria-label={t('shell.globalSearch')}
               onClick={() => { setMenu(null); openSearch() }}
             >
               <Icon name="search" />
             </button>
           </Tooltip>
 
-          <Tooltip content={theme === 'dark' ? '切换为浅色主题' : '切换为深色主题'}>
+          <Tooltip content={theme === 'dark' ? t('shell.switchToLightTheme') : t('shell.switchToDarkTheme')}>
             <button
               className={`icon-btn toolbar-menu-anchor${menu === 'theme' ? ' on' : ''}`}
-              aria-label="主题切换"
+              aria-label={t('shell.themeToggle')}
               aria-haspopup="menu"
               aria-expanded={menu === 'theme'}
               onClick={() => setMenu((m) => (m === 'theme' ? null : 'theme'))}
@@ -801,10 +807,10 @@ export default function Shell(): React.JSX.Element {
             </button>
           </Tooltip>
 
-          <Tooltip content="打开设置">
+          <Tooltip content={t('shell.openSettings')}>
             <button
               className={`icon-btn${route.kind === 'global' && route.view === 'settings' ? ' on' : ''}`}
-              aria-label="设置"
+              aria-label={t('shell.settings')}
               onClick={() => { setMenu(null); setRoute({ kind: 'global', view: 'settings' }) }}
             >
               <Icon name="settings" />
@@ -819,7 +825,7 @@ export default function Shell(): React.JSX.Element {
                 aria-checked={theme === 'dark'}
                 onClick={() => { setTheme('dark'); setMenu(null) }}
               >
-                <Icon name="moon" size={16} />深色
+                <Icon name="moon" size={16} />{t('shell.dark')}
                 {theme === 'dark' && <span className="check">✓</span>}
               </button>
               <button
@@ -828,7 +834,7 @@ export default function Shell(): React.JSX.Element {
                 aria-checked={theme === 'light'}
                 onClick={() => { setTheme('light'); setMenu(null) }}
               >
-                <Icon name="sun" size={16} />浅色
+                <Icon name="sun" size={16} />{t('shell.light')}
                 {theme === 'light' && <span className="check">✓</span>}
               </button>
             </div>
@@ -844,33 +850,33 @@ export default function Shell(): React.JSX.Element {
           </div>
           <div className="app-status-actions">
             {(projectPhase === 'path-error' || projectPhase === 'db-error') && (
-              <Button size="sm" onClick={() => void returnToProjects()}>返回我的项目</Button>
+              <Button size="sm" onClick={() => void returnToProjects()}>{t('shell.backToProjects')}</Button>
             )}
-            <Button size="sm" variant="ghost" onClick={dismissBanner}>关闭</Button>
+            <Button size="sm" variant="ghost" onClick={dismissBanner}>{t('shell.close')}</Button>
           </div>
         </div>
       )}
 
       <div className="app-body">
-        <nav className={`app-nav${collapsed ? ' collapsed' : ''}`} aria-label={hasProject ? '项目内部导航' : '全局导航'}>
-          <div className="nav-brand" title={hasProject ? (projName || '（未命名项目）') : '寻意 · 短剧工作台'}>
+        <nav className={`app-nav${collapsed ? ' collapsed' : ''}`} aria-label={hasProject ? t('shell.projectInternalNav') : t('shell.globalNav')}>
+          <div className="nav-brand" title={hasProject ? (projName || t('shell.unnamedProject')) : t('app.name')}>
             <span className="brand-icon"><Icon name={hasProject ? 'projects' : 'logo'} /></span>
-            <span className="nav-brand-text">{hasProject ? (projName || '（未命名项目）') : '寻意 · 短剧工作台'}</span>
+            <span className="nav-brand-text">{hasProject ? (projName || t('shell.unnamedProject')) : t('app.shortName')}</span>
           </div>
 
-          <div className="nav-group-label">{hasProject ? '项目工作区' : '工作空间'}</div>
+          <div className="nav-group-label">{hasProject ? t('shell.projectWorkspace') : t('shell.workspace')}</div>
           <div className="nav-items">
             {hasProject
               ? PROJECT_ITEMS.map((item) => navItem(
                 route.kind === 'project' && route.view === item.view,
-                item.label,
+                t(item.labelKey),
                 item.icon,
                 () => setRoute({ kind: 'project', view: item.view }),
                 item.view,
               ))
               : GLOBAL_ITEMS.map((item) => navItem(
                 route.kind === 'global' && route.view === item.view,
-                item.label,
+                t(item.labelKey),
                 item.icon,
                 () => setRoute({ kind: 'global', view: item.view }),
                 item.view,
@@ -878,7 +884,7 @@ export default function Shell(): React.JSX.Element {
               ))}
             {hasProject && navItem(
               route.kind === 'global' && route.view === 'tasks',
-              '任务中心',
+              t('shell.nav.tasks'),
               'tasks',
               () => { setMenu(null); setRoute({ kind: 'global', view: 'tasks' }) },
               'tasks',
@@ -891,21 +897,21 @@ export default function Shell(): React.JSX.Element {
           <div className="nav-footer">
             {hasProject ? (
               <>
-                {navItem(false, '返回我的项目', 'back', () => void returnToProjects(), 'back-projects')}
-                {navItem(route.kind === 'project' && route.view === 'project-settings', '项目设置', 'project-settings', () => setRoute({ kind: 'project', view: 'project-settings' }), 'project-settings')}
+                {navItem(false, t('shell.backToProjects'), 'back', () => void returnToProjects(), 'back-projects')}
+                {navItem(route.kind === 'project' && route.view === 'project-settings', t('shell.projectSettings'), 'project-settings', () => setRoute({ kind: 'project', view: 'project-settings' }), 'project-settings')}
               </>
             ) : (
-              navItem(route.kind === 'global' && route.view === 'settings', '设置', 'settings', () => setRoute({ kind: 'global', view: 'settings' }), 'settings')
+              navItem(route.kind === 'global' && route.view === 'settings', t('shell.settings'), 'settings', () => setRoute({ kind: 'global', view: 'settings' }), 'settings')
             )}
-            <Tooltip content={collapsed ? '展开导航' : '收起导航'}>
+            <Tooltip content={collapsed ? t('shell.expandNav') : t('shell.collapseNav')}>
               <button
                 className="nav-collapse"
-                aria-label={collapsed ? '展开导航' : '收起导航'}
+                aria-label={collapsed ? t('shell.expandNav') : t('shell.collapseNav')}
                 aria-expanded={!collapsed}
                 onClick={() => setCollapsed((v) => !v)}
               >
                 <Icon name={collapsed ? 'chevron-right' : 'chevron-left'} size={16} />
-                <span className="nav-text">{collapsed ? '展开导航' : '收起导航'}</span>
+                <span className="nav-text">{collapsed ? t('shell.expandNav') : t('shell.collapseNav')}</span>
               </button>
             </Tooltip>
           </div>

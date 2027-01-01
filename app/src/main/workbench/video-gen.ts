@@ -79,6 +79,12 @@ import { videoContext as buildWorkbenchVideoContext } from './images.ts'
 import { workbenchTree } from './tree.ts'
 import { listShotRefs, readShotRef } from './shot-refs.ts'
 import { shotAssetSnapshot } from './shot-prepare.ts'
+import mainI18n from '../i18n.ts'
+
+/** 自动提示词脚手架语言：跟随主进程当前界面语言，非英文一律回退简体中文。 */
+function promptLanguage(): 'zh-CN' | 'en-US' {
+  return mainI18n.language === 'en-US' ? 'en-US' : 'zh-CN'
+}
 
 /** 额外参考图上限（任务要求：仅支持时最多 4 张） */
 export const MAX_VIDEO_REFERENCE_IMAGES = 4
@@ -265,12 +271,12 @@ export function listVideoModels(): VideoModelOption[] {
     }
     out.push({
       providerId: OPENAI_IMAGE_PROVIDER_ID,
-      providerName: '视频服务商',
+      providerName: mainI18n.t('mainWorkbenchCore.videoGen.providerName'),
       modelId: '',
       status: 'notConfigured',
       reason: config
-        ? '已填服务商地址与模型，但还没有可用的视频模型（或尚未注册成功）'
-        : '还没有配置视频服务商的地址、模型与 API Key',
+        ? mainI18n.t('mainWorkbenchCore.videoGen.reasonConfiguredNoModel')
+        : mainI18n.t('mainWorkbenchCore.videoGen.reasonNotConfigured'),
       aspectRatios: [],
       durationsSec: [],
       resolutions: [],
@@ -300,7 +306,7 @@ function resolveTarget(model: { providerId?: string; modelId?: string } | undefi
     if (!hasProvider(providerId)) {
       throw new WorkbenchError(
         'provider_not_found',
-        `视频服务商 ${providerId} 未配置或未注册 —— 先到「模型与 API 设置」配置`,
+        mainI18n.t('mainWorkbenchCore.videoGen.providerNotRegistered', { provider: providerId }),
       )
     }
     const adapter = getProvider(providerId)
@@ -310,7 +316,10 @@ function resolveTarget(model: { providerId?: string; modelId?: string } | undefi
       if (wantedProvider) {
         throw new WorkbenchError(
           'modelUnavailable',
-          `服务商 ${providerId} 没有可用的视频模型${wantedModel ? ` ${wantedModel}` : ''}`,
+          mainI18n.t('mainWorkbenchCore.videoGen.providerNoVideoModel', {
+            provider: providerId,
+            model: wantedModel ? ` ${wantedModel}` : '',
+          }),
         )
       }
       continue
@@ -326,8 +335,8 @@ function resolveTarget(model: { providerId?: string; modelId?: string } | undefi
   throw new WorkbenchError(
     'noVideoModel',
     wantedProvider
-      ? `视频服务商 ${wantedProvider} 当前不可用 —— 先到「模型与 API 设置」配置`
-      : '尚未配置可用的视频生成服务 —— 先到「模型与 API 设置」配置',
+      ? mainI18n.t('mainWorkbenchCore.videoGen.providerUnavailable', { provider: wantedProvider })
+      : mainI18n.t('mainWorkbenchCore.videoGen.noVideoService'),
   )
 }
 
@@ -341,7 +350,10 @@ function assertApiConfigured(providerId: string): void {
     config = null
   }
   if (!config) {
-    throw new WorkbenchError('apiNotConfigured', `服务商 ${providerId} 还没有配置地址与模型 —— 先到设置`)
+    throw new WorkbenchError(
+      'apiNotConfigured',
+      mainI18n.t('mainWorkbenchCore.videoGen.apiNotConfigured', { provider: providerId }),
+    )
   }
   let hasKey = false
   try {
@@ -352,7 +364,7 @@ function assertApiConfigured(providerId: string): void {
   if (!hasKey) {
     throw new WorkbenchError(
       'apiKeyMissing',
-      `服务商 ${providerId} 还没有可用的 API Key —— 先到「模型与 API 设置」填写`,
+      mainI18n.t('mainWorkbenchCore.videoGen.apiKeyMissing', { provider: providerId }),
     )
   }
 }
@@ -363,7 +375,9 @@ function readProject(db: DatabaseSync, root: string): ProjectRow {
   // 项目有效性：工程表存在且 id=1（建工程时必写）。
   // 项目身份优先用资料中心的 doc_project_info；还没导入资料时用 manifest.entityId 作稳定身份。
   const base = db.prepare(`SELECT name FROM project WHERE id = 1`).get() as { name?: string } | undefined
-  if (!base) throw new WorkbenchError('projectInvalid', '当前项目无效：找不到工程表记录')
+  if (!base) {
+    throw new WorkbenchError('projectInvalid', mainI18n.t('mainWorkbenchCore.videoGen.projectInvalidNoRecord'))
+  }
   const doc = db
     .prepare(`SELECT biz_id, name FROM doc_project_info WHERE id = 1 AND deleted_at IS NULL`)
     .get() as { biz_id?: string; name?: string } | undefined
@@ -374,7 +388,9 @@ function readProject(db: DatabaseSync, root: string): ProjectRow {
     entityId = ''
   }
   const bizId = String(doc?.biz_id ?? entityId ?? '').trim()
-  if (!bizId) throw new WorkbenchError('projectInvalid', '当前项目无效：缺少项目身份（entityId）')
+  if (!bizId) {
+    throw new WorkbenchError('projectInvalid', mainI18n.t('mainWorkbenchCore.videoGen.projectInvalidNoIdentity'))
+  }
   return {
     biz_id: bizId,
     name: String(doc?.name ?? base.name ?? ''),
@@ -390,7 +406,9 @@ function readShot(db: DatabaseSync, shotBizId: string): ShotRow {
        FROM doc_shot WHERE biz_id = ? AND deleted_at IS NULL LIMIT 1`,
     )
     .get(shotBizId) as ShotRow | undefined
-  if (!row) throw new WorkbenchError('shotNotFound', `没有这个镜头：${shotBizId}`)
+  if (!row) {
+    throw new WorkbenchError('shotNotFound', mainI18n.t('mainWorkbenchCore.common.shotNotFound', { shot: shotBizId }))
+  }
   return row
 }
 
@@ -406,7 +424,12 @@ function readVersionFile(db: DatabaseSync, versionBizId: string): VersionFileRow
        WHERE v.biz_id = ?`,
     )
     .get(versionBizId) as VersionFileRow | undefined
-  if (!row) throw new WorkbenchError('inputVersionNotFound', `输入图片版本不存在：${versionBizId}`)
+  if (!row) {
+    throw new WorkbenchError(
+      'inputVersionNotFound',
+      mainI18n.t('mainWorkbenchCore.common.inputVersionNotFound', { version: versionBizId }),
+    )
+  }
   return row
 }
 
@@ -424,72 +447,95 @@ function checkInput(db: DatabaseSync, root: string, shotBizId: string, versionBi
 
   // ① 项目有效
   const project = readProject(db, root)
-  done('project', '项目有效')
+  done('project', mainI18n.t('mainWorkbenchCore.videoGen.checkProject'))
 
   // ② 镜头存在
   const shot = readShot(db, shotBizId)
-  done('shot', '镜头存在')
+  done('shot', mainI18n.t('mainWorkbenchCore.videoGen.checkShot'))
 
   // ③ 图片版本存在
   const version = readVersionFile(db, versionBizId)
-  done('version', '图片版本存在')
+  done('version', mainI18n.t('mainWorkbenchCore.videoGen.checkVersion'))
 
   // ④ 图片可读取（登记文件有效 + 在盘 + 非空）
   if (version.lifecycle !== 'active') {
     throw new WorkbenchError(
       'inputFileUnreadable',
-      `输入图片版本 ${versionBizId} 的文件已不可用（lifecycle=${version.lifecycle}），请返回分镜工作台重新选择`,
+      mainI18n.t('mainWorkbenchCore.videoGen.inputFileUnavailable', {
+        version: versionBizId,
+        lifecycle: version.lifecycle,
+      }),
     )
   }
   if (!String(version.mime).startsWith('image/')) {
     throw new WorkbenchError(
       'inputVersionNotImage',
-      `输入版本 ${versionBizId} 不是图片（${version.mime}）—— 视频生成需要一张首帧图`,
+      mainI18n.t('mainWorkbenchCore.videoGen.inputNotImage', {
+        version: versionBizId,
+        mime: version.mime,
+      }),
     )
   }
   const absPath = abs(root, version.rel_path)
   if (!existsSync(absPath)) {
     throw new WorkbenchError(
       'inputFileMissing',
-      `输入图片文件找不到：${version.rel_path}，请返回分镜工作台重新选择`,
+      mainI18n.t('mainWorkbenchCore.videoGen.inputFileMissing', { path: version.rel_path }),
     )
   }
   const diskSize = statSync(absPath).size
   if (diskSize <= 0) {
-    throw new WorkbenchError('inputFileInvalid', `输入图片文件是空的：${version.rel_path}`)
+    throw new WorkbenchError(
+      'inputFileInvalid',
+      mainI18n.t('mainWorkbenchCore.videoGen.inputFileEmpty', { path: version.rel_path }),
+    )
   }
   if (diskSize > VIDEO_INPUT_MAX_BYTES) {
-    throw new WorkbenchError('inputFileInvalid', `输入图片太大（${diskSize} 字节）：${version.rel_path}`)
+    throw new WorkbenchError(
+      'inputFileInvalid',
+      mainI18n.t('mainWorkbenchCore.videoGen.inputFileTooLarge', {
+        bytes: diskSize,
+        path: version.rel_path,
+      }),
+    )
   }
-  done('readable', '图片可读取')
+  done('readable', mainI18n.t('mainWorkbenchCore.videoGen.checkReadable'))
 
   // ⑤ 图片属于当前镜头
   if (version.asset_type !== 'shot' || version.asset_biz_id !== shot.biz_id) {
     throw new WorkbenchError(
       'inputVersionNotShot',
-      `输入图片版本 ${versionBizId} 不属于镜头 ${shotBizId}（实际挂在 ${version.asset_type}/${version.asset_biz_id}）`,
+      mainI18n.t('mainWorkbenchCore.videoGen.inputVersionNotShot', {
+        version: versionBizId,
+        shot: shotBizId,
+        assetType: version.asset_type,
+        assetBizId: version.asset_biz_id,
+      }),
     )
   }
-  done('belongsToShot', '图片属于当前镜头')
+  done('belongsToShot', mainI18n.t('mainWorkbenchCore.videoGen.checkBelongsToShot'))
 
   // ⑥ 图片已采用
   if (version.review_status !== 'adopted') {
     throw new WorkbenchError(
       'inputVersionNotAdopted',
-      `镜头图片版本 ${versionBizId} 还没采用（${version.review_status}）—— 视频生成只接受这一镜的已采用首帧图`,
+      mainI18n.t('mainWorkbenchCore.videoGen.inputVersionNotAdopted', {
+        version: versionBizId,
+        status: version.review_status,
+      }),
     )
   }
-  done('adopted', '图片已采用')
+  done('adopted', mainI18n.t('mainWorkbenchCore.videoGen.checkAdopted'))
 
   // ⑦ 文件完整（哈希与登记一致）
   const actual = sha256File(absPath)
   if (actual !== version.sha256) {
     throw new WorkbenchError(
       'inputFileInvalid',
-      `输入图片内容与登记哈希不一致（可能被改动或损坏）：${version.rel_path}`,
+      mainI18n.t('mainWorkbenchCore.videoGen.inputHashMismatch', { path: version.rel_path }),
     )
   }
-  done('complete', '文件完整')
+  done('complete', mainI18n.t('mainWorkbenchCore.videoGen.checkComplete'))
 
   return { project, shot, version, checks }
 }
@@ -500,12 +546,19 @@ export function videoGenContext(
   root: string,
   req: { shotBizId: string; mediaVersionBizId: string; assetRefs?: WorkbenchAssetRefPick[] },
 ): VideoGenContext {
-  if (!String(root ?? '').trim()) throw new WorkbenchError('badRoot', '工程路径不能为空')
+  if (!String(root ?? '').trim()) {
+    throw new WorkbenchError('badRoot', mainI18n.t('mainWorkbenchCore.common.rootRequired'))
+  }
   const shotBizId = String(req.shotBizId ?? '').trim()
   const versionBizId = String(req.mediaVersionBizId ?? '').trim()
-  if (!shotBizId) throw new WorkbenchError('badShot', 'shotBizId 不能为空')
+  if (!shotBizId) {
+    throw new WorkbenchError('badShot', mainI18n.t('mainWorkbenchCore.common.shotBizIdRequired'))
+  }
   if (!versionBizId) {
-    throw new WorkbenchError('inputVersionMissing', '缺少有效的镜头图片版本 ID，不能进入视频生成')
+    throw new WorkbenchError(
+      'inputVersionMissing',
+      mainI18n.t('mainWorkbenchCore.videoGen.inputVersionMissingContext'),
+    )
   }
 
   const { project, version, checks } = checkInput(db, root, shotBizId, versionBizId)
@@ -558,21 +611,41 @@ function readReference(db: DatabaseSync, root: string, versionBizId: string): Re
        WHERE v.biz_id = ?`,
     )
     .get(versionBizId) as ReferenceRow | undefined
-  if (!row) throw new WorkbenchError('referenceNotFound', `额外参考图版本不存在：${versionBizId}`)
+  if (!row) {
+    throw new WorkbenchError(
+      'referenceNotFound',
+      mainI18n.t('mainWorkbenchCore.videoGen.referenceNotFound', { version: versionBizId }),
+    )
+  }
   if (row.lifecycle !== 'active' || isMediaVersionDeleted(row)) {
-    throw new WorkbenchError('referenceDeleted', `额外参考图已失效：${versionBizId}`)
+    throw new WorkbenchError(
+      'referenceDeleted',
+      mainI18n.t('mainWorkbenchCore.videoGen.referenceDeleted', { version: versionBizId }),
+    )
   }
   if (row.review_status !== 'adopted') {
     throw new WorkbenchError(
       'referenceNotAdopted',
-      `额外参考图 ${versionBizId} 还没采用（${row.review_status}）；只能选已采用图片`,
+      mainI18n.t('mainWorkbenchCore.videoGen.referenceNotAdopted', {
+        version: versionBizId,
+        status: row.review_status,
+      }),
     )
   }
   if (!String(row.mime).startsWith('image/')) {
-    throw new WorkbenchError('referenceNotImage', `额外参考图不是图片（${row.mime}）：${versionBizId}`)
+    throw new WorkbenchError(
+      'referenceNotImage',
+      mainI18n.t('mainWorkbenchCore.videoGen.referenceNotImage', {
+        mime: row.mime,
+        version: versionBizId,
+      }),
+    )
   }
   if (!existsSync(abs(root, row.rel_path))) {
-    throw new WorkbenchError('referenceUnreadable', `额外参考图文件读不到：${row.rel_path}`)
+    throw new WorkbenchError(
+      'referenceUnreadable',
+      mainI18n.t('mainWorkbenchCore.videoGen.referenceUnreadableVersion', { path: row.rel_path }),
+    )
   }
   return {
     kind: 'version',
@@ -588,7 +661,10 @@ function readReference(db: DatabaseSync, root: string, versionBizId: string): Re
 function readTempRef(db: DatabaseSync, root: string, shotBizId: string, refBizId: string): ResolvedRef {
   const ref = readShotRef(db, { shotBizId, refBizId })
   if (!existsSync(abs(root, ref.relPath))) {
-    throw new WorkbenchError('referenceUnreadable', `参考素材文件读不到：${ref.relPath}`)
+    throw new WorkbenchError(
+      'referenceUnreadable',
+      mainI18n.t('mainWorkbenchCore.videoGen.referenceUnreadableTemp', { path: ref.relPath }),
+    )
   }
   return {
     kind: 'tempRef',
@@ -604,10 +680,10 @@ function refKeyOf(item: VideoReferenceInput): string {
   const version = String(item?.versionBizId ?? '').trim()
   const temp = String(item?.tempRefBizId ?? '').trim()
   if (version && temp) {
-    throw new WorkbenchError('badReference', '参考图只能二选一：versionBizId 或 tempRefBizId')
+    throw new WorkbenchError('badReference', mainI18n.t('mainWorkbenchCore.videoGen.referencePickOne'))
   }
   if (!version && !temp) {
-    throw new WorkbenchError('badReference', '参考图缺少 versionBizId / tempRefBizId')
+    throw new WorkbenchError('badReference', mainI18n.t('mainWorkbenchCore.videoGen.referenceMissingId'))
   }
   return version ? `version:${version}` : `tempRef:${temp}`
 }
@@ -622,11 +698,11 @@ function resolveRefItem(
   const version = String(item?.versionBizId ?? '').trim()
   const temp = String(item?.tempRefBizId ?? '').trim()
   if (version && temp) {
-    throw new WorkbenchError('badReference', '参考图只能二选一：versionBizId 或 tempRefBizId')
+    throw new WorkbenchError('badReference', mainI18n.t('mainWorkbenchCore.videoGen.referencePickOne'))
   }
   if (version) return readReference(db, root, version)
   if (temp) return readTempRef(db, root, shotBizId, temp)
-  throw new WorkbenchError('badReference', '参考图缺少 versionBizId / tempRefBizId')
+  throw new WorkbenchError('badReference', mainI18n.t('mainWorkbenchCore.videoGen.referenceMissingId'))
 }
 
 function checkReferences(
@@ -640,13 +716,19 @@ function checkReferences(
   if (refs.length > MAX_VIDEO_REFERENCE_IMAGES) {
     throw new WorkbenchError(
       'tooManyReferences',
-      `额外参考图最多 ${MAX_VIDEO_REFERENCE_IMAGES} 张，收到 ${refs.length} 张`,
+      mainI18n.t('mainWorkbenchCore.videoGen.tooManyReferences', {
+        max: MAX_VIDEO_REFERENCE_IMAGES,
+        count: refs.length,
+      }),
     )
   }
   if (!cap.multiReference) {
     throw new WorkbenchError(
       'badReference',
-      `模型 ${cap.modelId} 不支持额外参考图（收到 ${refs.length} 张）`,
+      mainI18n.t('mainWorkbenchCore.videoGen.modelNoReference', {
+        model: cap.modelId,
+        count: refs.length,
+      }),
     )
   }
   const out: ResolvedRef[] = []
@@ -672,7 +754,7 @@ function checkLastFrame(
   if (!cap.firstLastFrame) {
     throw new WorkbenchError(
       'firstLastFrameUnsupported',
-      `模型 ${cap.modelId} 的能力登记没有首尾帧，不能指定尾帧图片`,
+      mainI18n.t('mainWorkbenchCore.videoGen.firstLastFrameUnsupported', { model: cap.modelId }),
     )
   }
   return resolveRefItem(db, root, shotBizId, input)
@@ -862,12 +944,19 @@ export async function generateVideoTask(
   root: string,
   input: GenerateVideoInput,
 ): Promise<VideoGenGenerateResult> {
-  if (!String(root ?? '').trim()) throw new WorkbenchError('badRoot', '工程路径不能为空')
+  if (!String(root ?? '').trim()) {
+    throw new WorkbenchError('badRoot', mainI18n.t('mainWorkbenchCore.common.rootRequired'))
+  }
   const shotBizId = String(input.context?.shotBizId ?? '').trim()
   const versionBizId = String(input.context?.mediaVersionBizId ?? '').trim()
-  if (!shotBizId) throw new WorkbenchError('badShot', 'shotBizId 不能为空')
+  if (!shotBizId) {
+    throw new WorkbenchError('badShot', mainI18n.t('mainWorkbenchCore.common.shotBizIdRequired'))
+  }
   if (!versionBizId) {
-    throw new WorkbenchError('inputVersionMissing', '缺少有效的镜头图片版本 ID，不能提交')
+    throw new WorkbenchError(
+      'inputVersionMissing',
+      mainI18n.t('mainWorkbenchCore.videoGen.inputVersionMissingSubmit'),
+    )
   }
 
   // 校验 1–5：项目 / 镜头 / 版本 / 文件 / 采用 / 完整
@@ -876,21 +965,29 @@ export async function generateVideoTask(
   // 校验 5b（硬约束 1 / E-05）：时长待补的镜头不得出视频；不按 0 秒或默认值硬跑
   assertShotDurationReady(
     shot.duration,
-    `镜头 ${String(shot.biz_id)}（第 ${Number(shot.shot_number)} 镜）`,
-    '生成视频',
+    mainI18n.t('mainWorkbenchCore.common.shotDurationLabel', {
+      shot: String(shot.biz_id),
+      number: Number(shot.shot_number),
+    }),
+    mainI18n.t('mainWorkbenchCore.common.generateVideoAction'),
   )
 
   // 校验 6–7：模型已配置 + 当前可用（能力只认适配器登记）
   const target = resolveTarget(input.model)
   const cap = target.capability
   if (cap.kind !== 'video') {
-    throw new WorkbenchError('modelUnavailable', `模型 ${cap.modelId} 不是视频模型`)
+    throw new WorkbenchError(
+      'modelUnavailable',
+      mainI18n.t('mainWorkbenchCore.videoGen.modelNotVideo', { model: cap.modelId }),
+    )
   }
 
   // 校验 8：提示词符合模型要求（U09-09：能力登记 promptRequired=false 时允许空）
   const prompt = String(input.prompt ?? '').trim()
   const promptRequired = cap.promptRequired !== false
-  if (promptRequired && !prompt) throw new WorkbenchError('emptyPrompt', '视频提示词不能为空')
+  if (promptRequired && !prompt) {
+    throw new WorkbenchError('emptyPrompt', mainI18n.t('mainWorkbenchCore.videoGen.emptyPrompt'))
+  }
 
   // 校验 9：视频参数符合模型能力（不支持就明确拒绝，禁止静默丢弃）
   let duration: number | null = null
@@ -900,7 +997,11 @@ export async function generateVideoTask(
     if (!autoDuration && (!Number.isFinite(duration) || !cap.durationsSec.includes(duration))) {
       throw new WorkbenchError(
         'badDuration',
-        `模型 ${cap.modelId} 不支持时长 ${String(input.duration)}s（支持 ${cap.durationsSec.join('/') || '无'}s）`,
+        mainI18n.t('mainWorkbenchCore.common.badDuration', {
+          model: cap.modelId,
+          duration: String(input.duration),
+          supported: cap.durationsSec.join('/') || mainI18n.t('mainWorkbenchCore.common.none'),
+        }),
       )
     }
   } else if (cap.durationsSec.length > 0) {
@@ -916,7 +1017,11 @@ export async function generateVideoTask(
     if (!cap.aspectRatios.includes(aspectRatio)) {
       throw new WorkbenchError(
         'badAspect',
-        `模型 ${cap.modelId} 不支持比例 ${aspectRatio}（支持 ${cap.aspectRatios.join('/') || '无'}）`,
+        mainI18n.t('mainWorkbenchCore.common.badAspect', {
+          model: cap.modelId,
+          aspect: aspectRatio,
+          supported: cap.aspectRatios.join('/') || mainI18n.t('mainWorkbenchCore.common.none'),
+        }),
       )
     }
   } else if (cap.aspectRatios.length > 0) {
@@ -928,7 +1033,11 @@ export async function generateVideoTask(
   if (resolution && !cap.resolutions.includes(resolution)) {
     throw new WorkbenchError(
       'badResolution',
-      `模型 ${cap.modelId} 不支持分辨率 ${resolution}（支持 ${cap.resolutions.join('/') || '无'}）`,
+      mainI18n.t('mainWorkbenchCore.videoGen.badResolution', {
+        model: cap.modelId,
+        resolution,
+        supported: cap.resolutions.join('/') || mainI18n.t('mainWorkbenchCore.common.none'),
+      }),
     )
   }
 
@@ -937,7 +1046,10 @@ export async function generateVideoTask(
   if (Object.keys(advanced).length > 0) {
     throw new WorkbenchError(
       'unsupportedAdvanced',
-      `模型 ${cap.modelId} 的能力登记里没有高级参数，收到 ${Object.keys(advanced).join('、')}`,
+      mainI18n.t('mainWorkbenchCore.videoGen.unsupportedAdvanced', {
+        model: cap.modelId,
+        keys: Object.keys(advanced).join(mainI18n.t('mainWorkbenchCore.common.listSeparator')),
+      }),
     )
   }
 
@@ -969,21 +1081,21 @@ export async function generateVideoTask(
         : 'none'
   const voiceReason = ((): string | null => {
     if (voiceResolved.source === 'missing') {
-      return '这一镜（及其关联角色）还没有音色设定，未投递（不伪造音色）'
+      return mainI18n.t('mainWorkbenchCore.videoGen.voiceReasonMissing')
     }
     if (voiceDelivery === 'reference' && !capabilityRegistered) {
       // 理论不可达（reference 需要 capabilityRegistered），保底留原因
-      return `模型 ${cap.modelId} 的能力登记没有 acceptsVoiceReference，音色参考未投递`
+      return mainI18n.t('mainWorkbenchCore.videoGen.voiceReasonNoCapability', { model: cap.modelId })
     }
     if (voiceDelivery === 'prompt') {
       return capabilityRegistered
-        ? '没有参考样本，音色设定拼进提示词'
-        : `模型 ${cap.modelId} 的能力登记没有 acceptsVoiceReference；音色设定拼进提示词`
+        ? mainI18n.t('mainWorkbenchCore.videoGen.voiceReasonPromptNoSample')
+        : mainI18n.t('mainWorkbenchCore.videoGen.voiceReasonPromptNoCapability', { model: cap.modelId })
     }
     if (voiceDelivery === 'none') {
       return capabilityRegistered
-        ? '有参考样本但没有投递（未登记能力收不到样本）'
-        : `模型 ${cap.modelId} 的能力登记没有 acceptsVoiceReference，音色参考未投递`
+        ? mainI18n.t('mainWorkbenchCore.videoGen.voiceReasonNoneWithCapability')
+        : mainI18n.t('mainWorkbenchCore.videoGen.voiceReasonNoCapability', { model: cap.modelId })
     }
     return null
   })()
@@ -1002,7 +1114,9 @@ export async function generateVideoTask(
   }
   // FR-5.12：没有样本可投时，把音色设定描述拼进**实际提交**的提示词（用户输入原样另存）
   const submittedPrompt = voiceDelivery === 'prompt' && voiceResolved.description
-    ? `${prompt}\n音色：${voiceResolved.description}`
+    ? `${prompt}\n${promptLanguage() === 'en-US'
+      ? `Voice: ${voiceResolved.description}`
+      : `音色：${voiceResolved.description}`}`
     : prompt
 
   // 幂等键：同一镜 + 同一输入版本 + 同一提示词 + 同一模型参数 → 同一条任务
@@ -1352,12 +1466,23 @@ function readVideoResult(db: DatabaseSync, resultBizId: string): ResultJobRow {
        WHERE r.biz_id = ?`,
     )
     .get(resultBizId) as ResultJobRow | undefined
-  if (!row) throw new WorkbenchError('resultNotFound', `没有这条任务结果：${resultBizId}`)
+  if (!row) {
+    throw new WorkbenchError(
+      'resultNotFound',
+      mainI18n.t('mainWorkbenchCore.videoGen.resultNotFound', { result: resultBizId }),
+    )
+  }
   if (row.job_kind !== 'video' || row.media_type !== 'video') {
-    throw new WorkbenchError('notVideoResult', `结果 ${resultBizId} 不是视频结果`)
+    throw new WorkbenchError(
+      'notVideoResult',
+      mainI18n.t('mainWorkbenchCore.videoGen.notVideoResult', { result: resultBizId }),
+    )
   }
   if (!row.shot_biz_id) {
-    throw new WorkbenchError('resultNoShot', `视频结果 ${resultBizId} 没有关联镜头`)
+    throw new WorkbenchError(
+      'resultNoShot',
+      mainI18n.t('mainWorkbenchCore.videoGen.resultNoShot', { result: resultBizId }),
+    )
   }
   return row
 }
@@ -1395,7 +1520,10 @@ function assertResultJobSucceeded(result: ResultJobRow): void {
   if (result.job_status !== 'succeeded') {
     throw new WorkbenchError(
       'jobNotSucceeded',
-      `任务 ${result.job_biz_id} 状态是 ${result.job_status}，只有成功任务的结果能保存或审核`,
+      mainI18n.t('mainWorkbenchCore.videoGen.jobNotSucceeded', {
+        job: result.job_biz_id,
+        status: result.job_status,
+      }),
     )
   }
 }
@@ -1434,11 +1562,14 @@ function requireSavedVersion(
   if (!saved) {
     throw new WorkbenchError(
       'resultNotSaved',
-      `结果 ${result.biz_id} 还没有保存到当前镜头 —— 先点「保存到当前镜头」建候选版本，保存后才能采用 / 暂不采用 / 删除`,
+      mainI18n.t('mainWorkbenchCore.videoGen.resultNotSavedReview', { result: result.biz_id }),
     )
   }
   if (saved.reviewStatus === 'deleted') {
-    throw new WorkbenchError('versionDeleted', `结果 ${result.biz_id} 已删除，不能再审核`)
+    throw new WorkbenchError(
+      'versionDeleted',
+      mainI18n.t('mainWorkbenchCore.videoGen.versionDeleted', { result: result.biz_id }),
+    )
   }
   return { versionBizId: saved.versionBizId, reviewStatus: saved.reviewStatus ?? 'pending_review' }
 }
@@ -1455,7 +1586,10 @@ export function adoptVideoResult(
   if (change.reviewStatus !== 'adopted') {
     throw new WorkbenchError(
       'badReviewStatus',
-      `结果 ${resultBizId} 当前是 ${change.reviewStatus}，不能采用`,
+      mainI18n.t('mainWorkbenchCore.videoGen.badReviewStatus', {
+        result: resultBizId,
+        status: change.reviewStatus,
+      }),
     )
   }
   return outcomeOf(
@@ -1498,7 +1632,7 @@ export function deleteVideoResult(
   if (!saved) {
     throw new WorkbenchError(
       'resultNotSaved',
-      `结果 ${result.biz_id} 还没有保存到当前镜头；未保存的结果只是文件，没有可删除的审核记录（要清理文件请到素材库删除）`,
+      mainI18n.t('mainWorkbenchCore.videoGen.resultNotSavedDelete', { result: result.biz_id }),
     )
   }
   const versionBizId = saved.versionBizId
@@ -1555,14 +1689,27 @@ export async function redownloadVideoResults(
   jobBizId: string,
 ): Promise<VideoGenRedownloadOutcome> {
   const job = getJobRow(db, jobBizId)
-  if (job.kind !== 'video') throw new WorkbenchError('notVideoJob', `任务 ${jobBizId} 不是视频任务`)
+  if (job.kind !== 'video') {
+    throw new WorkbenchError(
+      'notVideoJob',
+      mainI18n.t('mainWorkbenchCore.videoGen.notVideoJob', { job: jobBizId }),
+    )
+  }
   if (job.status !== 'succeeded') {
     throw new WorkbenchError(
       'badState',
-      `任务 ${jobBizId} 当前是 ${job.status}，只有成功任务可以重新下载结果`,
+      mainI18n.t('mainWorkbenchCore.videoGen.redownloadBadState', {
+        job: jobBizId,
+        status: job.status,
+      }),
     )
   }
-  if (!job.shotBizId) throw new WorkbenchError('resultNoShot', `任务 ${jobBizId} 没有关联镜头`)
+  if (!job.shotBizId) {
+    throw new WorkbenchError(
+      'resultNoShot',
+      mainI18n.t('mainWorkbenchCore.videoGen.redownloadNoShot', { job: jobBizId }),
+    )
+  }
 
   const all = listResults(db, job.id)
   const rows = all.filter((r) => r.mediaType === 'video' && r.fileStatus !== 'downloaded'
@@ -1602,9 +1749,13 @@ export async function redownloadVideoResults(
     const row = rows[i]!
     const url = String(fetched?.[i]?.url ?? row.resultUrl ?? '').trim()
     if (!url) {
-      markResultFailed(db, row.id, '没有可用的结果地址，无法重新下载')
+      markResultFailed(db, row.id, mainI18n.t('mainWorkbenchCore.videoGen.noResultUrl'))
       failed += 1
-      results.push({ resultBizId: row.bizId, fileStatus: 'download_failed', note: '结果地址为空' })
+      results.push({
+        resultBizId: row.bizId,
+        fileStatus: 'download_failed',
+        note: mainI18n.t('mainWorkbenchCore.videoGen.emptyResultUrl'),
+      })
       continue
     }
     try {

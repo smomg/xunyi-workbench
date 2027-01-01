@@ -5,6 +5,7 @@
  * zoom='fit' 时按容器适配；数字为相对缩放比例。加载中 / 加载失败由调用方给文案。
  */
 
+import { useTranslation } from 'react-i18next'
 import './ui.css'
 
 export interface ImagePreviewProps {
@@ -25,11 +26,12 @@ export default function ImagePreview({
   zoom = 'fit',
   onNaturalSize,
   onError,
-  loadingText = '正在加载图片…',
+  loadingText,
   className,
 }: ImagePreviewProps): React.JSX.Element {
+  const { t } = useTranslation()
   if (!src) {
-    return <span className={['ui-preview-loading', className].filter(Boolean).join(' ')}>{loadingText}</span>
+    return <span className={['ui-preview-loading', className].filter(Boolean).join(' ')}>{loadingText ?? t('ui.imagePreview.loading')}</span>
   }
   return (
     <img

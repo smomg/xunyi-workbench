@@ -42,15 +42,36 @@
   "build": {
     "appId": "io.github.smomg.xunyi",
     "productName": "寻意 · 短剧工作台",
-    "directories": { "output": "dist" },
-    "files": ["out/**/*", "package.json"],
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
     "extraResources": [
-      { "from": "vendor/ffmpeg", "to": "ffmpeg", "filter": ["ffmpeg.exe", "ffprobe.exe", "LICENSE"] },
-      { "from": "LICENSE", "to": "LICENSE" },
-      { "from": "THIRD_PARTY_NOTICES.md", "to": "THIRD_PARTY_NOTICES.md" }
+      {
+        "from": "vendor/ffmpeg",
+        "to": "ffmpeg",
+        "filter": [
+          "ffmpeg.exe",
+          "ffprobe.exe",
+          "LICENSE"
+        ]
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE"
+      },
+      {
+        "from": "THIRD_PARTY_NOTICES.md",
+        "to": "THIRD_PARTY_NOTICES.md"
+      }
     ],
     "win": {
-      "target": ["nsis"],
+      "target": [
+        "nsis"
+      ],
       "icon": "build/icon.ico",
       "artifactName": "Xunyi-${version}-setup.${ext}"
     },
@@ -58,7 +79,12 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "multiLanguageInstaller": true,
+      "installerLanguages": [
+        "zh_CN",
+        "en_US"
+      ]
     }
   },
   "devDependencies": {
@@ -75,6 +101,8 @@
     "vite": "^8.3.4"
   },
   "dependencies": {
+    "i18next": "^27.2.17",
+    "react-i18next": "^18.0.5",
     "xlsx": "0.18.5"
   }
 }

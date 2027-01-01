@@ -9,6 +9,7 @@
  */
 
 import { useEffect, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
 import Button from './Button'
 import Dialog from './Dialog'
 import './ui.css'
@@ -37,14 +38,15 @@ export default function ConfirmAction({
   description,
   details,
   danger = false,
-  confirmLabel = '确认',
-  cancelLabel = '取消',
+  confirmLabel,
+  cancelLabel,
   busy = false,
   requireText,
   onConfirm,
   onCancel,
   ariaLabel,
 }: ConfirmActionProps): React.JSX.Element | null {
+  const { t } = useTranslation()
   const [typed, setTyped] = useState('')
 
   useEffect(() => {
@@ -59,19 +61,19 @@ export default function ConfirmAction({
     <Dialog
       title={title}
       size="confirm"
-      ariaLabel={ariaLabel ?? '确认操作'}
+      ariaLabel={ariaLabel ?? t('ui.confirm.aria')}
       busy={busy}
       onClose={onCancel}
       footer={(
         <>
-          <Button variant="ghost" onClick={onCancel} disabled={busy}>{cancelLabel}</Button>
+          <Button variant="ghost" onClick={onCancel} disabled={busy}>{cancelLabel ?? t('common.cancel')}</Button>
           <Button
             variant={danger ? 'danger' : 'primary'}
             onClick={onConfirm}
             disabled={!canConfirm}
             loading={busy}
           >
-            {busy ? '执行中…' : confirmLabel}
+            {busy ? t('ui.confirm.busy') : confirmLabel ?? t('ui.confirm.confirm')}
           </Button>
         </>
       )}
@@ -79,16 +81,16 @@ export default function ConfirmAction({
       <div className="ui-confirm">
         {description !== undefined && <p className="ui-confirm-desc">{description}</p>}
         {details !== undefined && <div className="ui-confirm-details">{details}</div>}
-        {danger && <p className="ui-confirm-risk">危险操作：请确认操作对象与影响范围后再继续。</p>}
+        {danger && <p className="ui-confirm-risk">{t('ui.confirm.danger')}</p>}
         {needType && (
           <label className="ui-confirm-type">
-            <span>请输入「{requireText}」以确认：</span>
+            <span>{t('ui.confirm.typePrompt', { text: requireText })}</span>
             <input
               className="ui-text-input"
               value={typed}
               disabled={busy}
               onChange={(e) => setTyped(e.target.value)}
-              aria-label="输入确认文字"
+              aria-label={t('ui.confirm.typeAria')}
             />
           </label>
         )}

@@ -11,7 +11,9 @@ import {
   DOC_IMPORT_MAX_BYTES_DEFAULT,
   normalizeDocImportMaxBytes,
 } from '../../shared/doc-import-limits.ts'
+import { normalizeAppLanguage, type AppLanguage } from '../../shared/i18n/language.ts'
 import { getAppMeta } from '../app-meta.ts'
+import mainI18n from '../i18n.ts'
 
 export const APP_SETTINGS_FILE = 'app-settings.json'
 
@@ -71,6 +73,8 @@ export interface AppSettingsFile {
   version: 1
   /** 关闭窗口行为（默认退出前提示） */
   closeAction: CloseAction
+  /** 界面语言偏好；默认跟随系统 */
+  language: AppLanguage
   /** 默认项目位置；null = 用系统文档目录的默认子目录，只影响**新建**项目（R-002） */
   defaultProjectDir: string | null
   logLevel: LogLevel
@@ -118,7 +122,7 @@ export interface AppSettingsFile {
 
 function dataDirOf(dir?: string): string {
   const base = dir ?? getAppMeta().dataDir
-  if (!base) throw new Error('没有应用数据目录 —— 先 setAppMeta({ dataDir })')
+  if (!base) throw new Error(mainI18n.t('mainStorage.dataDirMissing'))
   return base
 }
 
@@ -128,8 +132,9 @@ export function appSettingsFile(dir?: string): string {
 
 export function defaultSettings(): AppSettingsFile {
   return {
-    version: 1,
-    closeAction: 'prompt',
+      version: 1,
+      closeAction: 'prompt',
+      language: 'system',
     defaultProjectDir: null,
     logLevel: 'INFO',
     desktopNotifications: true,
@@ -255,11 +260,12 @@ function normalizeSettings(raw: unknown): AppSettingsFile {
   return {
     version: 1,
     // 旧版本可能存过 'tray'（当时未实现）—— 现在支持，读回归一化保留。
-    closeAction: o.closeAction === 'quit'
-      ? 'quit'
-      : o.closeAction === 'tray'
-        ? 'tray'
-        : 'prompt',
+      closeAction: o.closeAction === 'quit'
+        ? 'quit'
+        : o.closeAction === 'tray'
+          ? 'tray'
+          : 'prompt',
+      language: normalizeAppLanguage(o.language),
     defaultProjectDir: typeof o.defaultProjectDir === 'string' && o.defaultProjectDir.trim()
       ? o.defaultProjectDir.trim()
       : null,
@@ -331,26 +337,34 @@ export function effectiveDefaultProjectDir(dir?: string): { path: string; isCust
  */
 export function assertProjectDir(dir: string): string {
   const value = String(dir ?? '').trim()
-  if (!value) throw new Error('默认项目位置不能为空')
-  if (!isAbsolute(value)) throw new Error(`默认项目位置必须是绝对路径：${value}`)
-  if (!existsSync(value)) throw new Error(`目录不存在：${value}`)
-  if (!statSync(value).isDirectory()) throw new Error(`不是目录：${value}`)
+  if (!value) throw new Error(mainI18n.t('mainSettingsExtra.projectDir.empty'))
+  if (!isAbsolute(value)) {
+    throw new Error(mainI18n.t('mainSettingsExtra.projectDir.notAbsolute', { path: value }))
+  }
+  if (!existsSync(value)) {
+    throw new Error(mainI18n.t('mainSettingsExtra.projectDir.notFound', { path: value }))
+  }
+  if (!statSync(value).isDirectory()) {
+    throw new Error(mainI18n.t('mainSettingsExtra.projectDir.notDirectory', { path: value }))
+  }
   try {
     accessSync(value, constants.W_OK)
   } catch {
-    throw new Error(`目录不可写：${value}`)
+    throw new Error(mainI18n.t('mainSettingsExtra.projectDir.notWritable', { path: value }))
   }
+  let insufficientSpace: Error | null = null
   try {
     const fs = statfsSync(value)
     const freeBytes = Number(fs.bavail) * Number(fs.bsize)
     const minFreeBytes = 200 * 1024 * 1024
     if (Number.isFinite(freeBytes) && freeBytes > 0 && freeBytes < minFreeBytes) {
       const freeMb = Math.floor(freeBytes / (1024 * 1024))
-      throw new Error(`磁盘剩余空间不足：${freeMb} MB（至少需要 200 MB）`)
+      insufficientSpace = new Error(mainI18n.t('mainSettingsExtra.projectDir.insufficientSpace', { freeMb }))
+      throw insufficientSpace
     }
   } catch (e) {
     // 只把「空间不足」透出；statfs 本身不支持时不影响目录可用性判断
-    if (e instanceof Error && e.message.startsWith('磁盘剩余空间不足')) throw e
+    if (insufficientSpace && e === insufficientSpace) throw e
   }
   return value
 }

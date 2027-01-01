@@ -16,6 +16,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import * as XLSX from 'xlsx'
 import type { DocObjectType } from './types.ts'
 import { TABLE_SPEC } from './types.ts'
+import mainI18n from '../i18n.ts'
 
 /** Excel 单元格文本上限（Excel 规范） */
 const CELL_TEXT_LIMIT = 32767
@@ -76,18 +77,23 @@ const LAYOUTS: readonly SheetLayout[] = [
   { sheet: 'Issues', type: 'Issue', headers: headersOf('Issue') },
 ]
 
-const USAGE_ROWS: readonly (readonly string[])[] = [
-    ['寻意 · 短剧工作台 · 标准资料 Excel 模板'],
-  ['版本', 'doc-import-v1'],
-  ['规则', '第一行是字段名，请勿改名；工作表名与列顺序可变，缺表表示本次未提供。'],
-  ['规则', '空白单元格表示"未提供"，不会清空已有资料；明确清空请用 JSON 的 [] 或到预览里确认。'],
-  ['规则', 'aliases / fixed_elements / characters / props / script_reference / source_script_reference 用 JSON 文本，例如 ["小晚"]。'],
-  ['规则', '关系写在 Relationships：relation_kind, source_id, target_id, relation_type, description。'],
-  ['规则', '不要用公式（不执行，只读缓存值）；单元格超过 32767 字符请改用 Markdown/JSON。'],
-]
+function usageRows(): (readonly string[])[] {
+  return [
+    [mainI18n.t('mainDocs.excelExport.title')],
+    [mainI18n.t('mainDocs.excelExport.versionLabel'), 'doc-import-v1'],
+    [mainI18n.t('mainDocs.excelExport.ruleLabel'), mainI18n.t('mainDocs.excelExport.rule1')],
+    [mainI18n.t('mainDocs.excelExport.ruleLabel'), mainI18n.t('mainDocs.excelExport.rule2')],
+    [mainI18n.t('mainDocs.excelExport.ruleLabel'), mainI18n.t('mainDocs.excelExport.rule3')],
+    [mainI18n.t('mainDocs.excelExport.ruleLabel'), mainI18n.t('mainDocs.excelExport.rule4')],
+    [mainI18n.t('mainDocs.excelExport.ruleLabel'), mainI18n.t('mainDocs.excelExport.rule5')],
+  ]
+}
 
 function usageSheet(note: string): XLSX.WorkSheet {
-  const rows: unknown[][] = [...USAGE_ROWS.map((r) => [...r]), ['导出说明', note]]
+  const rows: unknown[][] = [
+    ...usageRows().map((r) => [...r]),
+    [mainI18n.t('mainDocs.excelExport.exportNoteLabel'), note],
+  ]
   const ws = XLSX.utils.aoa_to_sheet(rows)
   ws['!cols'] = [{ wch: 12 }, { wch: 100 }]
   return ws
@@ -100,7 +106,7 @@ function append(wb: XLSX.WorkBook, ws: XLSX.WorkSheet, name: string): void {
 /** 空模板：12 张表 + 使用说明 */
 export function buildExcelTemplate(): Buffer {
   const wb = XLSX.utils.book_new()
-  append(wb, usageSheet('这是空模板；导入后由软件分配正式 ID。'), '使用说明')
+  append(wb, usageSheet(mainI18n.t('mainDocs.excelExport.emptyTemplateNote')), '使用说明')
   for (const layout of LAYOUTS) {
     const ws = XLSX.utils.aoa_to_sheet([layout.headers as string[]])
     ws['!cols'] = layout.headers.map((h) => ({ wch: Math.max(10, h.length + 2) }))
@@ -145,28 +151,37 @@ function assertCellTextFits(
 ): void {
   const tooLong: string[] = []
   rows.forEach((row, index) => {
-    const id = row['biz_id'] !== undefined ? ` ${String(row['biz_id'])}` : ` 第 ${index + 2} 行`
+    const id = row['biz_id'] !== undefined
+      ? ` ${String(row['biz_id'])}`
+      : mainI18n.t('mainDocs.excelExport.rowLabel', { row: index + 2 })
     for (const header of layout.headers) {
       const column = HEADER_COLUMN[header] ?? header
       const value = row[column]
       if (typeof value === 'string' && value.length > CELL_TEXT_LIMIT) {
-        tooLong.push(`${layout.sheet}${id} 的 ${column} 有 ${value.length} 字符`)
+        tooLong.push(mainI18n.t('mainDocs.excelExport.tooLongEntry', {
+          sheet: layout.sheet,
+          id,
+          column,
+          length: value.length,
+        }))
       }
     }
   })
   if (tooLong.length === 0) return
-  const more = tooLong.length > 5 ? `（共 ${tooLong.length} 处，只列前 5 处）` : ''
-  throw new Error(
-    `Excel 导出失败：超过 Excel 单元格上限 ${CELL_TEXT_LIMIT} 字符，未截断。\n` +
-      `${tooLong.slice(0, 5).join('\n')}${more}\n` +
-      `请改用 JSON 或 Markdown 导出，或先缩短这些字段的内容。`,
-  )
+  const more = tooLong.length > 5
+    ? mainI18n.t('mainDocs.excelExport.moreCount', { count: tooLong.length })
+    : ''
+  throw new Error(mainI18n.t('mainDocs.excelExport.exportFailed', {
+    limit: CELL_TEXT_LIMIT,
+    entries: tooLong.slice(0, 5).join('\n'),
+    more,
+  }))
 }
 
 /** 把当前 doc_* 资料导成同样 12 张表（可编辑后再导入） */
 export function exportDocExcel(db: DatabaseSync): Buffer {
   const wb = XLSX.utils.book_new()
-  append(wb, usageSheet('这是当前资料快照；可直接修改后再导入。'), '使用说明')
+  append(wb, usageSheet(mainI18n.t('mainDocs.excelExport.exportSnapshotNote')), '使用说明')
   for (const layout of LAYOUTS) {
     const rows = rowsOf(db, layout.type)
     assertCellTextFits(layout, rows)

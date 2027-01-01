@@ -10,6 +10,7 @@
  */
 
 import type { UpdateCheckResultView } from '@shared/ipc-contract'
+import mainI18n from '../i18n.ts'
 
 export interface UpdateManifest {
   version: string
@@ -55,8 +56,8 @@ function comparePrerelease(a: string[], b: string[]): number {
 export function compareSemver(a: string, b: string): number {
   const left = parseSemver(a)
   const right = parseSemver(b)
-  if (!left) throw new Error(`不是语义版本：${a}`)
-  if (!right) throw new Error(`不是语义版本：${b}`)
+  if (!left) throw new Error(mainI18n.t('mainSettingsExtra.update.invalidSemver', { version: a }))
+  if (!right) throw new Error(mainI18n.t('mainSettingsExtra.update.invalidSemver', { version: b }))
   for (let i = 0; i < 3; i += 1) {
     if (left.parts[i] !== right.parts[i]) return left.parts[i] < right.parts[i] ? -1 : 1
   }
@@ -65,10 +66,14 @@ export function compareSemver(a: string, b: string): number {
 
 /** 解析更新清单；字段缺失 / 版本不合法时抛错，不把坏数据当成新版本。 */
 export function parseUpdateManifest(raw: unknown): UpdateManifest {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('更新清单格式不对')
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error(mainI18n.t('mainSettingsExtra.update.manifestInvalid'))
+  }
   const o = raw as Record<string, unknown>
   const version = typeof o.version === 'string' ? o.version.trim() : ''
-  if (!version || !parseSemver(version)) throw new Error('更新清单缺少合法的 version（语义版本）')
+  if (!version || !parseSemver(version)) {
+    throw new Error(mainI18n.t('mainSettingsExtra.update.manifestMissingVersion'))
+  }
   return {
     version,
     ...(typeof o.url === 'string' && o.url.trim() ? { url: o.url.trim() } : {}),
@@ -91,7 +96,9 @@ export async function checkUpdatesFromUrl(
       headers: { accept: 'application/json' },
       signal: AbortSignal.timeout(timeoutMs),
     })
-    if (!res.ok) throw new Error(`更新服务返回 HTTP ${res.status}`)
+    if (!res.ok) {
+      throw new Error(mainI18n.t('mainSettingsExtra.update.httpStatus', { status: res.status }))
+    }
     const manifest = parseUpdateManifest(await res.json() as unknown)
     const newer = compareSemver(manifest.version, currentVersion) > 0
     return {

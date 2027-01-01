@@ -20,6 +20,7 @@ import { buildViewPrompt, TOOL_ASPECT_RATIOS, viewPromptSpec } from '../src/shar
 
 const APP = fileURLToPath(new URL('..', import.meta.url))
 const read = (rel) => readFileSync(join(APP, rel), 'utf8')
+const zh = JSON.parse(read('src/shared/i18n/locales/zh-CN.json'))
 
 let pass = 0
 const fails = []
@@ -173,7 +174,8 @@ try {
   ok(/const draft = buildViewPromptDraft\(buildBasePromptDraft\(\)\)/.test(page) &&
     /buildViewPromptDraft\(/.test(page),
   '切视图 / 初始加载都按「基础描述 + 当前视图模板」重建')
-  ok(page.includes('提示词已手动编辑，切视图未覆盖；可恢复初始提示词后重试'),
+  ok(page.includes("i18n.t('assetGen.notices.viewSwitchSkippedManual')")
+    && zh.assetGen.notices.viewSwitchSkippedManual === '提示词已手动编辑，切视图未覆盖；可恢复初始提示词后重试',
     '手改提示词时提示「切视图未覆盖；可恢复初始提示词后重试」')
   ok(/isPromptHandEdited\(prompt, initialPrompt, promptSource\)/.test(page),
     '手改判定复用 isPromptHandEdited，不另写一套')

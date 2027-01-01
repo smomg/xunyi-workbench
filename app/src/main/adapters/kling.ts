@@ -27,6 +27,7 @@ import {
   type WaitOptions,
   type WaitResult,
 } from './async.ts'
+import mainI18n from '../i18n.ts'
 
 export const KLING_BASE = 'https://api.klingai.com'
 
@@ -96,7 +97,7 @@ export function createKlingVideo(conn: KlingConfig, deps: KlingDeps = {}): Kling
     const sk = deps.credentials ? await deps.credentials.resolve(skRef) : null
     if (!ak || !sk) {
       throw new AdapterError({
-        message: `缺少可灵凭据 —— 需要 ${akRef} 与 ${skRef} 两条`,
+        message: mainI18n.t('mainAdapters.kling.missingCredential', { akRef, skRef }),
         kind: 'needs_input',
         code: 'missingCredential',
       })
@@ -120,7 +121,7 @@ export function createKlingVideo(conn: KlingConfig, deps: KlingDeps = {}): Kling
         signal: AbortSignal.timeout(timeoutMs),
       })
     } catch (e) {
-      throw new AdapterError({ message: `连不上可灵：${(e as Error).message}`, kind: 'retryable', code: 'network' })
+      throw new AdapterError({ message: mainI18n.t('mainAdapters.kling.networkError', { message: (e as Error).message }), kind: 'retryable', code: 'network' })
     }
 
     const text = await res.text()
@@ -132,7 +133,10 @@ export function createKlingVideo(conn: KlingConfig, deps: KlingDeps = {}): Kling
         ? 'needs_input'
         : kindOfVendorCode(String(body.code ?? ''), body.message ?? text)
       throw new AdapterError({
-        message: `可灵 HTTP ${res.status}：${body.message ?? text.slice(0, 200)}`,
+        message: mainI18n.t('mainAdapters.kling.httpError', {
+          status: res.status,
+          message: body.message ?? text.slice(0, 200),
+        }),
         kind,
         status: res.status,
         code: String(body.code ?? 'http'),
@@ -142,7 +146,7 @@ export function createKlingVideo(conn: KlingConfig, deps: KlingDeps = {}): Kling
     if (body.code !== undefined && body.code !== 0) {
       const message = body.message ?? `code ${body.code}`
       throw new AdapterError({
-        message: `可灵：${message}`,
+        message: mainI18n.t('mainAdapters.kling.failure', { message }),
         kind: kindOfVendorCode(String(body.code), message),
         code: String(body.code),
       })
@@ -170,7 +174,7 @@ export function createKlingVideo(conn: KlingConfig, deps: KlingDeps = {}): Kling
       const id = r.data?.task_id
       if (!id) {
         throw new AdapterError({
-          message: `可灵没回 task_id：${JSON.stringify(r).slice(0, 200)}`,
+          message: mainI18n.t('mainAdapters.kling.missingTaskId', { body: JSON.stringify(r).slice(0, 200) }),
           kind: 'needs_input',
           code: 'badResponse',
         })
@@ -187,11 +191,11 @@ export function createKlingVideo(conn: KlingConfig, deps: KlingDeps = {}): Kling
         return { state: 'done', urls, raw: r }
       }
       if (mapped === 'failed') {
-        const message = r.data?.task_status_msg ?? `任务状态 ${st}`
+        const message = r.data?.task_status_msg ?? mainI18n.t('mainAdapters.kling.taskStatus', { status: st })
         return {
           state: 'failed',
           errorKind: kindOfVendorCode(undefined, message),
-          errorMessage: `可灵：${message}`,
+          errorMessage: mainI18n.t('mainAdapters.kling.failure', { message }),
           raw: r,
         }
       }
@@ -200,7 +204,7 @@ export function createKlingVideo(conn: KlingConfig, deps: KlingDeps = {}): Kling
 
     async cancel() {
       // 可灵的取消需要单独接口，文档未稳定 → 明确说"不支持"
-      throw new AdapterError({ message: '可灵暂不支持取消，只能放弃', kind: 'needs_input', code: 'cancelUnsupported' })
+      throw new AdapterError({ message: mainI18n.t('mainAdapters.kling.cancelUnsupported'), kind: 'needs_input', code: 'cancelUnsupported' })
     },
 
     estimateCost(pricing, durationSec) {
@@ -229,8 +233,8 @@ export const KLING_VIDEO_CAPABILITY: ModelCapability = {
   resolutions: ['1080x1920'],
   fps: [30],
   extraSchema: {
-    sound: { type: 'string', enum: ['on', 'off'], description: '是否出音频' },
-    duration: { type: 'string', description: '秒数，如 5 / 10' },
-    aspect_ratio: { type: 'string', description: '9:16 竖屏' },
+    sound: { type: 'string', enum: ['on', 'off'], get description() { return mainI18n.t('mainAdapters.kling.extraSchema.sound') } },
+    duration: { type: 'string', get description() { return mainI18n.t('mainAdapters.kling.extraSchema.duration') } },
+    aspect_ratio: { type: 'string', get description() { return mainI18n.t('mainAdapters.kling.extraSchema.aspectRatio') } },
   },
 }

@@ -16,6 +16,7 @@ import type { CreateProjectResult } from '@shared/ipc-contract'
 import { validateProjectName } from '../../shared/project-name.ts'
 import { createProject } from './create.ts'
 import { rememberProject } from '../registry/store.ts'
+import mainI18n from '../i18n.ts'
 
 export interface CreateProjectInParentInput {
   parentDir: string
@@ -56,14 +57,14 @@ function fsErrorCode(e: unknown): string {
 /** 校验父目录并返回规范化绝对路径；不存在则按用户选定的路径创建 */
 function prepareParent(raw: string): string {
   const text = raw.trim()
-  if (!text) fail('path_required', '请选择项目保存位置。')
-  if (!isAbsolute(text)) fail('path_inaccessible', '无法访问该保存位置，请选择其他目录。')
+  if (!text) fail('path_required', mainI18n.t('mainProjectCore.createForm.pathRequired'))
+  if (!isAbsolute(text)) fail('path_inaccessible', mainI18n.t('mainProjectCore.createForm.pathInaccessible'))
 
   const parent = resolve(text)
   try {
     if (existsSync(parent)) {
       if (!statSync(parent).isDirectory()) {
-        fail('path_inaccessible', '无法访问该保存位置，请选择其他目录。')
+        fail('path_inaccessible', mainI18n.t('mainProjectCore.createForm.pathInaccessible'))
       }
       accessSync(parent, constants.W_OK)
     } else {
@@ -73,8 +74,10 @@ function prepareParent(raw: string): string {
   } catch (e) {
     if (e instanceof CreateProjectFormError) throw e
     const code = fsErrorCode(e)
-    if (code === 'EACCES' || code === 'EPERM') fail('path_not_writable', '当前目录没有写入权限。')
-    fail('path_inaccessible', '无法访问该保存位置，请选择其他目录。')
+    if (code === 'EACCES' || code === 'EPERM') {
+      fail('path_not_writable', mainI18n.t('mainProjectCore.createForm.pathNotWritable'))
+    }
+    fail('path_inaccessible', mainI18n.t('mainProjectCore.createForm.pathInaccessible'))
   }
   return parent
 }
@@ -87,15 +90,17 @@ export function createProjectInParent(input: CreateProjectInParentInput): Create
   const target = join(parent, safeProjectDirName(checked.name))
 
   if (existsSync(target)) {
-    fail('target_exists', '目标位置已存在同名项目目录。请选择其他保存位置，或更改项目名称。')
+    fail('target_exists', mainI18n.t('mainProjectCore.createForm.targetExists'))
   }
 
   try {
     mkdirSync(target)
   } catch (e) {
     const code = fsErrorCode(e)
-    if (code === 'EACCES' || code === 'EPERM') fail('path_not_writable', '当前目录没有写入权限。')
-    fail('dir_create_failed', '无法创建项目目录，请检查磁盘空间和目录权限。')
+    if (code === 'EACCES' || code === 'EPERM') {
+      fail('path_not_writable', mainI18n.t('mainProjectCore.createForm.pathNotWritable'))
+    }
+    fail('dir_create_failed', mainI18n.t('mainProjectCore.createForm.dirCreateFailed'))
   }
 
   try {
@@ -109,7 +114,10 @@ export function createProjectInParent(input: CreateProjectInParentInput): Create
         entityId: result.entityId,
       })
     } catch {
-      throw new CreateProjectFormError('registry_failed', '无法登记项目索引，请检查本地数据目录后重试。')
+      throw new CreateProjectFormError(
+        'registry_failed',
+        mainI18n.t('mainProjectCore.createForm.registryFailed'),
+      )
     }
     return result
   } catch (e) {
@@ -122,7 +130,7 @@ export function createProjectInParent(input: CreateProjectInParentInput): Create
     if (e instanceof CreateProjectFormError) throw e
     throw new CreateProjectFormError(
       'create_failed',
-      '无法初始化项目数据库，请检查保存位置权限和磁盘空间后重试。',
+      mainI18n.t('mainProjectCore.createForm.createFailed'),
     )
   }
 }

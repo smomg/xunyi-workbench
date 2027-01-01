@@ -23,6 +23,7 @@ import type { JobSummary } from '@shared/ipc-contract'
 import { useProject } from '../project-context'
 import { useAppState } from './app-state'
 import { collectTaskNotices, type TaskRowSnapshot } from './task-notices'
+import i18n from '../i18n'
 
 /** UI-01 §5.5：运行中 = 提交中 / 排队中 / 生成中 */
 export function runningCount(s: JobSummary | null): number {
@@ -157,8 +158,23 @@ export function TasksProvider({ children }: { children: ReactNode }): React.JSX.
         if (notices.length > 0) {
           saveNotified(seen.current)
           for (const n of notices) {
+            const summary = n.row.content.summary
+            const subject = summary && summary !== '未关联资产 / 镜头' && summary !== 'Unlinked asset / shot'
+              ? summary
+              : n.row.jobBizId
+            const kind = n.row.type === 'video'
+              ? i18n.t('taskCenter.kinds.video')
+              : i18n.t('taskCenter.kinds.image')
+            const messageKey = n.type === 'succeeded'
+              ? 'success'
+              : n.type === 'failed'
+                ? 'failed'
+                : n.type === 'unknown'
+                  ? 'unknown'
+                  : 'downloadFailed'
+            const message = i18n.t(`taskNotices.${messageKey}`, { subject, kind })
             const action = {
-              label: '查看任务',
+              label: i18n.t('taskNotices.viewTask'),
               onClick: () => setTaskFocus({
                 projectPath: n.row.projectPath,
                 jobBizId: n.row.jobBizId,
@@ -169,12 +185,12 @@ export function TasksProvider({ children }: { children: ReactNode }): React.JSX.
             // （切页不消失、需手动关闭）。同类合并：同一项目同一结果类型只留一条并计数。
             if (n.kind === 'success') {
               // U10-06：同一项目同一类成功任务合并计数，不重复刷屏（Sticky 侧同样合并）
-              notifyToast(n.message, n.kind, {
+              notifyToast(message, n.kind, {
                 action,
                 mergeKey: `task:${n.row.projectPath}:${n.type}:success`,
               })
             } else {
-              notifySticky(n.message, n.kind, {
+              notifySticky(message, n.kind, {
                 action,
                 mergeKey: `task:${n.row.projectPath}:${n.type}`,
               })
@@ -183,16 +199,16 @@ export function TasksProvider({ children }: { children: ReactNode }): React.JSX.
             // Main 还会再按 desktopNotifications 开关与真实窗口焦点复核（设置关闭即不弹）。
             if (!document.hasFocus()) {
               const title = n.type === 'succeeded'
-                ? '任务完成'
+                ? i18n.t('taskNotices.titleCompleted')
                 : n.type === 'failed'
-                  ? '任务失败'
+                  ? i18n.t('taskNotices.titleFailed')
                   : n.type === 'unknown'
-                    ? '任务状态未知'
-                    : '结果下载失败'
+                    ? i18n.t('taskNotices.titleUnknown')
+                    : i18n.t('taskNotices.titleDownloadFailed')
               void window.api.cmd('system.notify', {
                 kind: 'task',
                 title,
-                body: n.message,
+                body: message,
                 projectPath: n.row.projectPath,
                 jobBizId: n.row.jobBizId,
               }).catch(() => { /* 通知失败不影响任务与界面 */ })

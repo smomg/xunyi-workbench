@@ -8,17 +8,18 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ProjectStyle } from '@shared/ipc-contract'
 import { withTransaction } from '../db/change-log.ts'
+import mainI18n from '../i18n.ts'
 
 export type { ProjectStyle }
 
 /** 空库时的默认定调（只有这几个字段，别加） */
 export const DEFAULT_PROJECT_STYLE: ProjectStyle = {
   genre: '',
-  texture: '写实、电影质感',
-  lighting: '柔和光比',
+  get texture(): string { return mainI18n.t('mainProjectCore.style.defaults.texture') },
+  get lighting(): string { return mainI18n.t('mainProjectCore.style.defaults.lighting') },
   color: '',
   lens: '',
-  negative: '变形、多余手指、双头、模糊、低分辨率、文字、水印、logo',
+  get negative(): string { return mainI18n.t('mainProjectCore.style.defaults.negative') },
 }
 
 const FIELDS = ['genre', 'texture', 'lighting', 'color', 'lens', 'negative'] as const
@@ -53,17 +54,23 @@ export function getProjectStyle(db: DatabaseSync): ProjectStyle {
 /** 写定调（事务化 + change_log） */
 export function saveProjectStyle(db: DatabaseSync, style: ProjectStyle): ProjectStyle {
   const next = normalize(style)
-  return withTransaction(db, { actor: 'user', note: '保存画面定调' }, (tx) => {
-    const before = getProjectStyle(db)
-    const info = db.prepare(`UPDATE project SET style_json = ? WHERE id = 1`).run(JSON.stringify(next))
-    if (Number(info.changes) === 0) throw new Error('工程还没初始化（project 表没有 id=1 的行）')
-    tx.record({
-      op: 'style-save',
-      entity: 'project',
-      entityId: 1,
-      before,
-      after: next,
-    })
-    return next
-  })
+  return withTransaction(
+    db,
+    { actor: 'user', note: mainI18n.t('mainProjectCore.style.saveNote') },
+    (tx) => {
+      const before = getProjectStyle(db)
+      const info = db.prepare(`UPDATE project SET style_json = ? WHERE id = 1`).run(JSON.stringify(next))
+      if (Number(info.changes) === 0) {
+        throw new Error(mainI18n.t('mainProjectCore.style.notInitialized'))
+      }
+      tx.record({
+        op: 'style-save',
+        entity: 'project',
+        entityId: 1,
+        before,
+        after: next,
+      })
+      return next
+    },
+  )
 }

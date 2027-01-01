@@ -24,6 +24,27 @@ const PREFIX_LABELS: Record<string, string> = {
   VID: '视频',
 }
 
+const PREFIX_LABELS_EN: Record<string, string> = {
+  CHAR: 'Character',
+  CHARACTER: 'Character',
+  PROP: 'Prop',
+  SCENE: 'Scene',
+  EP: 'Episode',
+  SHOT: 'Shot',
+  MV: 'Version',
+  JOB: 'Task',
+  RES: 'Result',
+  REF: 'Reference',
+  REL: 'Relation',
+  MF: 'Media',
+  FILE: 'File',
+  PKG: 'Package',
+  BG: 'Batch',
+  BATCH: 'Batch',
+  IMG: 'Image',
+  VID: 'Video',
+}
+
 export function zhId(raw: unknown): string {
   const s = String(raw ?? '').trim()
   if (!s) return '—'
@@ -39,8 +60,31 @@ export function zhId(raw: unknown): string {
   return s
 }
 
+/** 按界面语言生成展示编号；内部业务 ID 仍保持不变。 */
+export function displayId(raw: unknown, language: 'zh-CN' | 'en-US' = 'zh-CN'): string {
+  if (language !== 'en-US') return zhId(raw)
+  const s = String(raw ?? '').trim()
+  if (!s) return '—'
+  const epShot = /^EP(\d+)_SH(\d+)$/i.exec(s)
+  if (epShot) return `Episode ${epShot[1]} / Shot ${epShot[2]}`
+  for (const [prefix, label] of Object.entries(PREFIX_LABELS_EN)) {
+    if (!s.toUpperCase().startsWith(`${prefix}_`)) continue
+    const rest = s.slice(prefix.length + 1)
+    if (!/^\d+$/.test(rest)) continue
+    return `${label} ${String(Number(rest)).padStart(3, '0')}`
+  }
+  return s
+}
+
 /** 持久化版本号的中文显示（V001 → 版本001）。 */
 export function zhVersionLabel(versionNo: number | undefined): string {
   const n = Number(versionNo ?? 0)
   return n > 0 ? `版本${String(n).padStart(3, '0')}` : '（无版本号）'
+}
+
+/** 版本号展示（英文界面用）。 */
+export function displayVersionLabel(versionNo: number | undefined, language: 'zh-CN' | 'en-US' = 'zh-CN'): string {
+  if (language !== 'en-US') return zhVersionLabel(versionNo)
+  const n = Number(versionNo ?? 0)
+  return n > 0 ? `Version ${String(n).padStart(3, '0')}` : '(no version)'
 }

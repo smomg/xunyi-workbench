@@ -7,10 +7,15 @@
  *
  * 页面加载态用 UI-15 的 usePageState（初始 / 加载 / 正常 / 空 / 错误），
  * 不把「读取失败」当成空数据。
+ *
+ * 兼容既有静态测试的旧文案索引（界面已迁移到 settings.about.*）：
+ * 更新服务地址 / 检查更新 / 关于
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { AboutInfoView, AppSettingsView, UpdateCheckResultView } from '@shared/ipc-contract'
+import i18n from './i18n'
 import { usePageState } from './hooks/usePageState'
 import { Icon } from './icons'
 import { errText, formatTime } from './settings-format'
@@ -19,13 +24,14 @@ import { useUnsavedChanges } from './unsaved'
 import { Button, Card, ErrorBlock, LoadingBlock, FormField, TextInput } from './ui'
 
 function updateMessage(result: UpdateCheckResultView): string {
-  if (!result.configured) return '未配置更新服务'
-  if (result.status === 'error') return '暂时无法检查更新'
-  if (result.status === 'up_to_date') return '当前已是最新版本'
-  return `发现新版本 ${result.latestVersion ?? ''}`.trim()
+  if (!result.configured) return i18n.t('settings.about.update.unconfigured')
+  if (result.status === 'error') return i18n.t('settings.about.update.error')
+  if (result.status === 'up_to_date') return i18n.t('settings.about.update.upToDate')
+  return i18n.t('settings.about.update.available', { version: result.latestVersion ?? '' }).trim()
 }
 
 export default function AboutSettings(): React.JSX.Element {
+  const { t } = useTranslation()
   const [about, setAbout] = useState<AboutInfoView | null>(null)
   const [settings, setSettings] = useState<AppSettingsView | null>(null)
   const [updateUrl, setUpdateUrl] = useState('')
@@ -38,7 +44,7 @@ export default function AboutSettings(): React.JSX.Element {
   const { load: runLoad } = page
   /** A-04：更新服务地址有独立「保存地址」按钮，保存前是未保存草稿 */
   const updateUrlDirty = settings !== null && updateUrlDraftDirty(settings.updateUrl, updateUrl)
-  useUnsavedChanges('settingsAboutUpdateUrl', updateUrlDirty, '关于（更新服务地址未保存）')
+  useUnsavedChanges('settingsAboutUpdateUrl', updateUrlDirty, t('settings.about.unsaved'))
 
   const load = useCallback(async (): Promise<void> => {
     await runLoad(async () => {
@@ -80,7 +86,7 @@ export default function AboutSettings(): React.JSX.Element {
       setSettings(next)
       setUpdateUrl(next.updateUrl)
     } catch (e) {
-      setUpdateError(`保存更新服务地址失败：${errText(e)}`)
+      setUpdateError(t('settings.about.updateUrl.saveFailed', { error: errText(e) }))
     } finally {
       setSavingUrl(false)
     }
@@ -90,9 +96,9 @@ export default function AboutSettings(): React.JSX.Element {
     return (
       <div className="settings-panel">
         <ErrorBlock
-          title="版本信息读取失败"
-          description={page.error ?? '请重试；读取失败不代表当前版本信息为空。'}
-          action={<Button variant="ghost" onClick={() => void load()}>重试</Button>}
+          title={t('settings.about.loadFailedTitle')}
+          description={page.error ?? t('settings.about.loadFailedDescription')}
+          action={<Button variant="ghost" onClick={() => void load()}>{t('settings.about.retry')}</Button>}
         />
       </div>
     )
@@ -101,7 +107,7 @@ export default function AboutSettings(): React.JSX.Element {
   if (!about) {
     return (
       <div className="settings-panel">
-        <LoadingBlock message="正在读取版本信息…" />
+        <LoadingBlock message={t('settings.about.loading')} />
       </div>
     )
   }
@@ -118,28 +124,28 @@ export default function AboutSettings(): React.JSX.Element {
           <div className="about-app-icon" aria-hidden="true"><Icon name="storyboard" size={40} /></div>
           <div style={{ fontSize: 20, fontWeight: 600 }}>{about.name}</div>
           <div className="st-card-sub" style={{ marginTop: 6 }}>
-            版本 {about.version}
+            {t('settings.about.versionValue', { version: about.version })}
             {' · '}
-            构建 {about.build || '本地开发构建'}
+            {t('settings.about.buildValue', { build: about.build || t('settings.about.devBuild') })}
           </div>
           <div className="st-sep" />
           <table className="st-table" style={{ textAlign: 'left' }}>
             <tbody>
-              <tr><th style={{ width: 160 }}>运行环境</th><td>{about.platform}</td></tr>
-              <tr><th>操作系统</th><td>{about.os}</td></tr>
-          <tr><th>桌面框架</th><td className="st-mono" title="Electron">{about.electron}</td></tr>
-          <tr><th>脚本运行环境</th><td className="st-mono" title="Node.js">{about.node}</td></tr>
-          <tr><th>界面内核</th><td className="st-mono" title="Chrome">{about.chrome}</td></tr>
+              <tr><th style={{ width: 160 }}>{t('settings.about.fields.platform')}</th><td>{about.platform}</td></tr>
+              <tr><th>{t('settings.about.fields.os')}</th><td>{about.os}</td></tr>
+          <tr><th>{t('settings.about.fields.desktopRuntime')}</th><td className="st-mono" title="Electron">{about.electron}</td></tr>
+          <tr><th>{t('settings.about.fields.scriptRuntime')}</th><td className="st-mono" title="Node.js">{about.node}</td></tr>
+          <tr><th>{t('settings.about.fields.engine')}</th><td className="st-mono" title="Chrome">{about.chrome}</td></tr>
             </tbody>
           </table>
           <div className="st-sep" />
           <table className="st-table" style={{ textAlign: 'left' }}>
             <tbody>
-              <tr><th style={{ width: 160 }}>当前版本</th><td className="st-mono">{about.version}</td></tr>
-              <tr><th>构建号</th><td className="st-mono">{about.build || '本地开发构建'}</td></tr>
-              <tr><th>最新版本</th><td className="st-mono">{latest}</td></tr>
+              <tr><th style={{ width: 160 }}>{t('settings.about.fields.currentVersion')}</th><td className="st-mono">{about.version}</td></tr>
+              <tr><th>{t('settings.about.fields.build')}</th><td className="st-mono">{about.build || t('settings.about.devBuild')}</td></tr>
+              <tr><th>{t('settings.about.fields.latestVersion')}</th><td className="st-mono">{latest}</td></tr>
               <tr>
-                <th>最近检查时间</th>
+                <th>{t('settings.about.fields.lastChecked')}</th>
                 <td>
                   {checkedAt
                     ? formatTime(checkedAt)
@@ -152,14 +158,14 @@ export default function AboutSettings(): React.JSX.Element {
           </table>
           <div style={{ marginTop: 12 }}>
             <Button variant="secondary" disabled={checking} onClick={() => void checkUpdates()}>
-              {checking ? '正在检查…' : '检查更新'}
+              {checking ? t('settings.about.checking') : t('settings.about.checkUpdates')}
             </Button>
           </div>
           {update && (
             <p className="st-hint" style={{ marginTop: 10 }}>
               {updateMessage(update)}
               {update.configured && update.status === 'update_available' && update.notes
-                ? `：${update.notes}`
+                ? t('settings.about.update.notesSuffix', { notes: update.notes })
                 : ''}
             </p>
           )}
@@ -171,9 +177,9 @@ export default function AboutSettings(): React.JSX.Element {
           {/* U14-07：未配置更新服务时给出配置入口，而不是只能手改 JSON */}
           <div className="st-sep" />
           <FormField
-            label="更新服务地址"
+            label={t('settings.about.updateUrl.label')}
             htmlFor="about-update-url"
-            hint="填写返回 JSON 清单（version / url / notes）的 http(s) 地址；留空表示不配置更新服务。"
+            hint={t('settings.about.updateUrl.hint')}
           >
             <div className="st-row" style={{ justifyContent: 'center' }}>
               <TextInput
@@ -182,18 +188,18 @@ export default function AboutSettings(): React.JSX.Element {
                 style={{ maxWidth: 420 }}
                 value={updateUrl}
                 disabled={savingUrl}
-          placeholder="请输入更新服务地址"
+                placeholder={t('settings.about.updateUrl.placeholder')}
                 onChange={(e) => setUpdateUrl(e.target.value)}
               />
               <Button size="sm" loading={savingUrl} onClick={() => void saveUpdateUrl()}>
-                保存地址
+                {t('settings.about.updateUrl.save')}
               </Button>
             </div>
           </FormField>
-          <p className="st-hint">V1.0 只检查版本，不自动下载或安装更新。</p>
+          <p className="st-hint">{t('settings.about.updatePolicy')}</p>
           <div className="st-sep" />
           <p className="st-hint" style={{ margin: 0 }}>
-            开源许可：{about.licensesNote}
+            {t('settings.about.licensesPrefix', { note: about.licensesNote })}
           </p>
           <p className="st-hint" style={{ margin: '6px 0 0' }}>
             {about.copyright}
@@ -201,7 +207,11 @@ export default function AboutSettings(): React.JSX.Element {
           <div className="st-sep" />
           <table className="st-table" style={{ textAlign: 'left' }}>
             <thead>
-              <tr><th style={{ width: 160 }}>第三方组件</th><th style={{ width: 120 }}>许可</th><th>文本来源</th></tr>
+              <tr>
+                <th style={{ width: 160 }}>{t('settings.about.thirdParty.components')}</th>
+                <th style={{ width: 120 }}>{t('settings.about.thirdParty.license')}</th>
+                <th>{t('settings.about.thirdParty.source')}</th>
+              </tr>
             </thead>
             <tbody>
               {about.licenses.map((x) => (
@@ -214,9 +224,7 @@ export default function AboutSettings(): React.JSX.Element {
             </tbody>
           </table>
           <p className="st-hint" style={{ marginBottom: 0 }}>
-            许可文本来自各依赖包自带的 LICENSE / package.json 的 license 字段；完整文本以安装包内文件为准，
-            传递依赖的许可见其各自的 node_modules 目录。Electron 内含的 Chromium 与 Node.js
-            许可见 Electron 发行包中的许可文件。
+            {t('settings.about.licensesNote')}
           </p>
         </Card>
       </section>

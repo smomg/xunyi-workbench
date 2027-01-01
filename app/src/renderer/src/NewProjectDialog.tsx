@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { validateProjectName } from '@shared/project-name'
 import { Icon } from './icons'
 import { FormField, Tooltip, Button } from './ui'
@@ -40,6 +41,7 @@ export default function NewProjectDialog({
   onCreated: (root: string) => Promise<void>
   notify: (message: string, kind?: 'info' | 'good' | 'bad') => void
 }): React.JSX.Element {
+  const { t, i18n } = useTranslation()
   const [name, setName] = useState('')
   const [saveDir, setSaveDir] = useState('')
   const [description, setDescription] = useState('')
@@ -55,7 +57,7 @@ export default function NewProjectDialog({
   const formDirty = !creating && !openFailed && !createdRoot && (
     name.trim() !== '' || description.trim() !== '' || pathTouched
   )
-  useUnsavedChanges('newProject', formDirty, '新建项目表单')
+  useUnsavedChanges('newProject', formDirty, t('newProject.unsaved'))
 
   const nameRef = useRef<HTMLInputElement>(null)
   const pathRef = useRef<HTMLInputElement>(null)
@@ -71,7 +73,7 @@ export default function NewProjectDialog({
 
   const requestClose = useCallback(() => {
     if (creatingRef.current) {
-      notify('正在创建项目，请等待完成。', 'info')
+      notify(t('newProject.creatingWait'), 'info')
       return
     }
     onClose()
@@ -90,7 +92,7 @@ export default function NewProjectDialog({
 
   function checkName(): string | null {
     const r = validateProjectName(name)
-    setNameError(r.ok ? null : r.message)
+    setNameError(r.ok ? null : t(`newProject.nameErrors.${r.code}`))
     return r.ok ? r.name : null
   }
 
@@ -98,7 +100,7 @@ export default function NewProjectDialog({
     setPathError(null)
     try {
       const r = await window.api.cmd('system.pickDirectory', {
-        title: '选择项目保存位置',
+        title: t('newProject.selectFolderTitle'),
         defaultPath: saveDir.trim() || undefined,
       })
       if (r.path) {
@@ -106,7 +108,7 @@ export default function NewProjectDialog({
         setPathTouched(true)
       }
     } catch {
-      setPathError('当前环境不支持选择文件夹，请直接填写路径。')
+      setPathError(t('newProject.folderUnsupported'))
     }
   }
 
@@ -115,14 +117,14 @@ export default function NewProjectDialog({
     setFormError(null)
     const checked = validateProjectName(name)
     if (!checked.ok) {
-      setNameError(checked.message)
+      setNameError(t(`newProject.nameErrors.${checked.code}`))
       nameRef.current?.focus()
       return
     }
     setNameError(null)
     const dir = saveDir.trim()
     if (!dir) {
-      setPathError('请选择项目保存位置。')
+      setPathError(t('newProject.pathErrors.path_required'))
       pathRef.current?.focus()
       return
     }
@@ -147,16 +149,17 @@ export default function NewProjectDialog({
       const code = errCode(e)
       const message = errText(e)
       if (NAME_CODES.has(code)) {
-        setNameError(message)
+        setNameError(t(`newProject.nameErrors.${code}`))
         nameRef.current?.focus()
       } else if (code === 'target_exists') {
-        setPathError('目标位置已存在同名项目目录。')
-        setFormError({ title: '目标位置已存在同名项目目录。', message: '请选择其他保存位置，或更改项目名称。' })
+        setPathError(t('newProject.targetExists'))
+        setFormError({ title: t('newProject.targetExists'), message: t('newProject.targetExistsMessage') })
       } else if (PATH_CODES.has(code)) {
-        setPathError(message)
+        setPathError(t(`newProject.pathErrors.${code}`))
         pathRef.current?.focus()
       } else {
-        setFormError({ title: '项目创建失败', message })
+        const key = `newProject.createErrors.${code}`
+        setFormError({ title: t('newProject.createFailed'), message: i18n.exists(key) ? t(key) : message })
       }
     } finally {
       creatingRef.current = false
@@ -170,19 +173,19 @@ export default function NewProjectDialog({
         <div className="new-project-dialog" role="dialog" aria-modal="true" aria-labelledby="np-openfail-title">
           <div className="np-header">
             <div>
-              <h2 className="np-title" id="np-openfail-title">项目已创建，但暂时无法打开。</h2>
-              <p className="np-subtitle">项目已经保存，你可以在“我的项目”中重新打开。</p>
+              <h2 className="np-title" id="np-openfail-title">{t('newProject.openFailedTitle')}</h2>
+              <p className="np-subtitle">{t('newProject.openFailedSubtitle')}</p>
             </div>
           </div>
           <div className="np-form">
-            <p className="np-hint">保存位置：</p>
+            <p className="np-hint">{t('newProject.savedLocation')}</p>
             <p className="dialog-path">{createdRoot}</p>
             <p className="np-error">{openFailed}</p>
           </div>
           <div className="np-footer">
             <span />
             <div className="np-footer-right">
-              <Button variant="primary" className="w-112" onClick={onClose}>返回我的项目</Button>
+              <Button variant="primary" className="w-112" onClick={onClose}>{t('newProject.backToProjects')}</Button>
             </div>
           </div>
         </div>
@@ -206,13 +209,13 @@ export default function NewProjectDialog({
       >
         <div className="np-header">
           <div>
-            <h2 className="np-title" id="np-title">新建项目</h2>
-            <p className="np-subtitle">创建一个新的短剧制作项目，之后可以逐步导入剧本和制作资料。</p>
+            <h2 className="np-title" id="np-title">{t('newProject.title')}</h2>
+            <p className="np-subtitle">{t('newProject.subtitle')}</p>
           </div>
-          <Tooltip content="关闭">
+          <Tooltip content={t('common.close')}>
             <button
               className="np-close"
-              aria-label="关闭"
+              aria-label={t('common.close')}
               onClick={requestClose}
               disabled={creating}
             >
@@ -222,12 +225,12 @@ export default function NewProjectDialog({
         </div>
 
         <div className="np-form">
-          <FormField label="项目名称" required htmlFor="np-name" error={nameError} className="np-field">
+          <FormField label={t('newProject.projectName')} required htmlFor="np-name" error={nameError} className="np-field">
             <input
               id="np-name"
               ref={nameRef}
               className="ui-input np-control"
-              placeholder="请输入项目名称"
+              placeholder={t('newProject.namePlaceholder')}
               value={name}
               disabled={creating}
               aria-invalid={nameError !== null}
@@ -238,11 +241,11 @@ export default function NewProjectDialog({
           </FormField>
 
           <FormField
-            label="项目保存位置"
+            label={t('newProject.saveLocation')}
             required
             htmlFor="np-path"
             error={pathError}
-            hint="会在所选目录下创建项目专属文件夹。"
+            hint={t('newProject.saveLocationHint')}
             className="np-field"
           >
             <div className="np-path-row">
@@ -250,7 +253,7 @@ export default function NewProjectDialog({
                 id="np-path"
                 ref={pathRef}
                 className="ui-input np-path-input"
-                placeholder="选择或输入项目保存位置"
+                placeholder={t('newProject.saveLocationPlaceholder')}
                 value={saveDir}
                 disabled={creating}
                 aria-invalid={pathError !== null}
@@ -265,16 +268,16 @@ export default function NewProjectDialog({
                 onClick={() => void browse()}
                 disabled={creating}
               >
-                浏览...
+                {t('common.browse')}
               </Button>
             </div>
           </FormField>
 
-          <FormField label="项目简介（选填）" htmlFor="np-desc" className="np-field">
+          <FormField label={t('newProject.description')} htmlFor="np-desc" className="np-field">
             <textarea
               id="np-desc"
               className="ui-textarea np-textarea"
-              placeholder="简单描述这个短剧项目，方便以后识别和管理。"
+              placeholder={t('newProject.descriptionPlaceholder')}
               value={description}
               disabled={creating}
               maxLength={500}
@@ -297,7 +300,7 @@ export default function NewProjectDialog({
                     else pathRef.current?.focus()
                   }}
                 >
-                  返回修改
+                  {t('newProject.backToEdit')}
                 </Button>
                 <Button
                   size="sm"
@@ -305,7 +308,7 @@ export default function NewProjectDialog({
                   loading={creating}
                   onClick={() => void submit()}
                 >
-                  重试
+                  {t('common.retry')}
                 </Button>
               </div>
             </div>
@@ -314,14 +317,14 @@ export default function NewProjectDialog({
 
         <div className="np-footer">
           <Button className="w-88" onClick={requestClose} disabled={creating}>
-            取消
+            {t('common.cancel')}
           </Button>
           <div className="np-footer-right">
             <Button variant="primary" className="w-112"
               onClick={() => void submit()}
               disabled={creating}
             >
-              {creating ? '正在创建...' : '创建项目'}
+              {creating ? t('newProject.creating') : t('newProject.create')}
             </Button>
           </div>
         </div>

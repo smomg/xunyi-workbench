@@ -300,9 +300,16 @@ try {
   const contract = readFileSync(join(process.cwd(), 'src/shared/ipc-contract.ts'), 'utf8')
   const pendingSrc = readFileSync(join(process.cwd(), 'src/main/project/asset-pending.ts'), 'utf8')
   const assetsSrc = readFileSync(join(process.cwd(), 'src/main/project/media-assets.ts'), 'utf8')
+  /** 产品中文文案已迁入语言包；源码只检查 i18n key，中文值单独核对。 */
+  const zhRaw = readFileSync(join(process.cwd(), 'src/shared/i18n/locales/zh-CN.json'), 'utf8')
+  const zhCN = JSON.parse(zhRaw)
+  const tr = (key) => key.split('.').reduce((obj, part) => (obj == null ? undefined : obj[part]), zhCN)
+  const fill = (text, vars = {}) => String(text ?? '').replace(/\{\{(\w+)\}\}/g,
+    (_, name) => String(vars[name] ?? ''))
 
-  ok(panel.includes('生成结果（待保存）'), '中栏有「生成结果（待保存）」区块')
-  ok(panel.includes('aria-label="生成结果（待保存）"'), '区块有 aria-label（可定位、可访问）')
+  ok(panel.includes("t('assets.pending.title')") && tr('assets.pending.title') === '生成结果（待保存）',
+    '中栏有「生成结果（待保存）」区块')
+  ok(panel.includes('aria-label={t(\'assets.pending.title\')}'), '区块有 aria-label（可定位、可访问）')
   const headIdx = panel.indexOf('className="asset-middle-head"')
   const blockIdx = panel.indexOf('className="asset-pending"')
   const barIdx = panel.indexOf('className="asset-view-bar"')
@@ -311,15 +318,16 @@ try {
       '区块在中栏图片区（资产头之下、视图栏与图片网格之上），不是顶部页 banner',
       j([headIdx, blockIdx, barIdx]))
       const titleRowIdx = panel.indexOf('className="asset-middle-title-row"')
-      const genBtnIdx = panel.indexOf('生成图片', titleRowIdx)
-      const importBtnIdx = panel.indexOf('导入图片', titleRowIdx)
-      const compareBtnIdx = panel.indexOf("{compareMode ? '退出对比' : '对比图片'}", titleRowIdx)
+      const genBtnIdx = panel.indexOf("t('assets.actions.generateImage')", titleRowIdx)
+      const importBtnIdx = panel.indexOf("t('assets.actions.importImages')", titleRowIdx)
+      const compareBtnIdx = panel.indexOf("t('assets.compare.enter')", titleRowIdx)
       const metaIdx = panel.indexOf('className="asset-meta"', titleRowIdx)
       ok(titleRowIdx > headIdx && titleRowIdx < genBtnIdx && genBtnIdx < importBtnIdx
         && importBtnIdx < compareBtnIdx && compareBtnIdx < metaIdx,
         '资产名后按钮顺序：生成图片 → 导入图片 → 对比图片（同一行、元信息之前）',
         j([titleRowIdx, genBtnIdx, importBtnIdx, compareBtnIdx, metaIdx]))
-      ok(!panel.slice(0, titleRowIdx).includes('导入图片到当前资产（进入候选）'),
+      ok(!panel.slice(0, titleRowIdx).includes("t('assets.actions.importImages')")
+        && !panel.slice(0, titleRowIdx).includes("t('assets.actions.importTitle')"),
         '顶部工具栏不再放导入图片按钮（已移到资产名后的操作区）')
     ok(panel.includes('className="asset-title-actions"')
       && /\.asset-middle-title-row\s*\{[\s\S]*?display:\s*flex/.test(css)
@@ -327,7 +335,7 @@ try {
       '资产名 + 操作按钮同一行，按钮组不压缩，名字过长时可省略')
     ok(/\.asset-middle-title-row\s*\{[\s\S]*?column-gap:\s*15px[\s\S]*?row-gap:\s*8px/s.test(css),
       '资产名与后方按钮之间预留一个字宽（15px），换行间距 8px')
-      ok(!panel.includes('新图片视图') && !panel.includes('asset-view-import')
+      ok(!panel.includes('新图片视图') && !zhRaw.includes('新图片视图') && !panel.includes('asset-view-import')
       && !css.includes('.asset-view-import'),
     '移除右上角多余的「新图片视图」下拉（导入弹窗与视图标签仍可指定目标视图）')
     ok(panel.includes('setImportViewKind(kind)') && panel.includes("initialViewKind: importViewKind || defaultViewKind(selected.assetType)"),
@@ -354,8 +362,10 @@ try {
   ok(saveFn.includes('await refresh()'), '保存后刷新 detail（图片进入正常版本列表）')
   ok(!saveFn.includes('asset.adopt') && !saveFn.includes('asset.setDefault'),
     '保存不自动采用 / 不自动设默认')
-  ok(panel.includes('全部保存（'), '区块有「全部保存」入口')
-  ok(panel.includes('保存为候选'), '每张卡片有「保存为候选」按钮')
+  ok(panel.includes("t('assets.pending.saveAll'") && fill(tr('assets.pending.saveAll'), { count: 3 }) === '全部保存（3）',
+    '区块有「全部保存」入口')
+  ok(panel.includes("t('assets.pending.saveOne')") && tr('assets.pending.saveOne') === '保存为候选',
+    '每张卡片有「保存为候选」按钮')
 
   const loadStart = panel.indexOf('const loadDetail = useCallback(')
   const loadEnd = panel.indexOf('// 首次 / 换工程')
