@@ -6,14 +6,23 @@
 
 **寻意 · 短剧工作台**
 
-A Windows desktop application for short-drama and short-video production. It turns scripts and production materials into a structured project library, manages characters, scenes, props, and storyboards, uses AI models to generate and edit assets, and packages adopted assets into a delivery package.
+A locally running AI short-drama production workbench that helps creators turn ordinary scripts into structured scripts, convert structured scripts into manageable character, scene, prop, and storyboard assets, and complete pre-production through AI generation and version management.
 
-> **Current scope**: script and material organization, asset and storyboard management, AI image/video generation, and asset delivery.
+> **Can do**
+> - Turn ordinary scripts into structured scripts
+> - Manage assets and storyboards
+> - Manage prompts
+> - Automatically reference asset dependencies
+> - Generate images and videos with AI
+> - Deliver assets
 >
-> **Not included**: timeline editing and final-cut rendering. The Delivery Center exports a **delivery package of assets** (images, videos, reference assets, project documents, and a CSV manifest), not an edited final film. Concat is not integrated at present.
+> **Cannot do**
+> - Generate scripts
+> - Timeline editing (planned for a later version)
+> - Final-cut rendering (planned for a later version)
 
 - Desktop: Electron 44 + React 19 + TypeScript, Windows x64
-- Data: local SQLite project databases; project data and API keys stay on your machine
+  - Data: local SQLite project databases; project data and API keys stay local
 
 ## Interface Language
 
@@ -147,7 +156,7 @@ For source development, run `pnpm run prepare:ffmpeg` to prepare `app/vendor/ffm
 cd app
 pnpm typecheck
 pnpm test:api
-pnpm test:acceptance     # 106 test scripts, about 1–2 minutes
+pnpm test:acceptance     # 107 test scripts, about 1–2 minutes
 pnpm run check           # full run: typecheck + smoke tests + build + acceptance + smoke + web:smoke
 ```
 
@@ -166,7 +175,7 @@ app/
   src/preload/      Preload script
   src/renderer/     React interface
   src/shared/       Shared contracts and the Guide Package (README / 01 / 02 / templates / validate.py), plus English guide package sources
-  tests/            106 Node acceptance and edge-case tests
+  tests/            107 Node acceptance and edge-case tests
   scripts/          Smoke tests, build helpers, prepare-ffmpeg, etc.
 examples/           Example project (E14-D “雨夜来信” / Letters on a Rainy Night: Markdown / JSON / Excel versions)
 design/logo/        Brand logo (SVG source + 1024 PNG)

@@ -6,14 +6,23 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
-一个面向短剧 / 短视频创作的 Windows 桌面工具：把剧本与设定资料整理成项目资料库，管理角色、场景、道具与分镜，调用 AI 模型生成与编辑素材，并把已采用的素材打包成交付包。
+一个本地运行的 AI 短剧制作工作台，帮助创作者把普通剧本转化为结构化剧本，把结构化剧本转化为可管理的角色、场景、道具和分镜资产，并通过 AI 生成与版本管理完成短剧前期制作。
 
-> **当前范围**：资料整理、资产与分镜管理、AI 图像 / 视频生成、素材交付。
+> **可以做**
+> - 通用剧本结构化
+> - 资产与分镜管理
+> - 提示词管理
+> - 素材依赖自动引用
+> - AI 图像 / 视频生成
+> - 素材交付
 >
-> **不包含**：时间线剪辑与成片渲染——「交付中心」导出的是**素材交付包**（图片、视频、参考图、项目资料 + 交付清单 CSV），不是剪辑后的成片；当前也未集成剪辑软件 Concat。
+> **不能做**
+> - 剧本生成
+> - 时间线剪辑（后续版本会支持）
+> - 成片渲染（后续版本会支持）
 
 - 桌面端：Electron 44 + React 19 + TypeScript，Windows x64
-- 数据：本机 SQLite 项目库；项目数据与 API Key 均保存在本机
+- 数据：本机 SQLite 项目库；项目数据与 API Key 均保存在本地
 
 ## 功能
 
@@ -140,7 +149,7 @@ pnpm run dist     # 产物：app/dist/Xunyi-<版本>-setup.exe
 cd app
 pnpm typecheck
 pnpm test:api
-pnpm test:acceptance     # 106 个测试脚本，约 1–2 分钟
+pnpm test:acceptance     # 107 个测试脚本，约 1–2 分钟
 pnpm run check           # 全量：typecheck + 各冒烟 + 构建 + acceptance + smoke + web:smoke
 ```
 
@@ -159,7 +168,7 @@ app/
   src/preload/      预加载脚本
   src/renderer/     React 界面
   src/shared/       共享契约与规范包（README / 01 / 02 / 模板 / validate.py）
-  tests/            106 个 Node 验收与边界测试
+  tests/            107 个 Node 验收与边界测试
   scripts/          冒烟测试、构建辅助、prepare-ffmpeg 等
 examples/           示例项目（E14-D《雨夜来信》：Markdown / JSON / Excel 三种表达）
 design/logo/        品牌 Logo（SVG 源文件 + 1024 PNG）
