@@ -16,9 +16,10 @@ export interface ArkVideoAdapterOptions {
   providerKind?: 'doubao' | 'qwen'
 }
 
-/** 当前只有豆包（火山方舟）和 Qwen（DashScope）的视频生成协议已接入。 */
-export function videoProviderKind(input: { name?: string; baseUrl?: string }): 'doubao' | 'qwen' | null {
+/** 当前已接入豆包（火山方舟）、Qwen（DashScope）与 MiniMax（H3）的视频生成协议。 */
+export function videoProviderKind(input: { name?: string; baseUrl?: string }): 'doubao' | 'qwen' | 'minimax' | null {
   const hay = `${input.name ?? ''} ${input.baseUrl ?? ''}`.toLowerCase()
+  if (/minimax|minimaxi/.test(hay)) return 'minimax'
   if (/volces|volcengine|byteplus|doubao|豆包|火山|方舟/.test(hay)) return 'doubao'
   if (/dashscope|aliyuncs|qianwen|qwen|通义|千问/.test(hay)) return 'qwen'
   return null

@@ -32,6 +32,7 @@ import {
   type ValidationResult,
   unsupported,
 } from './types.ts'
+import { parseProviderModelMetadata } from './model-metadata.ts'
 import { readFileSync } from 'node:fs'
 import { extname, isAbsolute, join, resolve } from 'node:path'
 import {
@@ -983,10 +984,12 @@ export class OpenAIImageAdapter implements ProviderAdapter {
       const modelId = typeof o.id === 'string' ? o.id.trim() : ''
       if (!modelId || seen.has(modelId)) continue
       seen.add(modelId)
+      const metadata = parseProviderModelMetadata(o)
       out.push({
         modelId,
         displayName: typeof o.name === 'string' && o.name.trim() ? o.name.trim() : modelId,
-        kind: null,
+        kind: metadata.kind,
+        ...(metadata.capabilities ? { capabilities: metadata.capabilities } : {}),
       })
     }
     return out

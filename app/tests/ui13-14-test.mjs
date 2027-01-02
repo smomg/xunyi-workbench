@@ -151,6 +151,35 @@ const server = createServer((req, res) => {
       ],
     }))
   }
+  if (url.startsWith('/metadata/')) {
+    return send(200, JSON.stringify({
+      data: [
+        {
+          id: 'meta-img',
+          name: '元数据图片模型',
+          output_modalities: ['image'],
+          capabilities: {
+            textToImage: true,
+            image_to_image: true,
+            aspect_ratios: ['1:1', '16:9'],
+            sizes: ['1024x1024', '1280x720'],
+          },
+        },
+        {
+          id: 'meta-video',
+          name: '元数据视频模型',
+          kind: 'video',
+          capabilities: {
+            text_to_video: true,
+            image_to_video: true,
+            durations: [5, 10],
+            resolutions: ['720p', '1080p'],
+            aspect_ratios: ['16:9', '9:16'],
+          },
+        },
+      ],
+    }))
+  }
   if (url.startsWith('/ok/')) return send(200, JSON.stringify({ data: [] }))
   if (url.startsWith('/bad/')) return send(401, JSON.stringify({ error: { message: 'invalid api key' } }))
   if (url.startsWith('/slow/')) {
@@ -501,6 +530,7 @@ try {
   const remote = await appApi.providers.listModels({ providerId: pList.id })
   ok(remote.supported === true && remote.models.length === 2,
     '适配器支持 → 拉取模型列表', `${remote.supported}/${remote.models.length}`)
+  ok(remote.category === 'ok', '模型列表成功分类为 ok', remote.category)
   ok(remote.models.every((m) => m.kind === null && m.configured === false),
     '不按名称推断类型；未配置标记正确')
   const picked = remote.models[0]
@@ -587,8 +617,67 @@ try {
   const noList = await appApi.providers.listModels({ providerId: pNoList.id })
   ok(noList.supported === false && /手动填写模型 ID/.test(noList.message),
     '适配器不支持 → 明确提示手动填写', noList.message)
+  ok(noList.category === 'unsupported', '不支持列表单独分类', noList.category)
   await appApi.providers.remove({ providerId: pNoList.id })
   await appApi.providers.remove({ providerId: pList.id, force: true })
+
+  // 空列表 / 认证失败分类
+  const pEmpty = await appApi.providers.create({
+    name: '空模型列表服务商',
+    type: 'openai-compatible',
+    baseUrl: base('ok'),
+    authType: 'none',
+  })
+  const emptyList = await appApi.providers.listModels({ providerId: pEmpty.id })
+  ok(emptyList.supported === true && emptyList.category === 'empty' && emptyList.models.length === 0,
+    '空模型列表分类为 empty', emptyList.category)
+  const pAuth = await appApi.providers.create({
+    name: '列表鉴权失败服务商',
+    type: 'openai-compatible',
+    baseUrl: base('bad'),
+    authType: 'none',
+  })
+  const authList = await appApi.providers.listModels({ providerId: pAuth.id })
+  ok(authList.category === 'auth' && /API Key|权限/.test(authList.message),
+    '401 分类为认证错误并给出可操作提示', `${authList.category}/${authList.message}`)
+
+  // 服务商能力元数据优先解析
+  const pMeta = await appApi.providers.create({
+    name: '元数据服务商',
+    type: 'openai-compatible',
+    baseUrl: base('metadata'),
+    authType: 'none',
+  })
+  const metaList = await appApi.providers.listModels({ providerId: pMeta.id })
+  ok(metaList.category === 'ok' && metaList.models.length === 2, '能读取带能力元数据的模型列表')
+  const metaImg = metaList.models.find((m) => m.modelId === 'meta-img')
+  const metaVideo = metaList.models.find((m) => m.modelId === 'meta-video')
+  ok(metaImg?.kind === 'image' && metaImg?.capabilities?.textToImage === true
+    && metaImg?.capabilities?.imageToImage === true
+    && metaImg?.capabilities?.sizes?.includes('1024x1024')
+    && metaImg?.capabilities?.aspectRatios?.includes('16:9'),
+  '模型元数据解析图片类型与能力', JSON.stringify(metaImg))
+  ok(metaVideo?.kind === 'video' && metaVideo?.capabilities?.textToVideo === true
+    && metaVideo?.capabilities?.durationsSec?.join(',') === '5,10'
+    && metaVideo?.capabilities?.resolutions?.includes('720p'),
+  '模型元数据解析视频类型与能力', JSON.stringify(metaVideo))
+
+  const metaAuto = await appApi.providers.createModelAuto({
+    providerId: pMeta.id,
+    modelId: 'meta-img',
+    kind: 'image',
+    capabilities: metaImg?.capabilities,
+  })
+  ok(metaAuto.capabilitySource === 'provider' && metaAuto.capabilityFamily === null,
+    '服务商能力元数据优先于预设 / 系列模板', metaAuto.capabilitySource)
+  ok(metaAuto.needsCapabilityReview === false && metaAuto.verified === true,
+    '服务商能力元数据添加后无需再次核对')
+  ok(metaAuto.model.capabilities.imageToImage === true
+    && metaAuto.model.capabilities.sizes.includes('1280x720'),
+    '服务商能力元数据已写入模型')
+  await appApi.providers.remove({ providerId: pMeta.id, force: true })
+  await appApi.providers.remove({ providerId: pEmpty.id })
+  await appApi.providers.remove({ providerId: pAuth.id })
 
   // 运行中任务（pending / submitting / queued / generating）→ 拒绝删除并给数量
   await appApi.providers.createModel({

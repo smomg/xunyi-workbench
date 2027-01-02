@@ -134,8 +134,10 @@ const minimax = getProviderPreset('minimax-image')
 ok(minimax?.providerType === 'openai-compatible', 'MiniMax 预设走图片生成接入', minimax?.providerType)
 ok(minimax?.defaultImageModel === 'MiniMax-H3-Image', 'MiniMax 默认 MiniMax H3 Image', minimax?.defaultImageModel)
 ok(minimax?.baseUrl === 'https://api.minimax.cn/v1', 'MiniMax 中国区地址正确', minimax?.baseUrl)
-ok(minimax?.knownModels.every((m) => m.kind === 'image') && minimax?.defaultVideoModel === null,
-  'MiniMax 暂未登记视频预设（视频协议尚未接入）')
+ok(minimax?.defaultVideoModel === 'MiniMax-H3', 'MiniMax 默认 MiniMax H3 视频模型', minimax?.defaultVideoModel)
+ok(minimax?.knownModels.some((m) => m.kind === 'image')
+  && minimax?.knownModels.some((m) => m.kind === 'video' && m.modelId === 'MiniMax-H3'),
+  'MiniMax 同时登记图片与 H3 视频模型')
 const openaiCompat = getProviderPreset('openai-compatible-image')
 ok(openaiCompat?.providerType === 'openai-compatible', 'OpenAI 兼容预设保留给海外 / 自建网关')
 ok(openaiCompat?.defaultImageModel === 'gpt-image-1', 'OpenAI 兼容默认 GPT Image 1', openaiCompat?.defaultImageModel)
@@ -555,21 +557,46 @@ try {
     timeoutMs: 5000,
   })
   ok(minimaxPrepared.ok === true, 'MiniMax 连接成功')
-  ok(minimaxPrepared.supportedKinds.length === 1 && minimaxPrepared.supportedKinds[0] === 'image',
-    'MiniMax 只允许图片模型', minimaxPrepared.supportedKinds.join(','))
-  ok(minimaxPrepared.models.every((m) => m.kind === 'image')
-    && minimaxPrepared.models.some((m) => m.source === 'preset' && m.modelId === 'MiniMax-H3-Image'),
-  'MiniMax 预设兜底只有图片')
-  const minimaxVideoError = await errorOf(() => appApi.providers.quickAddModel({
+  ok(minimaxPrepared.supportedKinds.includes('image') && minimaxPrepared.supportedKinds.includes('video'),
+    'MiniMax 支持图片与视频模型', minimaxPrepared.supportedKinds.join(','))
+  ok(minimaxPrepared.models.some((m) => m.source === 'preset' && m.modelId === 'MiniMax-H3-Image')
+    && minimaxPrepared.models.some((m) => m.source === 'preset' && m.modelId === 'MiniMax-H3' && m.kind === 'video'),
+  'MiniMax 预设兜底包含图片与 H3 视频')
+  const minimaxVideo = await appApi.providers.quickAddModel({
     presetId: 'minimax-image',
     providerId: minimaxPrepared.provider.id,
-    modelId: 'MiniMax-Hailuo-02',
+    modelId: 'MiniMax-H3',
+    kind: 'video',
+    source: 'preset',
+  })
+  ok(minimaxVideo.ok === true && minimaxVideo.model?.kind === 'video'
+    && minimaxVideo.capabilitySource === 'preset',
+  'MiniMax H3 视频模型可添加', `${minimaxVideo.status}/${minimaxVideo.model?.modelId}`)
+  ok(minimaxVideo.model?.capabilities.textToVideo === true
+    && minimaxVideo.model?.capabilities.resolutions.includes('2K'),
+  'MiniMax H3 视频能力来自预设')
+  const minimaxVideoFamily = match(minimax, 'MiniMax-H3-NC', 'video')
+  ok(minimaxVideoFamily.source === 'family' && minimaxVideoFamily.familyLabel === 'MiniMax H3',
+    'MiniMax H3 新版本自动套用系列模板')
+
+  const imageOnly = await appApi.providers.quickPrepare({
+    presetId: 'openai-compatible-image',
+    name: 'U13-04 通用网关',
+    apiKey: SECRET,
+    baseUrl: base('empty'),
+    timeoutMs: 5000,
+  })
+  ok(imageOnly.ok === true && imageOnly.supportedKinds.includes('video') === false,
+    '未接入视频协议的服务商不宣称支持视频', imageOnly.supportedKinds.join(','))
+  const imageOnlyVideoError = await errorOf(() => appApi.providers.quickAddModel({
+    presetId: 'openai-compatible-image',
+    providerId: imageOnly.provider.id,
+    modelId: 'custom-video-model',
     kind: 'video',
     source: 'manual',
   }))
-  ok(minimaxVideoError?.code === 'providerVideoUnsupported', 'MiniMax 视频模型被明确拒绝',
-    minimaxVideoError?.code)
-  ok(/视频生成/.test(minimaxVideoError?.message ?? ''), '拒绝原因说明未接入视频')
+  ok(imageOnlyVideoError?.code === 'providerVideoUnsupported',
+    '未接入视频协议的服务商明确拒绝视频模型', imageOnlyVideoError?.code)
 
   const prepareFail = await appApi.providers.quickPrepare({
     presetId: 'aliyun-image',
@@ -644,6 +671,8 @@ try {
     && /capabilitySource/.test(quickUi)
     && /settings\.providerQuickAdd\.result\.familyReview/.test(quickUi),
   '快速配置显示自动能力来源与系列模板核对提示')
+  ok(/settings\.providerQuickAdd\.capabilities\.fromProvider/.test(quickUi),
+    '快速配置支持服务商能力元数据来源')
   const modelUi = read(join(RENDERER, 'ModelApiSettings.tsx'))
   ok(/ProviderQuickAdd/.test(modelUi), '设置页挂载快速配置')
   ok(/setQuickAddOpen\(true\)/.test(modelUi), '「添加服务商」打开快速配置')
@@ -651,9 +680,15 @@ try {
     '「添加服务商」不再直接打开完整表单')
     ok(/openAdvancedFromQuick/.test(modelUi) && /mode: 'edit'/.test(modelUi),
       '编辑已有服务商仍进入高级表单')
-    ok(/models\.createAuto/.test(modelUi) && /addedAutoPreset/.test(modelUi)
-      && !/setCapEditor\(created\)/.test(modelUi),
+  ok(/models\.createAuto/.test(modelUi) && /addedAutoPreset/.test(modelUi)
+    && !/setCapEditor\(created\)/.test(modelUi),
     '添加模型自动匹配能力且不再强制打开手动能力编辑')
+  ok(/remote\.category === 'empty'/.test(modelUi) && /remote\.category === 'ok'/.test(modelUi),
+    '模型列表按结果分类展示空态 / 提示颜色')
+  ok(/settings\.modelApi\.editor\.intro/.test(modelUi) && /baseUrlError/.test(modelUi)
+    && /settings\.modelApi\.editor\.apiKeyInvalid/.test(modelUi),
+  '自定义服务商弹窗提供说明并校验地址 / Key')
+  ok(/capabilitySourceProvider/.test(modelUi), '远程模型列表展示服务商能力标记')
   ok(/providers\.quickPrepare/.test(quickUi) && /providers\.quickAddModel/.test(quickUi),
     '界面调用 providers.quickPrepare / quickAddModel')
   const handlers = read(join(SRC, 'main', 'handlers.ts'))

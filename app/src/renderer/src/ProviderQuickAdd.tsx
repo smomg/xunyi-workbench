@@ -141,7 +141,7 @@ export default function ProviderQuickAdd({
   const kindLocked = !manualSelected && selectedOption?.kind !== null && selectedOption?.kind !== undefined
   const canAdd = Boolean(kind) && chosenModelId.length > 0
   const capabilityPreview = preset && kind && chosenModelId
-    ? matchModelCapabilities(preset, chosenModelId, kind)
+    ? matchModelCapabilities(preset, chosenModelId, kind, selectedOption?.capabilities ?? null)
     : null
 
   function kindLabel(value: ModelKindView | null): string {
@@ -155,6 +155,7 @@ export default function ProviderQuickAdd({
     family: string | null,
   ): string {
     if (source === 'preset') return t('settings.providerQuickAdd.capabilities.fromPreset')
+    if (source === 'provider') return t('settings.providerQuickAdd.capabilities.fromProvider')
     if (source === 'family') {
       return t('settings.providerQuickAdd.capabilities.fromFamily', { family: family ?? '' })
     }
@@ -294,6 +295,7 @@ export default function ProviderQuickAdd({
         kind,
         ...(selectedOption?.displayName ? { displayName: selectedOption.displayName } : {}),
         source: manualSelected ? 'manual' : (selectedOption?.source ?? 'manual'),
+        ...(selectedOption?.capabilities ? { capabilities: selectedOption.capabilities } : {}),
       })
       setAdded(result)
       setStep('result')

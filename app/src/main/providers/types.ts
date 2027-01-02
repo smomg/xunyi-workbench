@@ -12,6 +12,8 @@
  * 本文件只有类型和纯函数，不碰网络、不碰 electron、不碰数据库。
  */
 
+import type { ModelCapabilitiesView } from '@shared/ipc-contract.ts'
+
 export type JobKind = 'image' | 'video'
 
 // 状态字典只有一个出处（shared/status.ts，R-028）；这里转出，适配器不需要再抄一遍
@@ -248,6 +250,8 @@ export interface RemoteModelInfo {
   modelId: string
   displayName: string
   kind: JobKind | null
+  /** 服务商返回的能力元数据（仅包含真实给出的字段；没有则为空） */
+  capabilities?: Partial<ModelCapabilitiesView>
 }
 
 /** 统一错误结构 —— 9.6 */

@@ -1118,7 +1118,8 @@
         "capabilitySavedUnverified": "能力已保存（尚未验证）",
         "addedAutoPreset": "已添加模型「{{name}}」并自动填入能力（来自预设登记）。",
         "addedAutoFamily": "已添加模型「{{name}}」并自动填入能力（来自 {{family}} 系列模板）。",
-        "addedAutoBase": "已添加模型「{{name}}」并填入基础能力，可在「已配置模型」里核对。"
+        "addedAutoBase": "已添加模型「{{name}}」并填入基础能力，可在「已配置模型」里核对。",
+        "addedAutoProvider": "已添加模型「{{name}}」并自动填入能力（来自服务商信息）。"
       },
       "detail": {
         "title": "{{name}} · 详情",
@@ -1223,7 +1224,11 @@
         "savedTestOk": "服务商已保存，连接测试成功（{{latency}}ms）",
         "savedTestFailed": "服务商已保存，但连接测试失败：{{category}} · {{message}}",
         "saved": "服务商配置已保存",
-        "added": "服务商已新增"
+        "added": "服务商已新增",
+        "intro": "按服务商文档填写接口地址、认证方式与 API Key；保存后可到「已配置模型」添加模型。",
+        "baseUrlInvalid": "接口地址格式不正确，请输入完整的 http:// 或 https:// 地址",
+        "baseUrlHttps": "非本机地址必须使用 https://",
+        "apiKeyInvalid": "API Key 包含空格或不可见字符"
       },
       "modelEditor": {
         "unsaved": "模型管理（模型编辑未保存）",
@@ -1250,7 +1255,8 @@
         "alreadyAdded": "已添加",
         "addSelected": "加入选中（{{count}}）",
         "manualHint": "获取不到时，可直接填写模型 ID。",
-        "bottomHint": "模型名称只用于展示；能力需要在「能力」中手动配置并自检。"
+        "bottomHint": "模型名称只用于展示；能力需要在「能力」中手动配置并自检。",
+        "capabilitySourceProvider": "服务商能力"
       },
       "capEditor": {
         "unsaved": "模型管理（能力配置未保存）",
@@ -1432,10 +1438,10 @@
         },
         "minimax-image": {
           "name": "MiniMax",
-          "description": "MiniMax H3 Image 图片生成接口。",
-          "scenario": "使用 MiniMax-H3-Image；有 MiniMax API Key。",
+          "description": "MiniMax 的图片（H3 Image）与视频（H3）生成接口。",
+          "scenario": "使用 MiniMax-H3-Image 图片模型或 MiniMax-H3 视频模型；有 MiniMax API Key。",
           "defaultName": "MiniMax",
-          "docsHint": "模型 ID 如 MiniMax-H3-Image；中国区使用 api.minimax.cn，海外区可在高级配置改为 https://api.minimax.io/v1。拉不到模型列表时手动填写模型 ID。"
+          "docsHint": "图片模型 ID 如 MiniMax-H3-Image，视频模型 ID 如 MiniMax-H3；中国区使用 api.minimax.cn，海外区可在高级配置改为 https://api.minimax.io/v1。"
         },
         "openai-compatible-image": {
           "name": "OpenAI 兼容",
@@ -1477,7 +1483,8 @@
         "label": "能力来源",
         "fromPreset": "来自预设登记",
         "fromFamily": "来自系列模板（{{family}}）",
-        "fromBase": "基础能力（待核对）"
+        "fromBase": "基础能力（待核对）",
+        "fromProvider": "来自服务商信息"
       }
     },
     "storage": {
@@ -6393,7 +6400,13 @@
       "quickVideoUnsupported": "当前服务商还没有接入视频生成，只能添加图片模型",
       "modelCapabilityCheckFailed": "{{kind}}模型能力自检未通过：{{errors}}",
       "quickModelAdded": "已添加{{kind}}模型 {{model}}",
-      "quickModelDefaultSuffix": "，并设为默认{{kind}}模型"
+      "quickModelDefaultSuffix": "，并设为默认{{kind}}模型",
+      "modelListAuthFailed": "获取模型列表失败：API Key 无效或没有权限，请检查后重试",
+      "modelListNetworkFailed": "获取模型列表失败：无法连接服务商，请检查网络或接口地址",
+      "modelListTimeout": "获取模型列表超时，请稍后重试",
+      "modelListRateLimit": "获取模型列表失败：请求过于频繁，请稍后重试",
+      "modelListUnavailable": "服务商暂时不可用，或该服务商不支持获取模型列表；可以手动填写模型 ID",
+      "modelListRejected": "服务商拒绝了模型列表请求，请检查配置；也可以手动填写模型 ID"
     },
     "config": {
       "noDataDir": "没有应用数据目录 —— 先 setAppMeta({ dataDir })",
@@ -6573,6 +6586,33 @@
       "httpInternal": "Vylai 内部错误（HTTP {{status}}）{{suffix}}",
       "httpRejected": "Vylai 拒绝了请求（HTTP {{status}}）{{suffix}}",
       "httpStatus": "Vylai 返回 HTTP {{status}}{{suffix}}"
+    },
+    "minimaxVideo": {
+      "name": "视频生成（{{models}}）",
+      "requestTimeout": "MiniMax 视频请求超时",
+      "requestFailed": "MiniMax 视频请求失败：{{error}}",
+      "firstFrameMissingPath": "视频首帧图缺少可读取的工程路径",
+      "firstFrameUnreadable": "视频首帧图读取失败：{{path}}",
+      "providerMismatch": "服务商不匹配",
+      "kindMismatch": "这是视频适配器，接不了 {{kind}} 任务",
+      "modelNotRegistered": "当前服务商没有登记视频模型 {{model}}",
+      "promptRequired": "MiniMax 视频生成需要非空提示词",
+      "durationUnsupported": "模型 {{model}} 不支持时长 {{duration}} 秒",
+      "autoDurationUnsupported": "模型 {{model}} 不支持自动时长",
+      "aspectUnsupported": "模型 {{model}} 不支持比例 {{ratio}}",
+      "resolutionUnsupported": "模型 {{model}} 不支持分辨率 {{resolution}}",
+      "textToVideoUnsupported": "当前模型不支持纯文本生成视频，需要输入首帧图",
+      "imageToVideoUnsupported": "当前模型不支持图片输入生成视频",
+      "referenceUnsupported": "当前模型不支持参考图",
+      "firstLastFrameUnsupported": "当前模型不支持首尾帧",
+      "providerHttp": "MiniMax 视频服务返回 HTTP {{status}}",
+      "noTaskId": "MiniMax 视频服务未返回任务编号",
+      "queryFailed": "查询 MiniMax 视频任务失败 HTTP {{status}}",
+      "generationFailed": "MiniMax 视频生成失败",
+      "noVideoUrl": "MiniMax 视频任务成功但未返回视频地址",
+      "cancelSubmitted": "已提交取消",
+      "cancelFailed": "取消失败：HTTP {{status}} {{message}}",
+      "cancelled": "视频生成已取消"
     }
   },
   "mainRegistry": {

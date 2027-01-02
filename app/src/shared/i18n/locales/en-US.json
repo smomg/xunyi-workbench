@@ -1118,7 +1118,8 @@
         "capabilitySavedUnverified": "Capabilities saved (not yet verified)",
         "addedAutoPreset": "Added model “{{name}}” with capabilities filled from the preset registry.",
         "addedAutoFamily": "Added model “{{name}}” with capabilities filled from the {{family}} series template.",
-        "addedAutoBase": "Added model “{{name}}” with base capabilities. Review them under Configured Models."
+        "addedAutoBase": "Added model “{{name}}” with base capabilities. Review them under Configured Models.",
+        "addedAutoProvider": "Added model “{{name}}” with capabilities from the provider metadata."
       },
       "detail": {
         "title": "{{name}} · Details",
@@ -1223,7 +1224,11 @@
         "savedTestOk": "Provider saved; connection test succeeded ({{latency}}ms)",
         "savedTestFailed": "Provider saved, but the connection test failed: {{category}} · {{message}}",
         "saved": "Provider settings saved",
-        "added": "Provider added"
+        "added": "Provider added",
+        "intro": "Fill in the API URL, authentication, and API key according to the provider’s documentation. After saving, add models under Configured Models.",
+        "baseUrlInvalid": "The API URL is invalid. Enter a full http:// or https:// address.",
+        "baseUrlHttps": "Non-local addresses must use https://",
+        "apiKeyInvalid": "The API key contains spaces or invisible characters"
       },
       "modelEditor": {
         "unsaved": "Model Management (unsaved model edit)",
@@ -1250,7 +1255,8 @@
         "alreadyAdded": "Added",
         "addSelected": "Add selected ({{count}})",
         "manualHint": "If the list cannot be fetched, enter the model ID manually.",
-        "bottomHint": "Model names are for display only. Configure capabilities manually under Capabilities and verify them."
+        "bottomHint": "Model names are for display only. Configure capabilities manually under Capabilities and verify them.",
+        "capabilitySourceProvider": "Provider metadata"
       },
       "capEditor": {
         "unsaved": "Model Management (unsaved capability settings)",
@@ -1432,10 +1438,10 @@
         },
         "minimax-image": {
           "name": "MiniMax",
-          "description": "MiniMax H3 Image image generation API.",
-          "scenario": "Use MiniMax-H3-Image with a MiniMax API key.",
+          "description": "MiniMax image (H3 Image) and video (H3) generation APIs.",
+          "scenario": "Use MiniMax-H3-Image for images or MiniMax-H3 for video with a MiniMax API key.",
           "defaultName": "MiniMax",
-          "docsHint": "Model IDs include MiniMax-H3-Image. China uses api.minimax.cn; for the international region, change the URL to https://api.minimax.io/v1 in Advanced Settings. If the model list cannot be fetched, enter the model ID manually."
+          "docsHint": "Image model IDs include MiniMax-H3-Image; video model IDs include MiniMax-H3. China uses api.minimax.cn; for the international region, change the URL to https://api.minimax.io/v1 in Advanced Settings."
         },
         "openai-compatible-image": {
           "name": "OpenAI-compatible",
@@ -1477,7 +1483,8 @@
         "label": "Capability source",
         "fromPreset": "From the preset registry",
         "fromFamily": "From the series template ({{family}})",
-        "fromBase": "Base capabilities (review needed)"
+        "fromBase": "Base capabilities (review needed)",
+        "fromProvider": "From provider metadata"
       }
     },
     "storage": {
@@ -6393,7 +6400,13 @@
       "quickVideoUnsupported": "This provider does not support video generation yet. Only image models can be added.",
       "modelCapabilityCheckFailed": "{{kind}} model capability check failed: {{errors}}",
       "quickModelAdded": "Added {{kind}} model {{model}}",
-      "quickModelDefaultSuffix": " and set it as the default {{kind}} model"
+      "quickModelDefaultSuffix": " and set it as the default {{kind}} model",
+      "modelListAuthFailed": "Failed to fetch the model list: the API key is invalid or lacks permission. Check it and try again.",
+      "modelListNetworkFailed": "Failed to fetch the model list: cannot reach the provider. Check the network or API URL.",
+      "modelListTimeout": "Timed out while fetching the model list. Try again later.",
+      "modelListRateLimit": "Failed to fetch the model list: too many requests. Try again later.",
+      "modelListUnavailable": "The provider is temporarily unavailable, or it does not support listing models. You can enter a model ID manually.",
+      "modelListRejected": "The provider rejected the model list request. Check the configuration, or enter a model ID manually."
     },
     "config": {
       "noDataDir": "No application data directory — call setAppMeta({ dataDir }) first",
@@ -6573,6 +6586,33 @@
       "httpInternal": "Vylai internal error (HTTP {{status}}){{suffix}}",
       "httpRejected": "Vylai rejected the request (HTTP {{status}}){{suffix}}",
       "httpStatus": "Vylai returned HTTP {{status}}{{suffix}}"
+    },
+    "minimaxVideo": {
+      "name": "Video generation ({{models}})",
+      "requestTimeout": "MiniMax video request timed out",
+      "requestFailed": "MiniMax video request failed: {{error}}",
+      "firstFrameMissingPath": "The first-frame image has no readable project path",
+      "firstFrameUnreadable": "Failed to read the first-frame image: {{path}}",
+      "providerMismatch": "Provider does not match",
+      "kindMismatch": "This is a video adapter and cannot accept {{kind}} jobs",
+      "modelNotRegistered": "No video model {{model}} is registered for this provider",
+      "promptRequired": "MiniMax video generation requires a non-empty prompt",
+      "durationUnsupported": "Model {{model}} does not support a duration of {{duration}} seconds",
+      "autoDurationUnsupported": "Model {{model}} does not support automatic duration",
+      "aspectUnsupported": "Model {{model}} does not support aspect ratio {{ratio}}",
+      "resolutionUnsupported": "Model {{model}} does not support resolution {{resolution}}",
+      "textToVideoUnsupported": "The current model does not support text-only video generation and needs a first-frame image",
+      "imageToVideoUnsupported": "The current model does not support image-to-video generation",
+      "referenceUnsupported": "The current model does not support reference images",
+      "firstLastFrameUnsupported": "The current model does not support first and last frames",
+      "providerHttp": "MiniMax video service returned HTTP {{status}}",
+      "noTaskId": "MiniMax video service did not return a task ID",
+      "queryFailed": "Failed to query MiniMax video task: HTTP {{status}}",
+      "generationFailed": "MiniMax video generation failed",
+      "noVideoUrl": "MiniMax video task succeeded but did not return a video URL",
+      "cancelSubmitted": "Cancellation submitted",
+      "cancelFailed": "Cancellation failed: HTTP {{status}} {{message}}",
+      "cancelled": "Video generation was cancelled"
     }
   },
   "mainRegistry": {

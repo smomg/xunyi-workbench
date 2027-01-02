@@ -22,6 +22,7 @@ import {
 import { OpenAIImageAdapter } from './openai-image.ts'
 import { VylaiQueueAdapter } from './vylai-queue.ts'
 import { ArkVideoAdapter, CompositeProviderAdapter, videoProviderKind } from './ark-video.ts'
+import { MiniMaxVideoAdapter } from './minimax-video.ts'
 import type { ModelCapability, ProviderAdapter } from './types.ts'
 import { registerProvider, unregisterProvider } from './registry.ts'
 
@@ -146,20 +147,22 @@ export function createAdapterForProvider(
   const capabilities: ModelCapability[] = videoModels.map((m) => ({
     inpaint: false,
     ...m.capabilities,
-    durationAuto: true,
+    ...(videoKind !== 'minimax' ? { durationAuto: true } : {}),
     providerId: provider.id,
     modelId: m.modelId,
     kind: 'video',
   }))
-  const videoAdapter = new ArkVideoAdapter({
+  const videoOptions = {
     providerId: provider.id,
     baseUrl: provider.baseUrl,
     getApiKey: apiKeyGetterOf(provider),
     capabilities,
-    providerKind: videoKind,
     ...(provider.extraHeaders ? { extraHeaders: provider.extraHeaders } : {}),
     ...(provider.timeoutMs ? { timeoutMs: provider.timeoutMs } : {}),
-  })
+  }
+  const videoAdapter = videoKind === 'minimax'
+    ? new MiniMaxVideoAdapter(videoOptions)
+    : new ArkVideoAdapter({ ...videoOptions, providerKind: videoKind })
   return new CompositeProviderAdapter(
     legacyConfigOf(store, provider) ? imageAdapter : null,
     videoAdapter,

@@ -398,7 +398,9 @@ export default function ModelApiSettings({
     })
     await load()
     setModelEditor(null)
-    if (created.capabilitySource === 'preset') {
+    if (created.capabilitySource === 'provider') {
+      setNotice(t('settings.modelApi.models.addedAutoProvider', { name: created.model.displayName }))
+    } else if (created.capabilitySource === 'preset') {
       setNotice(t('settings.modelApi.models.addedAutoPreset', { name: created.model.displayName }))
     } else if (created.capabilitySource === 'family') {
       setNotice(t('settings.modelApi.models.addedAutoFamily', {
@@ -710,6 +712,17 @@ export default function ModelApiSettings({
             <EmptyState
               title={t('settings.modelApi.models.emptyTitle')}
               description={t('settings.modelApi.models.emptyDescription')}
+              action={providers.length > 0
+                ? (
+                  <Button variant="primary" onClick={() => setModelEditor({ mode: 'create', model: null })}>
+                    {t('settings.modelApi.models.add')}
+                  </Button>
+                )
+                : (
+                  <Button variant="primary" onClick={() => setQuickAddOpen(true)}>
+                    {t('settings.modelApi.providers.add')}
+                  </Button>
+                )}
             />
           ) : (
             <div className="st-scroll-y">
@@ -936,7 +949,7 @@ function ProviderDetail({
       const r = await window.api.query('providers.listModels', { providerId: provider.id })
       setRemote(r)
     } catch (e) {
-      setRemote({ supported: false, models: [], message: errText(e) })
+      setRemote({ supported: false, models: [], message: errText(e), category: 'unknown' })
     } finally {
       setRemoteBusy(false)
     }
@@ -1028,7 +1041,7 @@ function ProviderDetail({
           <span className="st-card-sub">{t('settings.modelApi.detail.refreshHint')}</span>
         </div>
         {remote && (
-          <p className={`st-banner ${remote.supported ? 'good' : 'bad'}`}>
+          <p className={`st-banner ${remote.category === 'ok' ? 'good' : remote.category === 'empty' ? 'warn' : 'bad'}`}>
             {remote.message}
             {remote.supported && remote.models.length > 0 && (
               <>
@@ -1248,10 +1261,37 @@ function ProviderEditor({
     }
   }
 
+  function baseUrlError(): string | null {
+    const value = baseUrl.trim()
+    if (!value) return t('settings.modelApi.editor.baseUrlRequired')
+    let url: URL
+    try {
+      url = new URL(value)
+    } catch {
+      return t('settings.modelApi.editor.baseUrlInvalid')
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return t('settings.modelApi.editor.baseUrlInvalid')
+    }
+    const host = url.hostname.toLowerCase()
+    const loopback = host === 'localhost' || host === '127.0.0.1'
+      || host === '::1' || host === '[::1]'
+    if (url.protocol === 'http:' && !loopback) {
+      return t('settings.modelApi.editor.baseUrlHttps')
+    }
+    return null
+  }
+
   async function submit(testNow: boolean): Promise<void> {
     setError(null)
     if (!name.trim()) { setError(t('settings.modelApi.editor.nameRequired')); return }
-    if (!baseUrl.trim()) { setError(t('settings.modelApi.editor.baseUrlRequired')); return }
+    const urlError = baseUrlError()
+    if (urlError) { setError(urlError); return }
+    if (authType === 'bearer' && apiKey.length > 0
+      && /[\s\u200B-\u200D\uFEFF]/.test(apiKey)) {
+      setError(t('settings.modelApi.editor.apiKeyInvalid'))
+      return
+    }
     setBusy(testNow ? 'test' : 'save')
     try {
       await onSubmit(input(), testNow)
@@ -1288,9 +1328,12 @@ function ProviderEditor({
         )}
       >
         {error && <div className="st-banner bad">{error}</div>}
+        <p className="st-hint" style={{ marginTop: 0 }}>
+          {t('settings.modelApi.editor.intro')}
+        </p>
         <div className="st-grid2">
             <FormField label={t('settings.modelApi.editor.displayName')} required className="st-field">
-              <TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder={t('settings.modelApi.editor.namePlaceholder')} />
+              <TextInput value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder={t('settings.modelApi.editor.namePlaceholder')} />
             </FormField>
             <FormField label={t('settings.modelApi.editor.baseUrl')} required className="st-field wide">
               <TextInput
@@ -1503,8 +1546,9 @@ function ModelEditor({
     try {
       const r = await window.api.query('providers.listModels', { providerId })
       setRemote(r)
-      if (!r.supported) setError(r.message)
-      else if (r.models.length === 0) setError(r.message)
+      if (r.category !== 'ok' && r.category !== 'empty' && r.category !== 'unsupported') {
+        setError(r.message)
+      }
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -1526,11 +1570,13 @@ function ModelEditor({
     const failed: string[] = []
     for (const id of ids) {
       try {
+        const meta = remote?.models.find((m) => m.modelId === id)
         await window.api.cmd('models.createAuto', {
           providerId,
           modelId: id,
-          displayName: remote?.models.find((m) => m.modelId === id)?.displayName || id,
-          kind,
+          displayName: meta?.displayName || id,
+          kind: meta?.kind ?? kind,
+          ...(meta?.capabilities ? { capabilities: meta.capabilities } : {}),
         })
         added += 1
       } catch (e) {
@@ -1647,6 +1693,9 @@ function ModelEditor({
             </FormField>
           </div>
           {fetching && <p className="st-hint">{t('settings.modelApi.modelEditor.fetching')}</p>}
+          {remote?.category === 'empty' && (
+            <p className="st-banner warn">{remote.message}</p>
+          )}
           {remote && !remote.supported && (
             <p className="st-hint">
               {t('settings.modelApi.modelEditor.remoteUnsupported', {
@@ -1674,9 +1723,19 @@ function ModelEditor({
                         disabled={configured || adding}
                         onChange={() => toggleRemote(m.modelId)}
                       />
-                      <span className="st-mono">{m.modelId}</span>
-                      {m.displayName !== m.modelId && <span className="muted">{m.displayName}</span>}
-                      {configured && <span className="st-tag">{t('settings.modelApi.modelEditor.alreadyAdded')}</span>}
+                        <span className="st-mono">{m.modelId}</span>
+                        {m.displayName !== m.modelId && <span className="muted">{m.displayName}</span>}
+                        {m.kind && (
+                          <span className="st-tag">
+                            {m.kind === 'image'
+                              ? t('settings.modelApi.modelKind.image')
+                              : t('settings.modelApi.modelKind.video')}
+                          </span>
+                        )}
+                        {m.capabilities && (
+                          <span className="st-tag">{t('settings.modelApi.modelEditor.capabilitySourceProvider')}</span>
+                        )}
+                        {configured && <span className="st-tag">{t('settings.modelApi.modelEditor.alreadyAdded')}</span>}
                     </div>
                   )
                 })}

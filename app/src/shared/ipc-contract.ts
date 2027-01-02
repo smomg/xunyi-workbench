@@ -1439,8 +1439,8 @@ export type ProviderStatusView =
   | 'incomplete'
   | 'unavailable'
 export type ModelKindView = 'image' | 'video'
-/** 快速配置自动匹配模型能力的来源：预设精确登记 / 系列模板 / 基础能力 */
-export type ModelCapabilityMatchSource = 'preset' | 'family' | 'base'
+/** 快速配置自动匹配模型能力的来源：服务商信息 / 预设精确登记 / 系列模板 / 基础能力 */
+export type ModelCapabilityMatchSource = 'provider' | 'preset' | 'family' | 'base'
 export type ModelStatusView =
   | 'unverified'
   | 'available'
@@ -1572,13 +1572,29 @@ export interface ProviderRemoteModelView {
   kind: ModelKindView | null
   /** 本地已经配置过 */
   configured: boolean
+  /** 服务商返回的能力元数据（仅包含服务商真实给出的字段） */
+  capabilities?: Partial<ModelCapabilitiesView>
 }
+/** 模型列表结果分类：成功 / 空 / 不支持 / 认证 / 网络 / 超时 / 限流 / 不可用 / 被拒 / 未知 */
+export type ModelListCategory =
+  | 'ok'
+  | 'empty'
+  | 'unsupported'
+  | 'auth'
+  | 'network'
+  | 'timeout'
+  | 'rate_limit'
+  | 'unavailable'
+  | 'rejected'
+  | 'unknown'
 export interface ProviderModelListResult {
   /** 适配器是否支持获取模型列表；false 时界面必须明确提示手动填写模型 ID */
   supported: boolean
   models: ProviderRemoteModelView[]
   /** 人读说明：不支持 / 为空 / 获取失败原因 */
   message: string
+  /** 错误 / 空结果分类；界面据此选择提示颜色与下一步操作 */
+  category: ModelListCategory
 }
 
 export interface ProviderSaveInput {
@@ -1672,6 +1688,8 @@ export interface ProviderQuickModelOption {
   source: 'remote' | 'preset'
   /** 本地已经配置过 */
   configured: boolean
+  /** 服务商返回的能力元数据（优先于预设 / 系列模板 / 基础能力） */
+  capabilities?: Partial<ModelCapabilitiesView>
 }
 
 export interface ProviderQuickPrepareResult {
@@ -1697,6 +1715,8 @@ export interface ProviderQuickAddModelInput {
   displayName?: string
   kind: ModelKindView
   source?: 'remote' | 'preset' | 'manual'
+  /** 服务商返回的能力元数据（从模型列表带入，优先于预设 / 系列模板） */
+  capabilities?: Partial<ModelCapabilitiesView>
 }
 
 export type ProviderQuickAddModelStatus = 'ready' | 'verification_failed'
@@ -1741,6 +1761,8 @@ export interface ModelCreateAutoInput {
   displayName?: string
   kind: ModelKindView
   note?: string
+  /** 服务商返回的能力元数据（从模型列表带入，优先于预设 / 系列模板） */
+  capabilities?: Partial<ModelCapabilitiesView>
 }
 
 export interface ModelCreateAutoResult {

@@ -47,6 +47,7 @@ import {
   type ValidationResult,
 } from './types.ts'
 import { DEFAULT_TIMEOUT_MS, type AuthType } from './config.ts'
+import { parseProviderModelMetadata } from './model-metadata.ts'
 import mainI18n from '../i18n.ts'
 
 export const VYLAI_PROTOCOL = 'vylai-queue'
@@ -988,12 +989,18 @@ export class VylaiQueueAdapter implements ProviderAdapter {
         const kind = templateKindOf(t)
         // 模板元数据可能没有 kind；图/视频由用户在设置里选，不猜类型，
         // 但只排除明确的视频模板，kind=null 的仍返回供人工选择。
-        if (kind === 'video') continue
-        seen.add(keyOfTemplate)
-        const name = typeof t.name === 'string' && t.name.trim()
-          ? t.name.trim()
-          : keyOfTemplate
-        out.push({ modelId: keyOfTemplate, displayName: name, kind })
+          if (kind === 'video') continue
+          seen.add(keyOfTemplate)
+          const name = typeof t.name === 'string' && t.name.trim()
+            ? t.name.trim()
+            : keyOfTemplate
+          const metadata = parseProviderModelMetadata(t)
+          out.push({
+            modelId: keyOfTemplate,
+            displayName: name,
+            kind: kind ?? metadata.kind,
+            ...(metadata.capabilities ? { capabilities: metadata.capabilities } : {}),
+          })
       }
     }
     return out

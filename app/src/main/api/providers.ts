@@ -13,6 +13,7 @@ import type {
   ModelCreateAutoInput,
   ModelCreateAutoResult,
   ModelKindView,
+  ModelListCategory,
   ModelSaveInput,
   ModelStatusView,
   ModelView,
@@ -335,7 +336,7 @@ function pickQuickModel(
       return {
         modelId: picked.modelId,
         displayName: picked.displayName || known?.displayName || picked.modelId,
-        capabilities: matchModelCapabilities(preset, picked.modelId, 'image').capabilities,
+        capabilities: matchModelCapabilities(preset, picked.modelId, 'image', picked.capabilities).capabilities,
         source: 'remote',
       }
     }
@@ -375,6 +376,52 @@ function quickFailureReason(connection: ProviderConnectionView): string {
       return mainI18n.t('mainProviders.providersApi.quickFailure.rejected')
     default:
       return mainI18n.t('mainProviders.providersApi.quickFailure.default')
+  }
+}
+
+/** 模型列表失败的分类：错误信息不足以证明具体类型时落入 unknown，不强行贴标签 */
+function classifyModelListError(error: unknown): ModelListCategory {
+  const e = error as {
+    httpStatus?: number | null
+    message?: string
+    errorCode?: string
+    retryable?: boolean
+  } | null
+  const status = Number(e?.httpStatus ?? NaN)
+  if (status === 401 || status === 403) return 'auth'
+  if (status === 429) return 'rate_limit'
+  if (status === 404) return 'unavailable'
+  if (Number.isFinite(status) && status >= 500) return 'unavailable'
+  if (Number.isFinite(status) && (status === 400 || status === 422)) return 'rejected'
+  const message = String(e?.message ?? '')
+  if (/timeout|timed out|超时|abort/i.test(message)) return 'timeout'
+  if (/fetch failed|network|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|socket|connect/i.test(message)) return 'network'
+  if (/invalid api key|unauthor|forbidden|认证|鉴权|api key|权限/i.test(message)) return 'auth'
+  if (/rate.?limit|too many requests|quota|频繁|限流/i.test(message)) return 'rate_limit'
+  if (/not support|unsupported|不支持/i.test(message)) return 'unsupported'
+  return 'unknown'
+}
+
+function modelListErrorResult(category: ModelListCategory, error: unknown): ProviderModelListResult {
+  const message = (error as Error)?.message ?? String(error)
+  const key = category === 'auth'
+    ? 'mainProviders.providersApi.modelListAuthFailed'
+    : category === 'network'
+      ? 'mainProviders.providersApi.modelListNetworkFailed'
+      : category === 'timeout'
+        ? 'mainProviders.providersApi.modelListTimeout'
+        : category === 'rate_limit'
+          ? 'mainProviders.providersApi.modelListRateLimit'
+          : category === 'unavailable'
+            ? 'mainProviders.providersApi.modelListUnavailable'
+            : category === 'rejected'
+              ? 'mainProviders.providersApi.modelListRejected'
+              : 'mainProviders.providersApi.modelListFailed'
+  return {
+    supported: true,
+    models: [],
+    category,
+    message: mainI18n.t(key, { error: message }),
   }
 }
 
@@ -449,18 +496,13 @@ async function saveAndProbeProvider(input: ProviderQuickConnectInput): Promise<Q
     supported: false,
     models: [],
     message: mainI18n.t('mainProviders.providersApi.quickListUnsupported'),
+    category: 'unsupported',
   }
   if (connection.ok) {
     try {
       remote = await providersApi.listModels({ providerId })
     } catch (e) {
-      remote = {
-        supported: true,
-        models: [],
-        message: mainI18n.t('mainProviders.providersApi.modelListFailed', {
-          error: (e as Error).message,
-        }),
-      }
+      remote = modelListErrorResult(classifyModelListError(e), e)
     }
   }
   return { preset, providerId, connection, remote }
@@ -486,6 +528,7 @@ function quickModelOptions(
       kind: model.kind ?? known?.kind ?? null,
       source: 'remote',
       configured: model.configured || configured.has(model.modelId),
+      ...(model.capabilities ? { capabilities: model.capabilities } : {}),
     })
   }
   for (const model of preset.knownModels) {
@@ -638,6 +681,7 @@ export const providersApi = {
         supported: false,
         models: [],
         message: mainI18n.t('mainProviders.providersApi.modelListUnsupported'),
+        category: 'unsupported',
       }
     }
 
@@ -647,11 +691,7 @@ export const providersApi = {
     } catch (e) {
       const message = (e as Error)?.message ?? String(e)
       logInfo('models', `获取模型列表失败 ${provider.name}：${message}`)
-      return {
-        supported: true,
-        models: [],
-        message: mainI18n.t('mainProviders.providersApi.modelListFailed', { error: message }),
-      }
+      return modelListErrorResult(classifyModelListError(e), e)
     }
 
     const configured = new Set(
@@ -662,11 +702,13 @@ export const providersApi = {
       displayName: m.displayName || m.modelId,
       kind: m.kind,
       configured: configured.has(m.modelId),
+      ...(m.capabilities ? { capabilities: m.capabilities } : {}),
     }))
     logInfo('models', `获取模型列表 ${provider.name}：${models.length} 个`)
     return {
       supported: true,
       models,
+      category: models.length === 0 ? 'empty' : 'ok',
       message: models.length === 0
         ? mainI18n.t('mainProviders.providersApi.modelListEmpty')
         : mainI18n.t('mainProviders.providersApi.modelListReceived', { count: models.length }),
@@ -785,7 +827,7 @@ export const providersApi = {
     const existing = storeBefore.models.find(
       (m) => m.providerId === providerId && m.modelId === modelId,
     )
-    const capabilityMatch = matchModelCapabilities(preset, modelId, kind)
+    const capabilityMatch = matchModelCapabilities(preset, modelId, kind, input.capabilities)
     let model: ModelView
     let added = false
     if (existing) {
@@ -821,7 +863,8 @@ export const providersApi = {
       kind === 'video' ? 'mainProviders.modelKind.video' : 'mainProviders.modelKind.image',
     )
     // 复用已有模型时保留用户原有能力配置，不重新套模板
-    const needsCapabilityReview = added && capabilityMatch.source !== 'preset'
+    const needsCapabilityReview = added
+      && (capabilityMatch.source === 'family' || capabilityMatch.source === 'base')
     const capabilitySource = added ? capabilityMatch.source : null
     const capabilityFamily = added ? capabilityMatch.familyLabel : null
     if (!verified.ok) {
@@ -1175,10 +1218,10 @@ export const providersApi = {
     if (!provider) {
       throw new Error(mainI18n.t('mainProviders.common.providerNotFound', { id: input.providerId }))
     }
-    const modelId = String(input.modelId ?? '').trim()
-    if (!modelId) throw new Error(mainI18n.t('mainProviders.config.modelIdEmpty'))
-    const preset = inferProviderPreset({ name: provider.name, baseUrl: provider.baseUrl })
-    const match = matchModelCapabilities(preset, modelId, input.kind)
+      const modelId = String(input.modelId ?? '').trim()
+      if (!modelId) throw new Error(mainI18n.t('mainProviders.config.modelIdEmpty'))
+      const preset = inferProviderPreset({ name: provider.name, baseUrl: provider.baseUrl })
+      const match = matchModelCapabilities(preset, modelId, input.kind, input.capabilities)
     const created = await providersApi.createModel({
       providerId: input.providerId,
       modelId,
@@ -1200,7 +1243,7 @@ export const providersApi = {
       model: verified.model,
       capabilitySource: match.source,
       capabilityFamily: match.familyLabel,
-      needsCapabilityReview: match.source !== 'preset',
+        needsCapabilityReview: match.source === 'family' || match.source === 'base',
       verified: verified.ok,
       errors: verified.errors,
     }

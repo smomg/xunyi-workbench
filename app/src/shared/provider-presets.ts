@@ -176,6 +176,33 @@ const DALLE3_CAPABILITIES: Partial<ModelCapabilitiesView> = {
   aspectRatios: ['1:1', '16:9', '9:16'],
 }
 
+const MINIMAX_H3_RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
+const MINIMAX_H3_DURATIONS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+
+/** MiniMax H3 视频：文生 / 图生（首尾帧）/ 多模态参考，支持原生音频 */
+const MINIMAX_H3_CAPABILITIES: Partial<ModelCapabilitiesView> = {
+  ...BASE_VIDEO_CAPABILITIES,
+  textToVideo: true,
+  imageToVideo: true,
+  multiReference: true,
+  firstLastFrame: true,
+  audio: true,
+  aspectRatios: MINIMAX_H3_RATIOS,
+  resolutions: ['768P', '2K'],
+  durationsSec: MINIMAX_H3_DURATIONS,
+  costEstimate: false,
+}
+
+const MINIMAX_H3_HIGHSPEED_CAPABILITIES: Partial<ModelCapabilitiesView> = {
+  ...MINIMAX_H3_CAPABILITIES,
+  resolutions: ['480P', '768P'],
+}
+
+const MINIMAX_H3_MAX_CAPABILITIES: Partial<ModelCapabilitiesView> = {
+  ...MINIMAX_H3_HIGHSPEED_CAPABILITIES,
+  durationsSec: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+}
+
 /**
  * 系列模板规则：当模型 ID 不在预设的精确清单里时，按官方模型系列命名规则套用能力。
  *
@@ -276,6 +303,14 @@ const MODEL_CAPABILITY_FAMILIES: readonly ModelCapabilityFamilyRule[] = [
     kind: 'image',
     pattern: /\bminimax\b.*image/i,
     capabilities: BASE_IMAGE_CAPABILITIES,
+  },
+  // ---------- 视频：MiniMax H3 系列 ----------
+  {
+    id: 'minimax-h3-video',
+    label: 'MiniMax H3',
+    kind: 'video',
+    pattern: /\bminimax[-_. ]?h3(?![-_. ]?image)/i,
+    capabilities: MINIMAX_H3_CAPABILITIES,
   },
   // ---------- 图片：OpenAI 系列 ----------
   {
@@ -447,14 +482,14 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
   {
     id: 'minimax-image',
     name: 'MiniMax',
-    description: 'MiniMax H3 Image 图片生成接口。',
-    scenario: '使用 MiniMax-H3-Image；有 MiniMax API Key。',
+    description: 'MiniMax 的图片（H3 Image）与视频（H3）生成接口。',
+    scenario: '使用 MiniMax-H3-Image 图片模型或 MiniMax-H3 视频模型；有 MiniMax API Key。',
     providerType: 'openai-compatible',
     baseUrl: 'https://api.minimax.cn/v1',
     authType: 'bearer',
     defaultName: 'MiniMax',
     defaultImageModel: 'MiniMax-H3-Image',
-    defaultVideoModel: null,
+    defaultVideoModel: 'MiniMax-H3',
     knownModels: [
       {
         modelId: 'MiniMax-H3-Image',
@@ -468,8 +503,32 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
         kind: 'image',
         capabilities: BASE_IMAGE_CAPABILITIES,
       },
+      {
+        modelId: 'MiniMax-H3',
+        displayName: 'MiniMax H3',
+        kind: 'video',
+        capabilities: MINIMAX_H3_CAPABILITIES,
+      },
+      {
+        modelId: 'MiniMax-H3-Highspeed',
+        displayName: 'MiniMax H3 Highspeed',
+        kind: 'video',
+        capabilities: MINIMAX_H3_HIGHSPEED_CAPABILITIES,
+      },
+      {
+        modelId: 'MiniMax-H3-Lite',
+        displayName: 'MiniMax H3 Lite',
+        kind: 'video',
+        capabilities: MINIMAX_H3_HIGHSPEED_CAPABILITIES,
+      },
+      {
+        modelId: 'MiniMax-H3-Max',
+        displayName: 'MiniMax H3 Max',
+        kind: 'video',
+        capabilities: MINIMAX_H3_MAX_CAPABILITIES,
+      },
     ],
-    docsHint: '模型 ID 如 MiniMax-H3-Image；中国区使用 api.minimax.cn，海外区可在高级配置改为 https://api.minimax.io/v1。',
+    docsHint: '图片模型 ID 如 MiniMax-H3-Image，视频模型 ID 如 MiniMax-H3；中国区使用 api.minimax.cn，海外区可在高级配置改为 https://api.minimax.io/v1。',
     docsUrl: 'https://platform.minimaxi.com/user-center/basic-information/interface-key',
     recommended: true,
     advancedOnly: false,
@@ -601,46 +660,65 @@ export function matchModelCapabilities(
   preset: ProviderPreset,
   modelId: string,
   kind: ModelKindView,
+  providerCapabilities?: Partial<ModelCapabilitiesView> | null,
 ): ModelCapabilityMatch {
   const id = String(modelId ?? '').trim()
   const known = preset.knownModels.find(
     (model) => model.modelId === id && model.kind === kind,
   )
+  let matched: ModelCapabilityMatch
   if (known) {
-    return {
+    matched = {
       capabilities: known.capabilities
         ?? (kind === 'video' ? BASE_VIDEO_CAPABILITIES : preset.imageCapabilities),
       source: 'preset',
       familyId: null,
       familyLabel: null,
     }
+  } else {
+    const scoped = MODEL_CAPABILITY_FAMILIES.find((rule) => (
+      rule.kind === kind
+      && rule.presetIds?.includes(preset.id) === true
+      && rule.pattern.test(id)
+    ))
+    const general = scoped ?? MODEL_CAPABILITY_FAMILIES.find((rule) => (
+      rule.kind === kind
+      && rule.presetIds === undefined
+      && rule.pattern.test(id)
+    ))
+    matched = general
+      ? {
+        capabilities: general.capabilities,
+        source: 'family',
+        familyId: general.id,
+        familyLabel: general.label,
+      }
+      : {
+        capabilities: kind === 'video' ? BASE_VIDEO_CAPABILITIES : preset.imageCapabilities,
+        source: 'base',
+        familyId: null,
+        familyLabel: null,
+      }
   }
 
-  const scoped = MODEL_CAPABILITY_FAMILIES.find((rule) => (
-    rule.kind === kind
-    && rule.presetIds?.includes(preset.id) === true
-    && rule.pattern.test(id)
-  ))
-  const general = scoped ?? MODEL_CAPABILITY_FAMILIES.find((rule) => (
-    rule.kind === kind
-    && rule.presetIds === undefined
-    && rule.pattern.test(id)
-  ))
-  if (general) {
+  const override = providerCapabilities && typeof providerCapabilities === 'object'
+    ? Object.fromEntries(
+      Object.entries(providerCapabilities).filter(([, value]) => (
+        value !== undefined
+        && value !== null
+        && !(Array.isArray(value) && value.length === 0)
+      )),
+    ) as Partial<ModelCapabilitiesView>
+    : null
+  if (override && Object.keys(override).length > 0) {
     return {
-      capabilities: general.capabilities,
-      source: 'family',
-      familyId: general.id,
-      familyLabel: general.label,
+      capabilities: { ...matched.capabilities, ...override },
+      source: 'provider',
+      familyId: matched.familyId,
+      familyLabel: matched.familyLabel,
     }
   }
-
-  return {
-    capabilities: kind === 'video' ? BASE_VIDEO_CAPABILITIES : preset.imageCapabilities,
-    source: 'base',
-    familyId: null,
-    familyLabel: null,
-  }
+  return matched
 }
 
 /** 兼容旧调用：只取匹配到的能力对象 */
